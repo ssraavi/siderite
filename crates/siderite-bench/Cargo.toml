@@ -19,14 +19,37 @@ bench = false
 [dev-dependencies]
 axum.workspace = true
 siderite-web.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite", "postgres"] }
-criterion = { workspace = true, features = ["async_tokio"] }
+siderite-backends = { workspace = true, features = ["sqlite", "sqlite-native", "mysql", "postgres"] }
+criterion = { workspace = true, features = ["async_tokio", "plotters", "html_reports"] }
+# 0.32 shares libsqlite3-sys 0.30 with sqlx; "bundled" matches what sqlx's
+# `sqlite` feature already turns on, so there is one SQLite build.
+rusqlite = { version = "0.32", features = ["bundled"] }
 http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, features = ["sqlite"] }
+sqlx = { workspace = true, features = ["sqlite", "mysql", "postgres"] }
 tokio.workspace = true
 tower.workspace = true
+# For the `*_native` tests below.
+async-trait.workspace = true
+siderite-migrations.workspace = true
+siderite-orm.workspace = true
+uuid.workspace = true
+
+# The SQLite suites of siderite-web and siderite-migrations, compiled again
+# with `cfg(siderite_native_sqlite)` (see build.rs) so that they also run on
+# `NativeSqliteBackend`. `cargo test --workspace` runs them.
+[[test]]
+name = "orm_row_plan_native"
+path = "../siderite/tests/orm_row_plan.rs"
+
+[[test]]
+name = "migrations_recovery_native"
+path = "../siderite-migrations/tests/recovery.rs"
+
+[[test]]
+name = "migrations_roundtrip_native"
+path = "../siderite-migrations/tests/roundtrip/main.rs"
 
 [[bench]]
 name = "routing"

@@ -215,15 +215,17 @@
       "title": "Backends > Status",
       "path": "website/src/content/docs/guides/data/backends.md",
       "line": 14,
-      "features": [],
-      "text": "| Backend | Feature | Execution | Notes |\n|---|---|---|---|\n| SQLite | default | `SqliteBackend` | Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |\n| PostgreSQL | `postgres` | `PgBackend` | Live suite against `postgres:17` |\n| MySQL 8 | `mysql` | `MySqlBackend` | 8.0.31+; live suite against `mysql:8.4` |\n| MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |\n| Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |\n\nDynamoDB is a design note only; it is not planned for v1.\n\n```rust\nuse siderite_backends::sqlite::SqliteBackend;\nuse siderite::orm::Db;\n\nlet db = Db::new(SqliteBackend::connect(\"sqlite::memory:\").await?);\n```\n\nLive tests skip themselves when the matching URL variable is unset. Start\nthe four servers from the root `docker-compose.yml`. See\n[Testing](/siderite/guides/production/testing/)."
+      "features": [
+        "sqlite-native"
+      ],
+      "text": "| Backend | Feature | Execution | Notes |\n|---|---|---|---|\n| SQLite | default | `SqliteBackend` | Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |\n| SQLite (native) | `sqlite-native` | `NativeSqliteBackend` | Opt-in; same capabilities as `SqliteBackend`; no group commit |\n| PostgreSQL | `postgres` | `PgBackend` | Live suite against `postgres:17` |\n| MySQL 8 | `mysql` | `MySqlBackend` | 8.0.31+; live suite against `mysql:8.4` |\n| MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |\n| Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |\n\nDynamoDB is a design note only; it is not planned for v1.\n\n```rust\nuse siderite_backends::sqlite::SqliteBackend;\nuse siderite::orm::Db;\n\nlet db = Db::new(SqliteBackend::connect(\"sqlite::memory:\").await?);\n```\n\n### Native SQLite\n\nEnable the `sqlite-native` feature on `siderite-backends` (it implies\n`sqlite`) and explicitly use `sqlite::native::NativeSqliteBackend`. SQLx\n`SqliteBackend` remains the default; nothing switches by URL. The native\nbackend calls SQLite in process through rusqlite: reads run on the calling\ntask over a set of reader connections (`readers`, default 10), writes queue\nfor one writer connection on Tokio's blocking pool. It accepts the same\nURLs, binds and decodes values identically and runs the same SQLite test\nsuites and migrations. Group commit is not available on it yet.\n\n```rust\nuse siderite_backends::sqlite::native::{\n    JournalMode, NativeSqliteBackend, NativeSqliteOptions,\n};\nuse siderite::orm::Db;\n\nlet backend = NativeSqliteBackend::connect_with(\n    \"sqlite://app.db?mode=rwc\",\n    NativeSqliteOptions {\n        journal_mode: Some(JournalMode::Wal),\n        ..NativeSqliteOptions::default()\n    },\n)\n.await?;\nlet db = Db::new(backend);\n```\n\n`Dispatch` picks per side whether statements run inline (reads, by default)\nor on the blocking pool (writes, by default). An inline statement occupies\nits runtime worker until SQLite returns, so switch reads to\n`Dispatch::Blocking` for long analytical queries.\n\n`single_process: true` (off by default) opens the file through SQLite's\n`unix-excl` VFS: one exclusive lock for the whole process and the WAL index\nin memory, so read transactions make no `fcntl` locking calls. Durability\nand the backend's own concurrency are unchanged, but **no other process can\nuse the database while the app has it open**: a second server, a CLI\nmigration or a `sqlite3` shell fails with \"database is locked\" after its\nbusy timeout, and connecting fails the same way if another process already\nhas the file open. Unix and read-write file databases only.\n\nLive tests skip themselves when the matching URL variable is unset. Start\nthe four servers from the root `docker-compose.yml`. See\n[Testing](/siderite/guides/production/testing/)."
     },
     {
       "id": "guides/data/backends#canonical-storage",
       "kind": "guide",
       "title": "Backends > Canonical storage",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 37,
+      "line": 80,
       "features": [],
       "text": "PostgreSQL stores every `Value` natively. SQLite has fewer storage classes,\nso the adapter binds and expects the canonical forms from\n`siderite_orm::types`. Decoding accepts both the native and the canonical\nform.\n\n| Rust type | PostgreSQL | SQLite | MySQL | MongoDB |\n|---|---|---|---|---|\n| `bool` | `boolean` | integer 0 / 1 | `TINYINT(1)` | boolean |\n| `i16` / `i32` / `i64` | `smallint` / `integer` / `bigint` | integer | `SMALLINT` / `INT` / `BIGINT` | int64 |\n| `f32` / `f64` | `real` / `double precision` | real | `FLOAT` / `DOUBLE` | double |\n| `Decimal` | `numeric` | `NUMERIC` column; bound as text | `DECIMAL(p,s)` | Decimal128 |\n| `Uuid` | `uuid` | text (hyphenated) | `CHAR(36)` | Binary subtype 4 |\n| `NaiveDate` | `date` | text `YYYY-MM-DD` | `DATE` | text `YYYY-MM-DD` |\n| `NaiveTime` | `time` | text `HH:MM:SS.ffffff` | `TIME(6)` | text `HH:MM:SS.ffffff` |\n| `DateTime<Utc>` | `timestamptz` | text RFC3339 (fixed width) | `DATETIME(6)`, UTC session | BSON datetime (ms; µs truncated) |\n| `serde_json::Value` | `jsonb` | text | `JSON` | embedded document |\n| `Vec<u8>` | `bytea` | blob | `BLOB` | Binary |\n\nDecimals on SQLite: a `TEXT` column would compare `\"9.99\"` after `\"15.00\"`.\nWith `NUMERIC` affinity SQLite stores numbers. Very long decimals lose\nprecision beyond a double.\n\nNumeric results on PostgreSQL: `SUM` and `AVG` return `numeric`; integer\nand float types decode a `Decimal`, so `row.get_as::<i64>(\"total\")` works\non both backends.\n\nBulk operations chunk rows to `max_params` (SQLite 32766, PostgreSQL/MySQL\n65535, MongoDB 50000 rows per `insert_many`)."
     },
@@ -232,7 +234,7 @@
       "kind": "guide",
       "title": "Backends > SQL dialect notes",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 68,
+      "line": 111,
       "features": [],
       "text": "- Placeholders are `$n` in PostgreSQL and `?` in SQLite and MySQL. The same\n  in raw SQL. Parameters are numbered across the whole query, subqueries\n  included.\n- Identifiers are double-quoted on PostgreSQL/SQLite and backtick-quoted on\n  MySQL.\n- `LIKE` patterns escape `%`, `_`, and `\\` and add `ESCAPE '\\'`.\n- SQLite `LIKE` is ASCII case-insensitive, so case-sensitive `contains` /\n  `startswith` / `endswith` compile to `instr` and `substr`.\n- An empty `IN` list compiles to `(1=0)`. An empty needle matches\n  everything.\n- SQLite needs a `LIMIT` before `OFFSET`, so it emits `LIMIT -1 OFFSET n`.\n  MySQL emits `LIMIT 18446744073709551615` for a bare `OFFSET`.\n- `concat` treats `NULL` as empty text.\n- A `NULL` value is written as the keyword `NULL`, not bound, so statement\n  text stays distinct for SQLx’s prepared-statement cache. In `raw_sql` a\n  `Value::Null` is sent untyped; keep `NULL` and non-`NULL` variants of a\n  raw statement textually different (`WHERE x IS NULL`) or cast the\n  parameter."
     },
@@ -241,7 +243,7 @@
       "kind": "guide",
       "title": "Backends > MySQL",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 89,
+      "line": 132,
       "features": [
         "mysql-native"
       ],
@@ -252,7 +254,7 @@
       "kind": "guide",
       "title": "Backends > MongoDB",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 139,
+      "line": 182,
       "features": [],
       "text": "- Requires MongoDB 5.0+. Transactions need a replica set (a single-node one\n  is enough). No savepoints, so `bulk_create` inside a transaction is a\n  capability error.\n- A table is a collection. The primary key column (default `id`) is stored\n  as `_id`. Missing keys are generated as consecutive `i64` values from\n  `siderite_counters`, **outside** the transaction, so rollbacks leave gaps.\n- Reads compile to aggregation pipelines. Plans are checked and compiled\n  entirely before any I/O.\n- Predicates follow SQL three-valued logic: `= NULL` means `IS NULL`.\n- `update()` / `delete()` on a queryset with a limit, `distinct`, or joins\n  becomes `pk IN (subquery)` and is therefore a `Subqueries` capability\n  error.\n- No foreign keys or cascades. Only `_id` is unique, plus indexes made with\n  `MongoBackend::create_unique_index`.\n- Joins, subqueries, set operations, window functions, row locking,\n  `DISTINCT ON`, and array aggregates are capability errors (HTTP 501)."
     },
@@ -261,7 +263,7 @@
       "kind": "guide",
       "title": "Backends > Redis",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 158,
+      "line": 201,
       "features": [
         "redis"
       ],
@@ -272,7 +274,7 @@
       "kind": "guide",
       "title": "Backends > Raw queries",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 180,
+      "line": 223,
       "features": [],
       "text": "`Db::raw_sql` returns a `QueryResult`. Decode with\n`result.decode::<Model>()` (columns by name),\n`result.decode_values::<(A, B)>()` (columns by position), or\n`result.scalar()`. `Row::get_as::<T>(column)` decodes one value.\n`Db::raw_execute` returns the affected row count. Values are always bound;\nnever format untrusted input into the SQL text.\n\nMongoDB rejects raw SQL (`Feature::RawSql`); use\n`MongoBackend::raw_command`."
     },
@@ -281,7 +283,7 @@
       "kind": "guide",
       "title": "Backends > See also",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 192,
+      "line": 235,
       "features": [],
       "text": "- [Backend matrix](/siderite/reference/backend-matrix/)\n- [QueryPlan IR](/siderite/internals/query-plan/)\n- [Transactions](/siderite/guides/data/transactions/)"
     },
@@ -290,7 +292,7 @@
       "kind": "guide",
       "title": "Backends > Prefetch parameter admission",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 198,
+      "line": 241,
       "features": [],
       "text": "Prefetch constructs each source key's canonical identity once and uses a\nhash set to deduplicate keys. Repeated references share loaded objects;\ntarget queries are batched, without one query per source object. An explicit\nprefetch queryset uses its own database's capabilities. SQL adapters count\nits full compiled bind parameters before allocating the remaining IN-list\nbudget; NULL literals do not consume placeholders. Exhausted budgets fail\nbefore target I/O. Empty target querysets skip parameter counting and I/O.\n\n`Backend::read_parameter_count` returns an exact compiled read bind count;\nSQL extension backends must implement it to support bounded prefetch.\n`Db::read_parameter_count` exposes the same no-I/O diagnostic. Unknown SQL\ncounts fail explicitly. MongoDB batching uses its document batch capacity.\nSliced target querysets spanning multiple bind batches are rejected because\nrepeating a limit/offset per batch would change the queryset's meaning."
     },
@@ -299,7 +301,7 @@
       "kind": "guide",
       "title": "Backends > SQLx connection initialization",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 215,
+      "line": 258,
       "features": [],
       "text": "PostgreSQL/MySQL `connect_with(url, options)` installs mandatory session\nsettings and replaces `options.after_connect`. SQLx keeps that callback\nprivate, so a constructor cannot recover it for transparent composition.\nOther pool settings, including checkout validation, remain in effect.\nUse `connect_with_init(url, options, hook)` for custom session setup:\n\n```rust\nuse siderite_backends::connection_init::ConnectionInit;\nuse siderite_backends::postgres::PgBackend;\nuse sqlx::postgres::PgPoolOptions;\nuse std::sync::Arc;\n\nlet hook: ConnectionInit<sqlx::Postgres> = Arc::new(|conn, _| {\n    Box::pin(async move {\n        sqlx::Executor::execute(conn,\n            \"SET application_name = 'my-app'\").await?;\n        Ok(())\n    })\n});\nlet backend = PgBackend::connect_with_init(\n    &database_url, PgPoolOptions::new(), hook,\n).await?;\n```\n\nThe custom hook runs first on every fresh/replacement connection. Required\nUTC (and MySQL SQL-mode/GROUP_CONCAT) settings run afterwards, overriding\nconflicting values. A hook must leave no transaction or lock open. Its\nfailure rejects that physical connection; SQLx retries within the pool\nacquisition deadline and controls hook error logging. Callback capture\nmust be safe across concurrent connections. Wrapping an external pool with\n`from_pool` leaves session initialization and reset obligations to its owner.\nNative MySQL retains its separate explicit session/lease policy."
     },
@@ -308,7 +310,7 @@
       "kind": "guide",
       "title": "Backends > Verified network transports",
       "path": "website/src/content/docs/guides/data/backends.md",
-      "line": 250,
+      "line": 293,
       "features": [],
       "text": "Enable `siderite-backends/tls` for SQLx/Redis Rustls support. PostgreSQL\nuses `sslmode=verify-full` and a trusted `sslrootcert`; MySQL uses\n`ssl-mode=VERIFY_IDENTITY` and `ssl-ca`. Preferred modes do not establish\nverified peer identity and can permit plaintext fallback. Native MySQL\nalready compiles Rustls; its `connect_options` accepts `SslOpts` with private\nroots while preserving mandatory adapter/pool settings. Redis uses `rediss`\nand a configured Client plus `RedisStore::connect_with` for custom roots.\nMongoDB already enables Rustls; keep certificate/hostname verification on.\nSQLite has no network transport. Keep credentials and URLs out of logs.\n\nThe repository's `docs/BACKEND_TLS.md` documents deployment options and\n`scripts/test_tls.py` owns the local positive/negative verification fixture.\nThe rsa exception is reviewed in `docs/DEPENDENCY_EXCEPTIONS.md`: the pinned\nSQLx authentication path encrypts with the server's public key; no framework\nprivate-key operation was found. This rationale does not cover application\nRSA operations or substitute for verified TLS."
     },
@@ -2437,15 +2439,17 @@
       "title": "Changelog > Unreleased",
       "path": "CHANGELOG.md",
       "line": 3,
-      "features": [],
-      "text": "### Fixed\n- **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9\n  (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but\n  remains in the public ORM API and SQLx 0.8; see\n  docs/DEPENDENCY_EXCEPTIONS.md."
+      "features": [
+        "sqlite-native"
+      ],
+      "text": "### Added\n- **SQLite:** `sqlite-native` feature (implies `sqlite`) adds\n  `sqlite::native::NativeSqliteBackend`, which calls SQLite in process\n  through rusqlite instead of SQLx's per-connection worker thread. A\n  primary-key `get` drops from about 100 µs to 2–2.3 µs and a 100-row\n  fetch from about 490 µs to 30 µs (`orm/get_by_pk/siderite_native`,\n  `orm/sqlite_native_fetch_100_rows`). Reads run on a set of reader\n  connections, writes queue for one writer connection behind the existing\n  write gate, and `Dispatch` picks per side whether statements run on the\n  calling task (reads, by default) or on Tokio's blocking pool (writes, by\n  default); inline statements block their runtime thread while they run.\n  Binding, decoding, error classification, multi-statement SQL and schema\n  transactions match `SqliteBackend`. The shared SQLite suites of\n  `siderite-backends` still run on the SQLx backend by default, even with\n  every feature on, and run on the native one with\n  `SIDERITE_TEST_SQLITE=native`; `siderite-bench` reruns the SQLite suites\n  of `siderite-web` and `siderite-migrations` on it, since those published\n  crates cannot require the feature. CI runs both, and lints the\n  `sqlite-native` feature on its own. No group commit yet. The SQLx backend\n  remains the default, and the foreign-key bookkeeping of schema changes\n  and value binding are now shared between the two.\n- **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens\n  the database through SQLite's `unix-excl` VFS: one exclusive lock for the\n  whole process and the WAL index in heap memory, so a read transaction no\n  longer locks the `-shm` file with `fcntl` under a process-wide mutex.\n  Readers still see each commit at once and still run beside an open write\n  transaction; durability is unchanged and a crashed process's committed\n  data is recovered on the next open. The trade-off: no other process (a\n  second server, a CLI migration, a `sqlite3` shell) can use the database\n  while the app has it open; it gets \"database is locked\" after its busy\n  timeout, and connecting fails that way if another process is already\n  using the file. Unix, read-write file databases only: `mode=ro` and\n  `immutable=true` (which turns locking off) are refused. On the todo\n  benchmark (`SIDERITE_SQLITE_SINGLE_PROCESS=1`) server CPU per\n  `GET /todos/1` drops about 7–8% (24.4 to 22.5 µs), the WAL begin/end\n  path falls from about 15% to 7.5% of samples, and `POST /todos` runs\n  about 5–6% faster.\n- **SQLite:** the native backend is documented next to the SQLx one\n  (backends guide, ORM reference, README): an application opts in by\n  enabling `sqlite-native` on `siderite-backends` and constructing\n  `NativeSqliteBackend`; the SQLx backend stays the default and URLs still\n  select it.\n- **Benchmarks:** the todo app runs on the native SQLite backend with\n  `--features sqlite-native` and `SIDERITE_SQLITE_DRIVER=native`\n  (`run_benchmarks.py --sqlite-driver native`), with the same\n  journal/synchronous profiles and `--pool-size` reader connections.\n\n### Changed\n- **ORM:** multi-row fetches no longer look every column up by name in\n  every row. `QuerySet::all` (and `first`, `get`, `paginate`, `in_bulk`\n  and prefetches) without `select_related` decodes through the new\n  `Executor::fetch_each`: the model's column positions are resolved once\n  per result header (`ColumnPlan`) and each row is decoded with the new\n  `Model::from_cells` (`take_planned`, `Cells`, `RowSink`). The native\n  SQLite backend hands its driver rows over directly when reads run\n  inline, so no `Row` or per-row `Vec<Value>` is built: a 100-row fetch\n  is about 17% faster. Other backends keep `fetch_each`'s default, which\n  passes their `Row`s on. Decode errors name the same column and reason;\n  on the native inline path, a column no model field reads is no longer\n  decoded. Hand-written `Model` impls keep working: `from_cells` defaults\n  to `from_row_mut`.\n- **ORM:** `QuerySet::get` (and the lookups of `get_or_create` /\n  `update_or_create`) drops the default and explicit ordering, as Django\n  does, so a point lookup no longer sends `ORDER BY`. The ordering is kept\n  when it picks the rows: after `limit` / `offset`, or with `distinct_on`.\n- **HTTP:** less per-request framework overhead. Registered state, the DI\n  scope and global dependencies are applied inside each endpoint instead of\n  through one engine router layer each, which boxed and cloned the whole\n  route stack on every request. Server-wide values and the peer address are\n  inserted once per request rather than through extra router levels.\n  Allocations per request drop from 45 to 20 on a static route (axum: 14),\n  routing benches run about 1.5–1.9x faster, and `GET /todos/1` on native\n  SQLite serves about 5–7% more requests per second. Behaviour is\n  unchanged: the first registered state still wins, 405 answers still run\n  global dependencies, mounts still share one request scope. Code that read\n  `Readiness` straight from request extensions (not through the extractor)\n  must use the `Readiness` extractor.\n\n### Fixed\n- **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9\n  (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but\n  remains in the public ORM API and SQLx 0.8; see\n  docs/DEPENDENCY_EXCEPTIONS.md."
     },
     {
       "id": "changelog#0.1.0",
       "kind": "changelog",
       "title": "Changelog > 0.1.0",
       "path": "CHANGELOG.md",
-      "line": 11,
+      "line": 89,
       "features": [
         "mcp",
         "mysql-native",

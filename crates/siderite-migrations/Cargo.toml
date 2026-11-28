@@ -22,7 +22,12 @@ tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
 async-trait.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite", "mysql", "postgres"] }
 chrono.workspace = true
 sqlx = { workspace = true, features = ["mysql", "postgres"] }
 uuid.workspace = true
+
+# `sqlite-native` is not enabled here: the published siderite-backends may
+# not have it. siderite-bench reruns the SQLite suites on the native backend.
+[dev-dependencies.siderite-backends]
+workspace = true
+features = ["sqlite", "mysql", "postgres"]

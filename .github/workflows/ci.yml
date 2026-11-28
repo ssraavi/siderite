@@ -83,6 +83,7 @@ jobs:
         features:
           - ""
           - sqlite
+          - sqlite-native
           - postgres
           - mysql
           - mysql-native
@@ -141,6 +142,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
       - run: cargo test --workspace --all-features --locked
+      # siderite-backends' shared SQLite suites run on the SQLx backend
+      # above; run them again on the native one. (siderite-bench already
+      # reruns the siderite-web and siderite-migrations SQLite suites on it.)
+      - name: SQLite suites on the native backend
+        env:
+          SIDERITE_TEST_SQLITE: native
+        run: cargo test -p siderite-backends --all-features --locked
       # trybuild's scratch dir under target/tests breaks rust-cache's cleanup.
       - if: always()
         run: rm -rf target/tests
