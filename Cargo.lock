@@ -3593,7 +3593,7 @@ dependencies = [
  "async-trait",
  "base64",
  "getrandom 0.3.4",
- "hmac 0.12.1",
+ "hmac 0.13.0",
  "http",
  "serde",
  "serde_json",
