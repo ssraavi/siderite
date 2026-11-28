@@ -177,7 +177,7 @@ impl Db {
     }
 
     /// Execute a read plan, handing each row to `sink` (see
-    /// [`Executor::fetch_each`]).
+    /// [`Executor::fetch_each`](crate::Executor::fetch_each)).
     ///
     /// # Errors
     /// Capability, backend or decode errors, or the first error `sink`

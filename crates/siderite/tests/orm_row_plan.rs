@@ -1,12 +1,14 @@
 //! The derived `Model::from_cells` decodes every header shape exactly as
 //! `from_row_mut` does, and querysets decode the same models through it on
-//! the SQLx and the native SQLite backend.
+//! the SQLx SQLite backend. siderite-bench compiles this file again with
+//! `cfg(siderite_native_sqlite)`, which adds the native backend: this
+//! crate cannot ask for the backend feature it needs, because the
+//! published siderite-backends may lack it.
 #![allow(clippy::unwrap_used)]
 
 use siderite::orm::{Cells, ColumnPlan, QueryError, Relation, Row, Value};
 use siderite::prelude::*;
 use siderite_backends::sqlite::SqliteBackend;
-use siderite_backends::sqlite::native::NativeSqliteBackend;
 
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(table = "authors", ordering = ["id"])]
@@ -127,18 +129,26 @@ const SCHEMA: &str = "
     INSERT INTO books (title, author_id, editor)
         VALUES ('a', 1, NULL), ('b', 2, 1), ('c', 1, 2);";
 
-async fn databases() -> [Db; 2] {
+/// A seeded database on every SQLite backend this build tests.
+async fn databases() -> Vec<Db> {
     let url = "sqlite::memory:";
-    let sqlx = Db::new(SqliteBackend::connect(url).await.unwrap());
-    let native = Db::new(NativeSqliteBackend::connect(url).await.unwrap());
-    for db in [&sqlx, &native] {
+    let dbs = vec![Db::new(SqliteBackend::connect(url).await.unwrap())];
+    #[cfg(siderite_native_sqlite)]
+    let dbs = {
+        use siderite_backends::sqlite::native::NativeSqliteBackend;
+        let native = NativeSqliteBackend::connect(url).await.unwrap();
+        let mut dbs = dbs;
+        dbs.push(Db::new(native));
+        dbs
+    };
+    for db in &dbs {
         db.execute_script(SCHEMA).await.unwrap();
     }
-    [sqlx, native]
+    dbs
 }
 
 #[tokio::test]
-async fn querysets_decode_the_same_models_on_both_backends() {
+async fn querysets_decode_the_same_models_on_every_backend() {
     let expected = vec![
         book(1, "a", 1, None),
         book(2, "b", 2, Some(1)),
@@ -190,7 +200,7 @@ async fn querysets_decode_the_same_models_on_both_backends() {
 }
 
 #[tokio::test]
-async fn decode_errors_match_on_both_backends() {
+async fn decode_errors_match_on_every_backend() {
     for db in databases().await {
         db.execute_script("UPDATE books SET title = x'00' WHERE id = 2")
             .await

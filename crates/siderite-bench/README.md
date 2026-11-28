@@ -96,3 +96,12 @@ same machine (median of 3 runs, 0 failures), is documented in
 plain-HTTP routes from `examples/hello_world` plus a minimal Todo API on
 SQLite, PostgreSQL, MySQL and MongoDB. Those automated harnesses live in
 [`benchmarks/`](../../benchmarks/) and are driven via `python3 benchmarks/run_benchmarks.py`.
+
+## Native SQLite test targets
+
+`cargo test -p siderite-bench` also runs the SQLite suites of
+`siderite-web` (`orm_row_plan_native`) and `siderite-migrations`
+(`migrations_recovery_native`, `migrations_roundtrip_native`), compiled
+again with `cfg(siderite_native_sqlite)` from `build.rs` so they run on
+`NativeSqliteBackend` as well. Those published crates cannot enable
+`sqlite-native` on `siderite-backends` themselves.

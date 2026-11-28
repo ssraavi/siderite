@@ -6,13 +6,12 @@
 //! * [`sqlite`] (feature `sqlite`, default) executes plans with SQLx;
 //!   `sqlite::native` (feature `sqlite-native`) runs them on SQLite in
 //!   process, without SQLx's worker thread.
-//! * [`postgres`] (feature `postgres`) executes plans with SQLx.
-//!
-//! * [`mysql`] (feature `mysql`) executes plans with SQLx.
-//! * [`mongodb`] (feature `mongodb`) compiles the supported plan subset to
+//! * `postgres` (feature `postgres`) executes plans with SQLx.
+//! * `mysql` (feature `mysql`) executes plans with SQLx.
+//! * `mongodb` (feature `mongodb`) compiles the supported plan subset to
 //!   filters and aggregation pipelines.
-//! * [`redis`] (feature `redis`) is a key/hash/set store
-//!   ([`redis::RedisStore`]), not a QuerySet backend.
+//! * `redis` (feature `redis`) is a key/hash/set store
+//!   (`redis::RedisStore`), not a QuerySet backend.
 #![forbid(unsafe_code)]
 
 #[cfg(any(feature = "postgres", feature = "mysql"))]

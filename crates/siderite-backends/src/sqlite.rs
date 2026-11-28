@@ -5,7 +5,7 @@
 //! they compare and sort correctly and decode through
 //! [`DbType::from_value`](siderite_orm::DbType::from_value).
 //!
-//! With the `sqlite-native` feature, [`native::NativeSqliteBackend`] runs
+//! With the `sqlite-native` feature, `native::NativeSqliteBackend` runs
 //! the same plans on SQLite directly, without SQLx's worker thread.
 
 use crate::shared::{TxSlot, with_tx};

@@ -3499,6 +3499,7 @@ dependencies = [
 name = "siderite-bench"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "criterion",
  "http",
@@ -3506,10 +3507,13 @@ dependencies = [
  "serde",
  "serde_json",
  "siderite-backends",
+ "siderite-migrations",
+ "siderite-orm",
  "siderite-web",
  "sqlx",
  "tokio",
  "tower",
+ "uuid",
 ]
 
 [[package]]

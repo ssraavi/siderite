@@ -15,9 +15,11 @@
   default); inline statements block their runtime thread while they run.
   Binding, decoding, error classification, multi-statement SQL and schema
   transactions match `SqliteBackend`. The shared SQLite suites of
-  `siderite-backends` and `siderite-migrations` still run on the SQLx
-  backend by default, even with every feature on, and run on the native one
-  with `SIDERITE_TEST_SQLITE=native`; CI runs both, and lints the
+  `siderite-backends` still run on the SQLx backend by default, even with
+  every feature on, and run on the native one with
+  `SIDERITE_TEST_SQLITE=native`; `siderite-bench` reruns the SQLite suites
+  of `siderite-web` and `siderite-migrations` on it, since those published
+  crates cannot require the feature. CI runs both, and lints the
   `sqlite-native` feature on its own. No group commit yet. The SQLx backend
   remains the default, and the foreign-key bookkeeping of schema changes
   and value binding are now shared between the two.

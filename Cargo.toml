@@ -84,6 +84,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+# Set by siderite-bench's build script, which compiles the shared SQLite
+# test files of siderite-web and siderite-migrations again to run them on
+# the native backend too (see crates/siderite-bench/build.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(siderite_native_sqlite)"] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
