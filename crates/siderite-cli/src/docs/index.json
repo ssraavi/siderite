@@ -2438,14 +2438,14 @@
       "path": "CHANGELOG.md",
       "line": 3,
       "features": [],
-      "text": ""
+      "text": "### Fixed\n- **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9\n  (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but\n  remains in the public ORM API and SQLx 0.8; see\n  docs/DEPENDENCY_EXCEPTIONS.md."
     },
     {
       "id": "changelog#0.1.0",
       "kind": "changelog",
       "title": "Changelog > 0.1.0",
       "path": "CHANGELOG.md",
-      "line": 5,
+      "line": 11,
       "features": [
         "mcp",
         "mysql-native",
