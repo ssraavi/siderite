@@ -80,6 +80,12 @@
   `Readiness` straight from request extensions (not through the extractor)
   must use the `Readiness` extractor.
 
+### Fixed
+- **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9
+  (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but
+  remains in the public ORM API and SQLx 0.8; see
+  docs/DEPENDENCY_EXCEPTIONS.md.
+
 ## [0.1.0] - 2026-11-13
 
 - Own HTTP/HTTP2 and WebSocket work through shutdown, with bounded transport
