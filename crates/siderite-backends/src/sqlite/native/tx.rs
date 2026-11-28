@@ -5,15 +5,18 @@
 //! rolls back and, for a schema transaction, restores `PRAGMA foreign_keys`
 //! before the connection and the permit are released.
 
-use super::Dispatch;
-use super::exec::{self, Run, blocking, execute_rows, fetch_rows, script, write_fn};
+use super::exec::{self, Run, blocking, execute_rows, fetch_rows};
+use super::exec::{script, write_fn};
 use super::pool::Lease;
+use super::{Dispatch, Res, Rows, Shared};
 use crate::sql::{Sqlite, compile, compile_write};
-use crate::sqlite::schema::{self, FOREIGN_KEY_CHECK, FOREIGN_KEYS, FkViolation};
+use crate::sqlite::schema::FkViolation;
+use crate::sqlite::schema::{self, FOREIGN_KEY_CHECK, FOREIGN_KEYS};
 use async_trait::async_trait;
 use rusqlite::Connection;
-use siderite_orm::{BackendCapabilities, BackendError, ExecResult, Executor, OrmError};
-use siderite_orm::{QueryError, QueryPlan, QueryResult, RowSink, Transaction, Value, WritePlan};
+use siderite_orm::{BackendCapabilities, BackendError, ExecResult, Executor};
+use siderite_orm::{OrmError, QueryError, QueryPlan, QueryResult, RowSink};
+use siderite_orm::{Transaction, Value, WritePlan};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -65,12 +68,9 @@ pub(super) struct NativeTransaction {
 }
 
 impl NativeTransaction {
-    /// `BEGIN` on `lease`.
-    pub(super) async fn begin(
-        lease: Lease,
-        reads: Dispatch,
-        writes: Dispatch,
-    ) -> Result<Self, OrmError> {
+    /// `BEGIN` on `lease`, dispatching as `shared` says.
+    pub(super) async fn begin(lease: Lease, shared: &Shared) -> Res<Self> {
+        let (reads, writes) = (shared.reads, shared.writes);
         let (lease, ()) = hold(writes, lease, |lease| {
             script(lease.conn()?, "BEGIN", Vec::new())
         })
@@ -88,9 +88,9 @@ impl NativeTransaction {
     pub(super) async fn begin_schema(
         lease: Lease,
         transactional: bool,
-        reads: Dispatch,
-        writes: Dispatch,
-    ) -> Result<Self, OrmError> {
+        shared: &Shared,
+    ) -> Res<Self> {
+        let (reads, writes) = (shared.reads, shared.writes);
         let (lease, state) = hold(writes, lease, move |lease| {
             open_schema(lease, transactional)
         })
@@ -144,12 +144,14 @@ impl NativeTransaction {
         sink: &mut dyn RowSink,
     ) -> Result<(), OrmError> {
         if self.reads == Dispatch::Inline {
-            return match &*self.slot.lock().await {
-                Slot::Open(lease) => exec::fetch_into(lease.conn()?, sql, params, sink),
-                gone => Err(gone.error().into()),
+            let slot = self.slot.lock().await;
+            let Slot::Open(lease) = &*slot else {
+                return Err(slot.error().into());
             };
+            return exec::fetch_into(lease.conn()?, sql, params, sink);
         }
-        for mut row in self.run(self.reads, sql, params, fetch_rows).await?.rows {
+        let rows = self.run(self.reads, sql, params, fetch_rows).await?.rows;
+        for mut row in rows {
             sink.push(&mut row)?;
         }
         Ok(())
@@ -158,7 +160,7 @@ impl NativeTransaction {
     async fn finish(&self, commit: bool) -> Result<(), OrmError> {
         let lease = self.slot.lock().await.take(Slot::Closed)?;
         let schema = self.schema.clone();
-        let (_lease, ()) = hold(self.writes, lease, move |lease| match &schema {
+        let end = move |lease: &mut Lease| match &schema {
             Some(state) if commit => commit_schema(lease, state),
             Some(state) => rollback_schema(lease, state),
             None => script(
@@ -166,28 +168,45 @@ impl NativeTransaction {
                 if commit { "COMMIT" } else { "ROLLBACK" },
                 Vec::new(),
             ),
-        })
-        .await?;
+        };
+        let (_lease, ()) = hold(self.writes, lease, end).await?;
         // `_lease` drops here: back to its pool, permit released.
         Ok(())
     }
 }
 
 /// Run `work` on `lease` where `mode` says and give the lease back with its
-/// result. On failure the lease is dropped, which resets it.
-async fn hold<T, F>(mode: Dispatch, lease: Lease, work: F) -> Result<(Lease, T), OrmError>
+/// result.
+///
+/// On failure the lease is reset where `work` ran (rolled back, foreign
+/// keys restored, permit released) before the error is returned, so the
+/// next writer finds the connection free.
+pub(super) async fn hold<T, F>(
+    mode: Dispatch,
+    lease: Lease,
+    work: F,
+) -> Result<(Lease, T), OrmError>
 where
     T: Send + 'static,
     F: FnOnce(&mut Lease) -> Result<T, OrmError> + Send + 'static,
 {
-    let mut lease = lease;
+    let run = move || {
+        let mut lease = lease;
+        match work(&mut lease) {
+            Ok(done) => Ok((lease, done)),
+            Err(err) => {
+                lease.release_here();
+                Err(err)
+            }
+        }
+    };
     match mode {
-        Dispatch::Inline => work(&mut lease).map(|done| (lease, done)),
-        Dispatch::Blocking => blocking(move || work(&mut lease).map(|done| (lease, done))).await,
+        Dispatch::Inline => run(),
+        Dispatch::Blocking => blocking(run).await,
     }
 }
 
-fn open_schema(lease: &mut Lease, transactional: bool) -> Result<SchemaState, OrmError> {
+fn open_schema(lease: &mut Lease, transactional: bool) -> Res<SchemaState> {
     let conn = lease.conn()?;
     let restore_fk = foreign_keys(conn)?;
     // Baseline for the pre-commit check: only *new* violations fail the
@@ -210,8 +229,9 @@ fn open_schema(lease: &mut Lease, transactional: bool) -> Result<SchemaState, Or
 }
 
 /// Check for new violations, commit, restore the pragma. Any failure leaves
-/// the rollback and the pragma to the lease's reset.
-fn commit_schema(lease: &mut Lease, state: &SchemaState) -> Result<(), OrmError> {
+/// the rollback and the pragma to the lease's reset, which [`hold`] runs
+/// before the error is returned.
+fn commit_schema(lease: &mut Lease, state: &SchemaState) -> Res {
     let conn = lease.conn()?;
     if let Some(baseline) = &state.baseline {
         let fresh = schema::new_violations(baseline, violations(conn)?);
@@ -231,7 +251,7 @@ fn commit_schema(lease: &mut Lease, state: &SchemaState) -> Result<(), OrmError>
     Ok(())
 }
 
-fn rollback_schema(lease: &mut Lease, state: &SchemaState) -> Result<(), OrmError> {
+fn rollback_schema(lease: &mut Lease, state: &SchemaState) -> Res {
     let conn = lease.conn()?;
     let rollback = if state.in_txn {
         script(conn, "ROLLBACK", Vec::new())
@@ -255,10 +275,11 @@ fn foreign_keys(conn: &Connection) -> Result<i64, OrmError> {
     let rows = fetch_rows(conn, FOREIGN_KEYS, Vec::new())?.rows;
     match rows.first().and_then(|row| row.column_at(0)) {
         Some((_, Value::Int(on))) => Ok(*on),
-        _ => Err(BackendError::Database(
-            "no rows returned by a query that expected to return at least one row".into(),
-        )
-        .into()),
+        _ => {
+            let message = "no rows returned by a query that expected to \
+                           return at least one row";
+            Err(BackendError::Database(message.into()).into())
+        }
     }
 }
 
@@ -275,7 +296,8 @@ fn violations(conn: &Connection) -> Result<Vec<FkViolation>, OrmError> {
                 Some(Value::Int(rowid)) => Some(*rowid),
                 _ => None,
             };
-            FkViolation::new(text(row.get("table")), rowid, text(row.get("parent")))
+            let table = text(row.get("table"));
+            FkViolation::new(table, rowid, text(row.get("parent")))
         })
         .collect())
 }
@@ -292,7 +314,11 @@ impl Executor for NativeTransaction {
             .await
     }
 
-    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+    async fn fetch_each(
+        &self,
+        plan: &QueryPlan,
+        sink: &mut dyn RowSink, // fed straight from the driver when inline
+    ) -> Res {
         let compiled = compile(plan, &Sqlite)?;
         self.run_into(&compiled.sql, compiled.params, sink).await
     }
@@ -304,11 +330,11 @@ impl Executor for NativeTransaction {
             .await
     }
 
-    async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
+    async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Rows {
         self.run(self.reads, sql, params, fetch_rows).await
     }
 
-    async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
+    async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Res<u64> {
         self.run(self.writes, sql, params, execute_rows).await
     }
 

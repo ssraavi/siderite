@@ -2,12 +2,12 @@
 //! per-connection setup.
 //!
 //! URLs go through SQLx's own parser first, so the native backend accepts
-//! and rejects exactly what [`SqliteBackend::connect`](crate::sqlite::SqliteBackend::connect)
-//! does, with the same error messages.
+//! and rejects exactly what
+//! [`SqliteBackend::connect`](crate::sqlite::SqliteBackend::connect) does,
+//! with the same error messages.
 
 use super::NativeSqliteOptions;
-use super::exec;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Batch, Connection, OpenFlags};
 use siderite_orm::BackendError;
 use sqlx::sqlite::SqliteConnectOptions;
 use std::time::Duration;
@@ -28,10 +28,8 @@ pub(super) struct Target {
 impl Target {
     /// Parse `url` the way the SQLx backend does and combine it with the
     /// connection options.
-    pub(super) fn parse(url: &str, options: &NativeSqliteOptions) -> Result<Self, BackendError> {
-        let parsed: SqliteConnectOptions = url
-            .parse()
-            .map_err(|e: sqlx::Error| BackendError::Connection(e.to_string()))?;
+    pub(super) fn parse(url: &str, options: &NativeSqliteOptions) -> Parsed {
+        let parsed: SqliteConnectOptions = url.parse().map_err(refused)?;
         let (database, query) = split(url);
         let mut memory = database == ":memory:";
         let (mut read_only, mut create, mut shared) = (false, false, memory);
@@ -43,12 +41,13 @@ impl Target {
                 ("mode", "rwc") => create = true,
                 ("mode", "memory") => (memory, shared) = (true, true),
                 ("cache", cache) => shared = cache == "shared",
-                ("immutable", flag) => immutable = matches!(flag, "true" | "1"),
+                ("immutable", on) => immutable = matches!(on, "true" | "1"),
                 ("vfs", _) => vfs = Some(value),
                 _ => {}
             }
         }
-        let mut flags = OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut flags = OpenFlags::SQLITE_OPEN_URI;
+        flags |= OpenFlags::SQLITE_OPEN_NO_MUTEX;
         flags |= if read_only {
             OpenFlags::SQLITE_OPEN_READ_ONLY
         } else if create || memory {
@@ -64,21 +63,15 @@ impl Target {
             OpenFlags::SQLITE_OPEN_PRIVATE_CACHE
         };
         if options.single_process && !memory {
-            if read_only {
-                // SQLite takes no process-wide lock on a read-only handle,
-                // so the option would silently do nothing.
-                return Err(BackendError::Connection(
-                    "single-process SQLite needs a writable database, not mode=ro".into(),
-                ));
-            }
-            vfs = Some(single_process_vfs(vfs)?);
+            vfs = Some(single_process_vfs(vfs, read_only, immutable)?);
         }
         let path = if memory {
             ":memory:".to_owned()
         } else {
-            let file = parsed.get_filename().to_str().ok_or_else(|| {
-                BackendError::Connection("filename passed to SQLite must be valid UTF-8".into())
-            })?;
+            let Some(file) = parsed.get_filename().to_str() else {
+                let reason = "filename passed to SQLite must be valid UTF-8";
+                return Err(BackendError::Connection(reason.into()));
+            };
             file_uri(file, immutable, vfs.as_deref())
         };
         Ok(Self {
@@ -105,26 +98,64 @@ impl Target {
         };
         conn.busy_timeout(self.busy_timeout)?;
         conn.set_prepared_statement_cache_capacity(self.statement_cache);
-        exec::run_script(&conn, &self.setup)?;
+        run_script(&conn, &self.setup)?;
         Ok(conn)
     }
 }
 
+/// What [`Target::parse`] returns.
+type Parsed = Result<Target, BackendError>;
+
+/// A URL SQLx rejected, with SQLx's message.
+fn refused(error: sqlx::Error) -> BackendError {
+    BackendError::Connection(error.to_string())
+}
+
+/// Run a parameterless script and drop its rows, reporting driver errors
+/// as they are (connection setup).
+fn run_script(conn: &Connection, sql: &str) -> rusqlite::Result<()> {
+    let mut batch = Batch::new(conn, sql);
+    while let Some(mut statement) = batch.next()? {
+        let mut rows = statement.raw_query();
+        while rows.next()?.is_some() {}
+    }
+    Ok(())
+}
+
 /// The VFS [`NativeSqliteOptions::single_process`] opens through, checked
-/// against a `vfs` the URL already names.
-fn single_process_vfs(named: Option<String>) -> Result<String, BackendError> {
-    if !cfg!(unix) {
-        return Err(BackendError::Connection(
-            "single-process SQLite needs the unix-excl VFS, which only exists on Unix".into(),
-        ));
+/// against the rest of the URL: the handle must take SQLite's file locks,
+/// and a `vfs` the URL already names must be that one.
+fn single_process_vfs(
+    named: Option<String>,
+    read_only: bool,
+    immutable: bool,
+) -> Result<String, BackendError> {
+    let refusal = if read_only {
+        // SQLite takes no process-wide lock on a read-only handle, so the
+        // option would silently do nothing.
+        Some("single-process SQLite needs a writable database, not mode=ro")
+    } else if immutable {
+        // `immutable=true` turns locking off, so the exclusive lock that
+        // keeps other processes out would never be taken.
+        Some("single-process SQLite needs file locking, not immutable=true")
+    } else if !cfg!(unix) {
+        Some(
+            "single-process SQLite needs the unix-excl VFS, \
+             which only exists on Unix",
+        )
+    } else {
+        None
+    };
+    if let Some(reason) = refusal {
+        return Err(BackendError::Connection(reason.into()));
     }
-    match named {
-        Some(vfs) if vfs != SINGLE_PROCESS_VFS => Err(BackendError::Connection(format!(
-            "single-process SQLite opens through the {SINGLE_PROCESS_VFS} VFS, \
-             but the URL names vfs={vfs}"
-        ))),
-        _ => Ok(SINGLE_PROCESS_VFS.to_owned()),
+    if let Some(vfs) = named.filter(|vfs| vfs != SINGLE_PROCESS_VFS) {
+        return Err(BackendError::Connection(format!(
+            "single-process SQLite opens through the {SINGLE_PROCESS_VFS} \
+             VFS, but the URL names vfs={vfs}"
+        )));
     }
+    Ok(SINGLE_PROCESS_VFS.to_owned())
 }
 
 /// SQLite's Unix VFS that locks the file once for the whole process and
@@ -285,8 +316,9 @@ mod tests {
 
     #[test]
     fn rejects_what_sqlx_rejects() {
-        for url in ["sqlite://app.db?mode=bogus", "sqlite://app.db?colour=red"] {
-            let Err(BackendError::Connection(message)) = target(url) else {
+        for query in ["mode=bogus", "colour=red"] {
+            let url = format!("sqlite://app.db?{query}");
+            let Err(BackendError::Connection(message)) = target(&url) else {
                 panic!("{url} was accepted");
             };
             let sqlx = url
@@ -298,6 +330,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn single_process_opens_through_unix_excl() -> Result<(), BackendError> {
         let options = NativeSqliteOptions {
             single_process: true,
@@ -330,6 +363,40 @@ mod tests {
     }
 
     #[test]
+    fn single_process_refuses_an_immutable_file() {
+        let options = NativeSqliteOptions {
+            single_process: true,
+            ..NativeSqliteOptions::default()
+        };
+        let expected = "single-process SQLite needs file locking, \
+                        not immutable=true";
+        for url in [
+            "sqlite://app.db?immutable=true",
+            "sqlite://app.db?mode=rwc&immutable=1",
+        ] {
+            let message = match Target::parse(url, &options) {
+                Err(BackendError::Connection(message)) => message,
+                other => format!("accepted: {other:?}"),
+            };
+            assert_eq!(message, expected, "{url}");
+        }
+        // Immutable files stay open to the default locking mode, and an
+        // in-memory database ignores the option.
+        assert!(target("sqlite://app.db?immutable=true").is_ok());
+        assert!(Target::parse("sqlite::memory:", &options).is_ok());
+    }
+
+    #[test]
+    fn non_unix_hosts_refuse_single_process() {
+        let options = NativeSqliteOptions {
+            single_process: true,
+            ..NativeSqliteOptions::default()
+        };
+        let parsed = Target::parse("sqlite://app.db?mode=rwc", &options);
+        assert_eq!(parsed.is_ok(), cfg!(unix));
+    }
+
+    #[test]
     fn setup_follows_the_options() {
         let options = NativeSqliteOptions {
             journal_mode: Some(super::super::JournalMode::Wal),
@@ -339,7 +406,8 @@ mod tests {
         };
         assert_eq!(
             setup(&options),
-            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF; PRAGMA synchronous = NORMAL; "
+            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF; \
+             PRAGMA synchronous = NORMAL; "
         );
         assert_eq!(
             setup(&NativeSqliteOptions::default()),

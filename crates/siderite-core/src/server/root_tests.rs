@@ -33,11 +33,12 @@ async fn served_requests_carry_peer_address_and_readiness() -> TestResult {
     let shutdown = async move {
         let _ = signal.await;
     };
-    let task = tokio::spawn(serve(listener, root, limits, server, budget, shutdown));
+    let served = serve(listener, root, limits, server, budget, shutdown);
+    let task = tokio::spawn(served);
     let mut socket = TcpStream::connect(addr).await?;
-    socket
-        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-        .await?;
+    let request = b"GET / HTTP/1.1\r\nHost: localhost\r\n\
+        Connection: close\r\n\r\n";
+    socket.write_all(request).await?;
     let mut response = String::new();
     socket.read_to_string(&mut response).await?;
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");

@@ -1,5 +1,6 @@
-//! Driver errors classified like [`shared::map_error`](crate::shared::map_error)
-//! classifies SQLx's SQLite errors, with the same messages.
+//! Driver errors classified like
+//! [`shared::map_error`](crate::shared::map_error) classifies SQLx's SQLite
+//! errors, with the same messages.
 //!
 //! SQLx reports a constraint violation for the extended result codes of
 //! unique and primary-key, foreign-key and check constraints; every other

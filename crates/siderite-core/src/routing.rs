@@ -19,6 +19,7 @@ use crate::extract::Request;
 use crate::handler::Handler;
 use crate::middleware::BoxService;
 use crate::response::{IntoResponse, Response, SUCCESS};
+use crate::service::Ready;
 use http::{Method, StatusCode};
 use siderite_openapi::{HttpMethod, Operation, Schema, SchemaRegistry};
 use std::convert::Infallible;
@@ -27,6 +28,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use tower::{Layer, Service, ServiceExt};
+
+/// The engine's method router, which [`MethodRouter`] builds.
+type Methods = axum::routing::MethodRouter;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -131,7 +135,7 @@ impl Endpoint {
 
     /// Adapt to the internal router, applying the status override and the
     /// app's request `scope` (state, DI) without an extra router layer.
-    pub(crate) fn into_axum(self, scope: &Arc<RouteScope>) -> Option<axum::routing::MethodRouter> {
+    pub(crate) fn into_axum(self, scope: &Arc<RouteScope>) -> Option<Methods> {
         use axum::routing::MethodFilter;
         let filter = match self.method {
             Method::GET => MethodFilter::GET,
@@ -188,7 +192,7 @@ impl Service<axum::extract::Request> for EndpointService {
     type Error = Infallible;
     type Future = EndpointFuture;
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Ready {
         Poll::Ready(Ok(()))
     }
 
@@ -243,7 +247,8 @@ impl Future for EndpointFuture {
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
         let response = std::task::ready!(this.inner.as_mut().poll(cx));
-        let response = EndpointService::finish(this.status, this.guard.take(), response);
+        let guard = this.guard.take();
+        let response = EndpointService::finish(this.status, guard, response);
         if let Some(owner) = this.owner.take() {
             owner.finish();
         }

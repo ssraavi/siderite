@@ -40,7 +40,11 @@ impl FkViolation {
     ///     rowid: The `rowid` column, if readable as an integer (it is
     ///         `NULL` for `WITHOUT ROWID` tables).
     ///     parent: The `parent` column, if readable as text.
-    pub(super) fn new(table: Option<String>, rowid: Option<i64>, parent: Option<String>) -> Self {
+    pub(super) fn new(
+        table: Option<String>,
+        rowid: Option<i64>, // `NULL` for `WITHOUT ROWID` tables
+        parent: Option<String>,
+    ) -> Self {
         Self {
             table: table.unwrap_or_else(|| "<unreadable table>".to_owned()),
             rowid: rowid.unwrap_or(-1),
@@ -76,30 +80,32 @@ pub(super) fn new_violations(
     let mut seen = HashSet::new();
     current
         .into_iter()
-        .filter(|violation| !baseline.contains(violation) && seen.insert(violation.clone()))
+        .filter(|v| !baseline.contains(v) && seen.insert(v.clone()))
         .collect()
 }
 
-/// The commit failure for `fresh` violations. Without a transaction
+/// The commit failure for `new` violations. Without a transaction
 /// (`in_txn == false`) the statements are already committed; the message
 /// says so rather than implying nothing happened.
-pub(super) fn violation_error(fresh: &[FkViolation], in_txn: bool) -> OrmError {
+pub(super) fn violation_error(new: &[FkViolation], in_txn: bool) -> OrmError {
     let outcome = if in_txn {
         "rolled back"
     } else {
         "already committed; fix the rows by hand"
     };
     BackendError::Constraint(format!(
-        "SQLite foreign_key_check found {} new violation(s) after schema change ({outcome}): {}",
-        fresh.len(),
-        violation_summary(fresh),
+        "SQLite foreign_key_check found {} new violation(s) after schema \
+         change ({outcome}): {}",
+        new.len(),
+        violation_summary(new),
     ))
     .into()
 }
 
 /// One-line summary of new `PRAGMA foreign_key_check` violations.
 fn violation_summary(violations: &[FkViolation]) -> String {
-    let mut locations: Vec<String> = violations.iter().map(FkViolation::location).collect();
+    let locations = violations.iter().map(FkViolation::location);
+    let mut locations: Vec<String> = locations.collect();
     locations.sort();
     locations.truncate(5);
     if locations.is_empty() {
@@ -114,14 +120,16 @@ mod tests {
     use super::*;
 
     fn violation(table: &str, rowid: i64) -> FkViolation {
-        FkViolation::new(Some(table.into()), Some(rowid), Some("parent".into()))
+        let parent = Some("parent".to_owned());
+        FkViolation::new(Some(table.into()), Some(rowid), parent)
     }
 
     #[test]
     fn only_new_rows_count_and_each_once() {
-        let baseline: HashSet<_> = [violation("a", 1)].into();
-        let current = [violation("a", 1), violation("b", 2), violation("b", 2)];
-        assert_eq!(new_violations(&baseline, current), [violation("b", 2)]);
+        let (old, new) = (violation("a", 1), violation("b", 2));
+        let baseline: HashSet<_> = [old.clone()].into();
+        let current = [old, new.clone(), new.clone()];
+        assert_eq!(new_violations(&baseline, current), [new]);
     }
 
     #[test]

@@ -43,7 +43,8 @@ struct RawWidget {
 const INSERT: &str = "INSERT INTO widgets (name, price, active)
     VALUES (?, ?, 1)";
 const SELECT: &str = "SELECT id, name, price, active FROM widgets ORDER BY id";
-const SELECT_ONE: &str = "SELECT id, name, price, active FROM widgets WHERE id = ?";
+const SELECT_ONE: &str = "SELECT id, name, price, active FROM widgets \
+    WHERE id = ?";
 /// The primary key every lookup benchmark fetches.
 const LOOKUP_ID: i64 = 50;
 
@@ -184,8 +185,8 @@ fn bench_orm(c: &mut Criterion) {
 
     let fetched = runtime.block_on(Widget::objects(&db).all()).unwrap();
     assert_eq!(fetched.len(), 100);
-    let native_fetched = runtime.block_on(Widget::objects(&native).all()).unwrap();
-    assert_eq!(native_fetched, fetched);
+    let on_native = runtime.block_on(Widget::objects(&native).all()).unwrap();
+    assert_eq!(on_native, fetched);
 
     let pool = runtime.block_on(seeded_pool(100));
     let raw = runtime.block_on(raw_fetch(&pool));

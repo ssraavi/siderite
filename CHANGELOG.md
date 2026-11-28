@@ -2,27 +2,52 @@
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-11-13
-
-- Own HTTP/HTTP2 and WebSocket work through shutdown, with bounded transport
-  admission and readiness phases; overdue cooperative workers are aborted
-  and joined before resource teardown.
+### Added
+- **SQLite:** `sqlite-native` feature (implies `sqlite`) adds
+  `sqlite::native::NativeSqliteBackend`, which calls SQLite in process
+  through rusqlite instead of SQLx's per-connection worker thread. A
+  primary-key `get` drops from about 100 µs to 2–2.3 µs and a 100-row
+  fetch from about 490 µs to 30 µs (`orm/get_by_pk/siderite_native`,
+  `orm/sqlite_native_fetch_100_rows`). Reads run on a set of reader
+  connections, writes queue for one writer connection behind the existing
+  write gate, and `Dispatch` picks per side whether statements run on the
+  calling task (reads, by default) or on Tokio's blocking pool (writes, by
+  default); inline statements block their runtime thread while they run.
+  Binding, decoding, error classification, multi-statement SQL and schema
+  transactions match `SqliteBackend`. The shared SQLite suites of
+  `siderite-backends` and `siderite-migrations` still run on the SQLx
+  backend by default, even with every feature on, and run on the native one
+  with `SIDERITE_TEST_SQLITE=native`; CI runs both, and lints the
+  `sqlite-native` feature on its own. No group commit yet. The SQLx backend
+  remains the default, and the foreign-key bookkeeping of schema changes
+  and value binding are now shared between the two.
+- **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens
+  the database through SQLite's `unix-excl` VFS: one exclusive lock for the
+  whole process and the WAL index in heap memory, so a read transaction no
+  longer locks the `-shm` file with `fcntl` under a process-wide mutex.
+  Readers still see each commit at once and still run beside an open write
+  transaction; durability is unchanged and a crashed process's committed
+  data is recovered on the next open. The trade-off: no other process (a
+  second server, a CLI migration, a `sqlite3` shell) can use the database
+  while the app has it open; it gets "database is locked" after its busy
+  timeout, and connecting fails that way if another process is already
+  using the file. Unix, read-write file databases only: `mode=ro` and
+  `immutable=true` (which turns locking off) are refused. On the todo
+  benchmark (`SIDERITE_SQLITE_SINGLE_PROCESS=1`) server CPU per
+  `GET /todos/1` drops about 7–8% (24.4 to 22.5 µs), the WAL begin/end
+  path falls from about 15% to 7.5% of samples, and `POST /todos` runs
+  about 5–6% faster.
+- **SQLite:** the native backend is documented next to the SQLx one
+  (backends guide, ORM reference, README): an application opts in by
+  enabling `sqlite-native` on `siderite-backends` and constructing
+  `NativeSqliteBackend`; the SQLx backend stays the default and URLs still
+  select it.
+- **Benchmarks:** the todo app runs on the native SQLite backend with
+  `--features sqlite-native` and `SIDERITE_SQLITE_DRIVER=native`
+  (`run_benchmarks.py --sqlite-driver native`), with the same
+  journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
-- **Breaking:** the facade package is published as `siderite-web`; the
-  crates.io name `siderite` belongs to an unrelated project. The library
-  is still `siderite`, so code keeps `use siderite::...`; manifests
-  change `siderite = ...` to `siderite-web = ...`. `siderite new`
-  writes the new name, and the CLI detects apps by it.
-- **ORM:** rows of one result set share a single column-name header
-  instead of copying every name into every row (`Row::with_columns`;
-  SQLite, PostgreSQL and MySQL through SQLx). Generated decoders try a
-  field's declared column position before searching by name
-  (`read_column_at`, `Row::position`), and `QuerySet::all`, `first`,
-  `get`, `paginate` and `in_bulk` move text, bytes and JSON out of the row
-  through the new `Model::from_row_mut` (`take_column`, `Row::take_at`)
-  instead of cloning them. Hand-written `Model` impls keep working: the
-  new method defaults to `from_row`.
 - **ORM:** multi-row fetches no longer look every column up by name in
   every row. `QuerySet::all` (and `first`, `get`, `paginate`, `in_bulk`
   and prefetches) without `select_related` decodes through the new
@@ -52,6 +77,28 @@
   global dependencies, mounts still share one request scope. Code that read
   `Readiness` straight from request extensions (not through the extractor)
   must use the `Readiness` extractor.
+
+## [0.1.0] - 2026-11-13
+
+- Own HTTP/HTTP2 and WebSocket work through shutdown, with bounded transport
+  admission and readiness phases; overdue cooperative workers are aborted
+  and joined before resource teardown.
+
+### Changed
+- **Breaking:** the facade package is published as `siderite-web`; the
+  crates.io name `siderite` belongs to an unrelated project. The library
+  is still `siderite`, so code keeps `use siderite::...`; manifests
+  change `siderite = ...` to `siderite-web = ...`. `siderite new`
+  writes the new name, and the CLI detects apps by it.
+- **ORM:** rows of one result set share a single column-name header
+  instead of copying every name into every row (`Row::with_columns`;
+  SQLite, PostgreSQL and MySQL through SQLx). Generated decoders try a
+  field's declared column position before searching by name
+  (`read_column_at`, `Row::position`), and `QuerySet::all`, `first`,
+  `get`, `paginate` and `in_bulk` move text, bytes and JSON out of the row
+  through the new `Model::from_row_mut` (`take_column`, `Row::take_at`)
+  instead of cloning them. Hand-written `Model` impls keep working: the
+  new method defaults to `from_row`.
 - **Build:** the workspace release profile uses fat LTO and one codegen
   unit for the benchmark apps, examples and CLI. Unwinding stays enabled,
   so a panicking handler still fails one request, not the server.
@@ -95,46 +142,6 @@
 
 
 ### Added
-- **SQLite:** `sqlite-native` feature (implies `sqlite`) adds
-  `sqlite::native::NativeSqliteBackend`, which calls SQLite in process
-  through rusqlite instead of SQLx's per-connection worker thread. A
-  primary-key `get` drops from about 100 µs to 2–2.3 µs and a 100-row
-  fetch from about 490 µs to 30 µs (`orm/get_by_pk/siderite_native`,
-  `orm/sqlite_native_fetch_100_rows`). Reads run on a set of reader
-  connections, writes queue for one writer connection behind the existing
-  write gate, and `Dispatch` picks per side whether statements run on the
-  calling task (reads, by default) or on Tokio's blocking pool (writes, by
-  default); inline statements block their runtime thread while they run.
-  Binding, decoding, error classification, multi-statement SQL and schema
-  transactions match `SqliteBackend`, and the SQLite suites run against it
-  with `--features sqlite-native`. No group commit yet. The SQLx backend
-  remains the default, and the foreign-key bookkeeping of schema changes
-  and value binding are now shared between the two.
-- **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens
-  the database through SQLite's `unix-excl` VFS: one exclusive lock for the
-  whole process and the WAL index in heap memory, so a read transaction no
-  longer locks the `-shm` file with `fcntl` under a process-wide mutex.
-  Readers still see each commit at once and still run beside an open write
-  transaction; durability is unchanged and a crashed process's committed
-  data is recovered on the next open. The trade-off: no other process (a
-  second server, a CLI migration, a `sqlite3` shell) can use the database
-  while the app has it open; it gets "database is locked" after its busy
-  timeout, and connecting fails that way if another process is already
-  using the file. Unix, read-write file databases only. On the todo
-  benchmark (`SIDERITE_SQLITE_SINGLE_PROCESS=1`) server CPU per
-  `GET /todos/1` drops about 7–8% (24.4 to 22.5 µs), the WAL begin/end
-  path falls from about 15% to 7.5% of samples, and `POST /todos` runs
-  about 5–6% faster.
-- **SQLite:** the native backend is documented next to the SQLx one
-  (backends guide, ORM reference, README): an application opts in by
-  enabling `sqlite-native` on `siderite-backends` and constructing
-  `NativeSqliteBackend`; the SQLx backend stays the default and URLs still
-  select it. `siderite-migrations` gains a test-only `sqlite-native`
-  feature that runs its SQLite tests on the native backend.
-- **Benchmarks:** the todo app runs on the native SQLite backend with
-  `--features sqlite-native` and `SIDERITE_SQLITE_DRIVER=native`
-  (`run_benchmarks.py --sqlite-driver native`), with the same
-  journal/synchronous profiles and `--pool-size` reader connections.
 - **Release:** prebuilt `siderite` archives for Linux (static musl,
   x86-64 and ARM64) and macOS on Intel, next to Apple silicon, each with
   signed build provenance (`gh attestation verify`). Release notes come

@@ -116,7 +116,30 @@ fn sqlite_profile() -> String {
 /// Returns:
 ///     Whether single-process mode was requested.
 fn single_process() -> bool {
-    std::env::var("SIDERITE_SQLITE_SINGLE_PROCESS").is_ok_and(|v| v == "1")
+    env_flag("SIDERITE_SQLITE_SINGLE_PROCESS")
+}
+
+/// Read an on/off switch from the environment.
+///
+/// Args:
+///     name: Environment variable name.
+///
+/// Returns:
+///     Whether the variable is set to `1`.
+fn env_flag(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|v| v == "1")
+}
+
+/// Read a setting from the environment.
+///
+/// Args:
+///     name: Environment variable name.
+///     default: Value used when the variable is unset or not Unicode.
+///
+/// Returns:
+///     The variable's value, or `default`.
+fn env_or(name: &str, default: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| default.into())
 }
 
 /// Open SQLite with the requested profile on the requested driver.
@@ -137,8 +160,8 @@ async fn open_sqlite(url: &str) -> Result<Db, ApiError> {
     // `SQLITE_GROUP_COMMIT=1` (the runner's `--siderite-group-commit`)
     // shares commits between concurrent inserts. FastAPI has no
     // counterpart, so results are labelled as a separate workload.
-    let group_commit = std::env::var("SQLITE_GROUP_COMMIT").is_ok_and(|v| v == "1");
-    let driver = std::env::var("SIDERITE_SQLITE_DRIVER").unwrap_or_else(|_| "sqlx".into());
+    let group_commit = env_flag("SQLITE_GROUP_COMMIT");
+    let driver = env_or("SIDERITE_SQLITE_DRIVER", "sqlx");
     if single_process() && driver != "native" {
         return Err(ApiError::internal(
             "SIDERITE_SQLITE_SINGLE_PROCESS needs the native SQLite driver",
@@ -152,7 +175,8 @@ async fn open_sqlite(url: &str) -> Result<Db, ApiError> {
         }
         open_sqlite_native(url, &profile).await?
     } else if driver == "sqlx" {
-        let options: SqliteConnectOptions = url.parse().map_err(ApiError::internal)?;
+        let parsed = url.parse::<SqliteConnectOptions>();
+        let options = parsed.map_err(ApiError::internal)?;
         let options = match profile.as_str() {
             "wal-normal" => options
                 .journal_mode(SqliteJournalMode::Wal)
@@ -215,7 +239,7 @@ async fn open_sqlite_native(url: &str, profile: &str) -> Result<Db, ApiError> {
 }
 
 #[cfg(not(feature = "sqlite-native"))]
-async fn open_sqlite_native(_url: &str, _profile: &str) -> Result<Db, ApiError> {
+async fn open_sqlite_native(_: &str, _: &str) -> Result<Db, ApiError> {
     Err(ApiError::internal("build with sqlite-native feature"))
 }
 

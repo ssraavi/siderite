@@ -125,7 +125,12 @@ impl Row {
 
 /// Index of `column` in `names`: position `hint` when it holds that name,
 /// else the first column with it.
-pub(crate) fn find_column(names: &[String], column: &str, hint: usize) -> Option<usize> {
+pub(crate) fn find_column(
+    names: &[String],
+    column: &str,
+    // Where to look first.
+    hint: usize,
+) -> Option<usize> {
     match names.get(hint) {
         Some(name) if name == column => Some(hint),
         _ => names.iter().position(|name| name == column),
@@ -169,7 +174,12 @@ pub trait Executor: Send + Sync + 'static {
     ///
     /// # Errors
     /// As [`fetch`](Self::fetch), or the first error `sink` returns.
-    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+    async fn fetch_each(
+        &self,
+        plan: &QueryPlan,
+        // Receives every row.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
         for mut row in self.fetch(plan).await?.rows {
             sink.push(&mut row)?;
         }

@@ -10,7 +10,7 @@ mod signal_tests;
 #[cfg(test)]
 mod tests;
 
-use crate::service::RootRouter;
+use crate::service::{Ready, RootRouter};
 use crate::{App, ServerError};
 use axum::extract::ConnectInfo;
 use hyper_util::rt::TokioIo;
@@ -19,7 +19,7 @@ use hyper_util::service::TowerToHyperService;
 use std::convert::Infallible;
 use std::future::Future;
 use std::net::SocketAddr as Peer;
-use std::task::{Context, Poll};
+use std::task::Context;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -129,7 +129,7 @@ where
     type Error = Infallible;
     type Future = axum::routing::future::RouteFuture<Infallible>;
 
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Ready {
         self.root.poll_ready(cx)
     }
 

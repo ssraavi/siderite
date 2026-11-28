@@ -65,8 +65,8 @@ into `sqlite::native::{NativeSqliteBackend, NativeSqliteOptions}`. The SQLx
 `SqliteBackend` remains the default; an application switches by
 constructing the native backend, not by URL. It accepts the same URLs and
 behaves the same for binding, decoding, errors, multi-statement SQL and
-schema transactions, and the backend and migration SQLite suites run on it
-with `--features sqlite-native`.
+schema transactions. The backend and migration SQLite suites run on it
+with `SIDERITE_TEST_SQLITE=native` (they use the SQLx backend otherwise).
 
 ```rust
 use siderite_backends::sqlite::native::{

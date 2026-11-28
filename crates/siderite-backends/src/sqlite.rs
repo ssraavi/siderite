@@ -442,7 +442,8 @@ impl SqliteSchemaTransaction {
     async fn finish_commit(&self) -> Result<(), OrmError> {
         let mut conn = self.take().await?;
         if let Some(baseline) = &self.fk_baseline {
-            let fresh = schema::new_violations(baseline, fk_violations(&mut conn).await?);
+            let current = fk_violations(&mut conn).await?;
+            let fresh = schema::new_violations(baseline, current);
             if !fresh.is_empty() {
                 if self.in_txn {
                     drop(SqliteTransactionManager::rollback(&mut *conn).await);

@@ -77,29 +77,36 @@ async fn count(backend: &impl Executor) -> Result<Option<Value>, OrmError> {
     Ok(rows.rows[0].get("n").cloned())
 }
 
+/// What a write-queue test returns.
+type Check = Result<(), OrmError>;
+
 /// The write-queue tests for backend `$backend`.
+// Unformatted so the long test names keep their signatures under 80
+// columns, wrapped the way rustfmt wraps them past 100.
+#[rustfmt::skip]
 macro_rules! queue_tests {
     ($backend:ty) => {
         use super::*;
 
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-        async fn pooled_concurrent_inserts_never_meet_the_busy_handler() -> Result<(), OrmError> {
+        async fn pooled_concurrent_inserts_never_meet_the_busy_handler()
+        -> Check {
             concurrent_inserts::<$backend>().await
         }
 
         #[tokio::test]
         async fn write_outside_an_open_transaction_fails_instead_of_hanging()
-        -> Result<(), OrmError> {
+        -> Check {
             write_outside_transaction::<$backend>().await
         }
 
         #[tokio::test]
-        async fn rollback_and_drop_release_the_write_slot() -> Result<(), OrmError> {
+        async fn rollback_and_drop_release_the_write_slot() -> Check {
             rollback_and_drop::<$backend>().await
         }
 
         #[tokio::test]
-        async fn schema_changes_release_the_write_slot() -> Result<(), OrmError> {
+        async fn schema_changes_release_the_write_slot() -> Check {
             schema_changes::<$backend>().await
         }
     };
@@ -134,9 +141,7 @@ async fn concurrent_inserts<B: Queued>() -> Result<(), OrmError> {
         })
         .collect();
     for task in tasks {
-        let inserted = task
-            .await
-            .map_err(|e| BackendError::Database(format!("insert task panicked: {e}")))??;
+        let inserted = task.await.map_err(panicked)??;
         assert_eq!(inserted, 1);
     }
     let rows = db
@@ -146,6 +151,11 @@ async fn concurrent_inserts<B: Queued>() -> Result<(), OrmError> {
     // Racing writers would wait out the five second busy timeout or fail.
     assert!(started.elapsed() < TOTAL);
     Ok(())
+}
+
+/// The error for an insert task that panicked.
+fn panicked(e: tokio::task::JoinError) -> BackendError {
+    BackendError::Database(format!("insert task panicked: {e}"))
 }
 
 async fn write_outside_transaction<B: Queued>() -> Result<(), OrmError> {

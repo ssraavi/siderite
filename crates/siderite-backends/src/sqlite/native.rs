@@ -18,7 +18,8 @@
 //!   transactional schema change. Writers queue for it in FIFO order behind
 //!   the same write gate as [`SqliteBackend`](super::SqliteBackend) instead
 //!   of racing for SQLite's file lock, and give up after the write timeout
-//!   (five seconds, [`with_write_timeout`](NativeSqliteBackend::with_write_timeout)).
+//!   (five seconds,
+//!   [`with_write_timeout`](NativeSqliteBackend::with_write_timeout)).
 //!   A transaction holds the writer and its place in the queue until it
 //!   ends; dropped without commit, it is rolled back before either is
 //!   released. A non-transactional schema connection opens a connection of
@@ -51,7 +52,9 @@
 //! the future does nothing until SQLite returns. A cancelled blocking
 //! statement still runs to completion on its thread; inside a transaction
 //! the transaction is then rolled back and later calls on it fail with
-//! [`QueryError::TransactionAborted`](siderite_orm::QueryError::TransactionAborted).
+//! [`QueryError::TransactionAborted`][aborted].
+//!
+//! [aborted]: siderite_orm::QueryError::TransactionAborted
 //!
 //! # Single-process mode
 //!
@@ -121,16 +124,27 @@ mod tx;
 use super::gate::{self, WriteGate};
 use crate::sql::{Sqlite, compile, compile_write};
 use async_trait::async_trait;
-use exec::{dispatch, dispatch_into, execute_rows, fetch_rows, script, write_fn};
+use exec::{dispatch, dispatch_into, execute_rows, fetch_rows};
+use exec::{script, write_fn};
 use open::Target;
 use pool::{Lease, Pool};
-use siderite_orm::{Backend, BackendCapabilities, BackendError, ExecResult, Executor};
-use siderite_orm::{Feature, RowSink, WritePlan};
-use siderite_orm::{IsolationLevel, OrmError, QueryPlan, QueryResult, Transaction, Value};
+use siderite_orm::{Backend, BackendCapabilities, BackendError};
+use siderite_orm::{ExecResult, Executor, Feature, RowSink, WritePlan};
+use siderite_orm::{IsolationLevel, OrmError, QueryPlan, QueryResult};
+use siderite_orm::{Transaction, Value};
 use std::fmt::{self, Debug, Formatter};
 use std::sync::Arc;
 use std::time::Duration;
 use tx::NativeTransaction;
+
+/// The result of an operation on a connection.
+type Res<T = ()> = Result<T, OrmError>;
+
+/// The result of a fetch.
+type Rows = Res<QueryResult>;
+
+/// The result of opening a transaction or schema connection.
+type Begun = Res<Box<dyn Transaction>>;
 
 /// Where a statement runs; see the [module docs](self#where-statements-run).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,8 +158,9 @@ pub enum Dispatch {
     Blocking,
 }
 
-/// SQLite's `journal_mode` pragma. See the
-/// [SQLite documentation](https://www.sqlite.org/pragma.html#pragma_journal_mode).
+/// SQLite's `journal_mode` pragma. See the [SQLite documentation][docs].
+///
+/// [docs]: https://www.sqlite.org/pragma.html#pragma_journal_mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JournalMode {
     /// Rollback journal deleted after each transaction (SQLite's default).
@@ -177,8 +192,9 @@ impl JournalMode {
     }
 }
 
-/// SQLite's `synchronous` pragma. See the
-/// [SQLite documentation](https://www.sqlite.org/pragma.html#pragma_synchronous).
+/// SQLite's `synchronous` pragma. See the [SQLite documentation][docs].
+///
+/// [docs]: https://www.sqlite.org/pragma.html#pragma_synchronous
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Synchronous {
     /// No syncs; an OS crash or power loss can corrupt the database.
@@ -206,9 +222,10 @@ impl Synchronous {
 
 /// Connection setup and dispatch for [`NativeSqliteBackend`].
 ///
-/// The defaults match [`SqliteBackend::connect`](super::SqliteBackend::connect):
-/// foreign keys on, a five second busy timeout, and SQLite's own journal
-/// mode and `synchronous` setting.
+/// The defaults match
+/// [`SqliteBackend::connect`](super::SqliteBackend::connect): foreign
+/// keys on, a five second busy timeout, and SQLite's own journal mode and
+/// `synchronous` setting.
 #[derive(Debug, Clone)]
 pub struct NativeSqliteOptions {
     /// Reader connections for a file database; at least one. In-memory
@@ -288,10 +305,11 @@ struct Shared {
 impl NativeSqliteBackend {
     /// Connect to `url` with [`NativeSqliteOptions::default`].
     ///
-    /// Accepts the URLs [`SqliteBackend::connect`](super::SqliteBackend::connect)
-    /// accepts: `sqlite::memory:`, `sqlite://app.db`, `sqlite:app.db`, with
-    /// `mode` (`ro`, `rw`, `rwc`, `memory`), `cache`, `immutable` and `vfs`
-    /// query parameters.
+    /// Accepts the URLs
+    /// [`SqliteBackend::connect`](super::SqliteBackend::connect) accepts:
+    /// `sqlite::memory:`, `sqlite://app.db`, `sqlite:app.db`, with `mode`
+    /// (`ro`, `rw`, `rwc`, `memory`), `cache`, `immutable` and `vfs` query
+    /// parameters.
     ///
     /// # Errors
     /// Returns [`BackendError::Connection`] if the URL is invalid or the
@@ -304,7 +322,9 @@ impl NativeSqliteBackend {
     /// logging:
     ///
     /// ```no_run
-    /// # use siderite_backends::sqlite::native::{JournalMode, NativeSqliteBackend, NativeSqliteOptions};
+    /// # use siderite_backends::sqlite::native::JournalMode;
+    /// # use siderite_backends::sqlite::native::NativeSqliteBackend;
+    /// # use siderite_backends::sqlite::native::NativeSqliteOptions;
     /// # async fn open() -> Result<(), siderite_orm::BackendError> {
     /// let db = NativeSqliteBackend::connect_with(
     ///     "sqlite://app.db?mode=rwc",
@@ -356,8 +376,9 @@ impl NativeSqliteBackend {
             (Arc::clone(&only), only)
         } else {
             let writer = conns.split_off(options.readers);
-            let readers = Pool::new(conns, options.readers, Some(Arc::clone(&target)));
-            let writer = Pool::new(writer, 1, Some(Arc::clone(&target)));
+            let reopen = Some(Arc::clone(&target));
+            let readers = Pool::new(conns, options.readers, reopen.clone());
+            let writer = Pool::new(writer, 1, reopen);
             (Arc::new(readers), Arc::new(writer))
         };
         Ok(Self {
@@ -386,26 +407,20 @@ impl NativeSqliteBackend {
 
     /// A reader connection, waiting if every one is busy.
     async fn reader(&self) -> Result<Lease, OrmError> {
-        let shared = &self.shared;
-        match shared.readers.try_lease(shared.reads) {
+        let (pool, mode) = (&self.shared.readers, self.shared.reads);
+        match pool.try_lease(mode) {
             Some(lease) => lease,
-            None => {
-                let wait = shared.readers.lease(shared.reads, shared.acquire_timeout);
-                wait.await
-            }
+            None => pool.lease(mode, self.shared.acquire_timeout).await,
         }
     }
 
     /// The writer connection, after queueing for the write gate.
     async fn writer(&self) -> Result<Lease, OrmError> {
         let permit = self.gate.acquire().await?;
-        let shared = &self.shared;
-        let lease = match shared.writer.try_lease(shared.writes) {
+        let (pool, mode) = (&self.shared.writer, self.shared.writes);
+        let lease = match pool.try_lease(mode) {
             Some(lease) => lease?,
-            None => {
-                let wait = shared.writer.lease(shared.writes, shared.acquire_timeout);
-                wait.await?
-            }
+            None => pool.lease(mode, self.shared.acquire_timeout).await?,
         };
         Ok(lease.with_gate(permit))
     }
@@ -442,7 +457,11 @@ impl Executor for NativeSqliteBackend {
     }
 
     /// Decodes rows straight from the driver when reads run inline.
-    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+    async fn fetch_each(
+        &self,
+        plan: &QueryPlan,
+        sink: &mut dyn RowSink, // fed straight from the driver when inline
+    ) -> Res {
         let compiled = compile(plan, &Sqlite)?;
         let lease = self.reader().await?;
         dispatch_into(
@@ -472,12 +491,12 @@ impl Executor for NativeSqliteBackend {
     /// Runs on a reader connection without queueing for the writer, as the
     /// SQLx backend's `fetch_raw` bypasses its write queue: a write sent
     /// here competes for SQLite's file lock through the busy handler.
-    async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
+    async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Rows {
         let lease = self.reader().await?;
         dispatch(self.shared.reads, lease, sql, params, fetch_rows).await
     }
 
-    async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
+    async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Res<u64> {
         let lease = self.writer().await?;
         dispatch(self.shared.writes, lease, sql, params, execute_rows).await
     }
@@ -490,24 +509,21 @@ impl Executor for NativeSqliteBackend {
 
 #[async_trait]
 impl Backend for NativeSqliteBackend {
-    fn read_parameter_count(&self, plan: &QueryPlan) -> Result<Option<usize>, OrmError> {
+    fn read_parameter_count(&self, plan: &QueryPlan) -> Res<Option<usize>> {
         Ok(Some(compile(plan, &Sqlite)?.params.len()))
     }
 
-    async fn begin(
-        &self,
-        isolation: Option<IsolationLevel>,
-    ) -> Result<Box<dyn Transaction>, OrmError> {
+    async fn begin(&self, isolation: Option<IsolationLevel>) -> Begun {
         if let Some(level) = isolation {
             self.capabilities().require(Feature::Isolation(level))?;
         }
         // Held for the whole transaction: it may write at any point.
         let lease = self.writer().await?;
-        let tx = NativeTransaction::begin(lease, self.shared.reads, self.shared.writes).await?;
+        let tx = NativeTransaction::begin(lease, &self.shared).await?;
         Ok(Box::new(tx))
     }
 
-    async fn begin_schema(&self, transactional: bool) -> Result<Box<dyn Transaction>, OrmError> {
+    async fn begin_schema(&self, transactional: bool) -> Begun {
         let shared = &self.shared;
         let lease = if transactional {
             self.writer().await?
@@ -523,7 +539,7 @@ impl Backend for NativeSqliteBackend {
             // a non-transactional schema connection leaves writes open.
             Lease::dedicated(Arc::clone(&shared.target), shared.writes).await?
         };
-        let tx = NativeTransaction::begin_schema(lease, transactional, shared.reads, shared.writes);
+        let tx = NativeTransaction::begin_schema(lease, transactional, shared);
         Ok(Box::new(tx.await?))
     }
 }

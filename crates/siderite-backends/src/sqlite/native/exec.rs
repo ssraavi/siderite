@@ -15,19 +15,22 @@
 //!   [`Value::Float`], `TEXT` to [`Value::Text`], `BLOB` to
 //!   [`Value::Bytes`], `NULL` to [`Value::Null`].
 
-use super::Dispatch;
 use super::error;
 use super::pool::Lease;
+use super::{Dispatch, Res};
 use crate::shared::{affected_result, returning_result};
 use crate::sqlite::param::Stored;
 use rusqlite::types::{Null, ValueRef};
 use rusqlite::{Batch, Connection, Statement};
-use siderite_orm::{BackendError, Cells, ExecResult, OrmError, QueryError, QueryResult, Row};
-use siderite_orm::{RowSink, Value};
+use siderite_orm::{BackendError, Cells, ExecResult, OrmError, QueryError};
+use siderite_orm::{QueryResult, Row, RowSink, Value};
 use std::sync::Arc;
 
 /// One operation on a connection: SQL and its parameters in, `T` out.
-pub(super) type Run<T> = fn(&Connection, &str, Vec<Value>) -> Result<T, OrmError>;
+pub(super) type Run<T> = fn(&Connection, &str, Vec<Value>) -> Res<T>;
+
+/// What decoding a driver row or cell returns.
+type Decoded<T> = Result<T, QueryError>;
 
 /// Run `run` on `lease`'s connection where `mode` says, then hand the lease
 /// back.
@@ -104,7 +107,8 @@ pub(super) async fn dispatch_into(
     match mode {
         Dispatch::Inline => fetch_into(lease.conn()?, sql, params, sink),
         Dispatch::Blocking => {
-            for mut row in dispatch(mode, lease, sql, params, fetch_rows).await?.rows {
+            let rows = dispatch(mode, lease, sql, params, fetch_rows);
+            for mut row in rows.await?.rows {
                 sink.push(&mut row)?;
             }
             Ok(())
@@ -122,7 +126,7 @@ pub(super) fn execute_rows(
 }
 
 /// Run a script (several statements, nothing cached).
-pub(super) fn script(conn: &Connection, sql: &str, params: Vec<Value>) -> Result<(), OrmError> {
+pub(super) fn script(conn: &Connection, sql: &str, params: Vec<Value>) -> Res {
     statements(conn, sql, &stored(params), false, |_| Ok(())).map(drop)
 }
 
@@ -149,17 +153,6 @@ fn write_affected(
     params: Vec<Value>,
 ) -> Result<ExecResult, OrmError> {
     Ok(affected_result(execute_rows(conn, sql, params)?))
-}
-
-/// Run a parameterless script and drop its rows, reporting driver errors
-/// as they are (connection setup).
-pub(super) fn run_script(conn: &Connection, sql: &str) -> rusqlite::Result<()> {
-    let mut batch = Batch::new(conn, sql);
-    while let Some(mut statement) = batch.next()? {
-        let mut rows = statement.raw_query();
-        while rows.next()?.is_some() {}
-    }
-    Ok(())
 }
 
 fn stored(params: Vec<Value>) -> Vec<Stored> {
@@ -218,7 +211,8 @@ fn single_statement(sql: &str) -> bool {
     let body = sql
         .trim_end_matches(|c: char| c == ';' || c.is_ascii_whitespace())
         .trim_start();
-    !body.is_empty() && !body.contains(';') && !body.starts_with("--") && !body.starts_with("/*")
+    let comment = body.starts_with("--") || body.starts_with("/*");
+    !body.is_empty() && !body.contains(';') && !comment
 }
 
 fn step(
@@ -250,7 +244,8 @@ fn bind(
             Some(name) => named_position(name)?,
         };
         // Missing values stay unbound, which SQLite reads as NULL.
-        let Some(value) = position.checked_sub(1).and_then(|at| params.get(at)) else {
+        let at = position.checked_sub(1);
+        let Some(value) = at.and_then(|at| params.get(at)) else {
             break;
         };
         let bound = match value {
@@ -258,7 +253,7 @@ fn bind(
             Stored::Integer(i) => statement.raw_bind_parameter(index, i),
             Stored::Real(f) => statement.raw_bind_parameter(index, f),
             Stored::Text(s) => statement.raw_bind_parameter(index, s.as_str()),
-            Stored::Blob(b) => statement.raw_bind_parameter(index, b.as_slice()),
+            Stored::Blob(b) => statement.raw_bind_parameter(index, &b[..]),
         };
         bound.map_err(error::map)?;
     }
@@ -280,12 +275,14 @@ fn named_position(name: &str) -> Result<usize, OrmError> {
         Some(digits) if digits.starts_with(|c: char| c.is_ascii_digit()) => {
             return Ok(number(digits));
         }
-        Some(digits) => {
-            format!("parameters with non-integer names are not currently supported: {digits}")
-        }
+        Some(digits) => format!(
+            "parameters with non-integer names are not currently \
+             supported: {digits}"
+        ),
         None => format!("unsupported SQL parameter format: {name}"),
     };
-    Err(BackendError::Database(format!("encountered unexpected or invalid data: {message}")).into())
+    let text = format!("encountered unexpected or invalid data: {message}");
+    Err(BackendError::Database(text).into())
 }
 
 /// Rows decoded against one shared header.
@@ -325,7 +322,7 @@ impl Cells for DriverCells<'_, '_> {
         self.names
     }
 
-    fn take(&mut self, index: usize, out: &mut Value) -> Result<bool, QueryError> {
+    fn take(&mut self, index: usize, out: &mut Value) -> Decoded<bool> {
         let Some(name) = self.names.get(index) else {
             return Ok(false);
         };
@@ -336,7 +333,7 @@ impl Cells for DriverCells<'_, '_> {
         Ok(true)
     }
 
-    fn to_row(&mut self) -> Result<Row, QueryError> {
+    fn to_row(&mut self) -> Decoded<Row> {
         let values = (0..self.names.len())
             .map(|index| {
                 let mut value = Value::Null;

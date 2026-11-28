@@ -5,7 +5,7 @@
 use siderite_core::di::{Dependency, Depends, Provided, ResolveContext};
 use siderite_core::http::StatusCode;
 use siderite_core::*;
-use siderite_testkit::TestClient;
+use siderite_testkit::{TestClient, TestResponse};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -81,11 +81,53 @@ async fn global_dependency_also_guards_method_not_allowed() {
 
 #[tokio::test]
 async fn method_not_allowed_keeps_the_allow_header() {
-    let app = App::new().route("/a", get(|| async { "a" }).delete(|| async { "d" }));
+    let methods = get(|| async { "a" }).delete(|| async { "d" });
+    let app = App::new().route("/a", methods);
     let req = ::http::Request::put("/a").body(Body::empty()).unwrap();
     let res = TestClient::new(app).send(req).await.unwrap();
     assert_eq!(res.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(res.headers.get("allow").unwrap(), "GET,HEAD,DELETE");
+}
+
+/// A child with its own scope (state and a global dependency) adding a
+/// method to a path the parent already routes.
+fn split_child(path: &str) -> App {
+    App::new()
+        .with_state(Label("child"))
+        .route(path, post(label))
+        .dependency::<Auth>()
+}
+
+/// Send an empty `m uri` request, with the auth token when `auth`.
+async fn send(c: &TestClient, m: &str, uri: &str, auth: bool) -> TestResponse {
+    let mut req = ::http::Request::builder().method(m).uri(uri);
+    if auth {
+        req = req.header("x-token", "secret");
+    }
+    c.send(req.body(Body::empty()).unwrap()).await.unwrap()
+}
+
+#[tokio::test]
+async fn split_methods_across_root_and_mounted_apps_merge() {
+    for (prefix, path, uri) in [("/", "/s", "/s"), ("/m", "/s", "/m/s")] {
+        let app = App::new()
+            .with_state(Label("parent"))
+            .route(uri, get(label))
+            .dependency::<Auth>()
+            .mount(prefix, split_child(path));
+        let client = TestClient::new(app);
+        let res = send(&client, "GET", uri, true).await;
+        assert_eq!(res.text(), "parent", "{uri}");
+        let res = send(&client, "POST", uri, true).await;
+        assert_eq!(res.text(), "child", "{uri}");
+        // 405 answers still run the global dependencies first.
+        let res = send(&client, "PUT", uri, false).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{uri}");
+        let res = send(&client, "PUT", uri, true).await;
+        assert_eq!(res.status, StatusCode::METHOD_NOT_ALLOWED, "{uri}");
+        let allow = res.headers.get("allow").unwrap();
+        assert_eq!(allow, "GET,HEAD,POST", "{uri}");
+    }
 }
 
 #[tokio::test]
@@ -114,7 +156,8 @@ struct Counted;
 
 impl Dependency for Counted {
     async fn resolve(ctx: &mut ResolveContext<'_>) -> Result<Self, ApiError> {
-        let probe = Provided::<Probe>::from_request_parts(ctx.parts()).await?.0;
+        let provided = Provided::<Probe>::from_request_parts(ctx.parts());
+        let probe = provided.await?.0;
         probe.resolves.fetch_add(1, Ordering::SeqCst);
         ctx.on_teardown(async move {
             probe.teardowns.lock().unwrap().push("counted");
