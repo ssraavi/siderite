@@ -90,7 +90,7 @@ Notes on what is measured:
 Throughput against equivalent FastAPI apps, measured with ApacheBench on the
 same machine (median of 3 runs, 0 failures), is documented in
 [`docs/BENCHMARKS.md`](../../docs/BENCHMARKS.md) and on the website's
-[benchmarks page](https://jraavis.github.io/siderite/contributing/benchmarks/):
+[benchmarks page](https://ssraavi.github.io/siderite/contributing/benchmarks/):
 plain-HTTP routes from `examples/hello_world` plus a minimal Todo API on
 SQLite, PostgreSQL, MySQL and MongoDB. Those automated harnesses live in
 [`benchmarks/`](../../benchmarks/) and are driven via `python3 benchmarks/run_benchmarks.py`.

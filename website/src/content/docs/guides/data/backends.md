@@ -44,7 +44,7 @@ let db = siderite_backends::any::connect(&std::env::var("DATABASE_URL")?).await?
 
 ### Native SQLite
 
-`sqlite-native` is the default feature of `siderite-backends`, and it does
+`sqlite-native` is the default feature of `siderite-backends`, and it
 is the only SQLite backend. The features `sqlite`, `postgres` and `mysql`,
 which once selected SQLx-based backends, are aliases of the native ones,
 and `SqliteBackend`, `PgBackend` and `MySqlBackend` are deprecated aliases

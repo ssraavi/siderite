@@ -8,7 +8,7 @@ git repository (or a path checkout).
 
 ```toml
 [dependencies]
-siderite-web = { git = "https://github.com/jraavis/siderite" }
+siderite-web = { git = "https://github.com/ssraavi/siderite" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -37,11 +37,16 @@ connection — typically your binary, an example, or `siderite-cli`.
 
 | Feature | What it unlocks | Live-test variable |
 |---|---|---|
-| *(default)* | SQLite `QuerySet` backend | none |
-| `postgres` | PostgreSQL | `DATABASE_URL=postgres://...` |
-| `mysql` | MySQL 8 | `MYSQL_URL=mysql://...` |
+| *(default)* (`sqlite-native`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |
+| `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |
+| `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |
 | `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |
 | `redis` | Redis key/hash/set client and `RedisCache` | `REDIS_URL=redis://...` |
+
+For compile-time checked SQL macros (`query!`, `query_as!`, `query_scalar!`),
+enable `sql-sqlite`, `sql-postgres`, or `sql-mysql` on `siderite-web` when
+checking against a live database; without them, macros read `.siderite/`.
+See [Checked SQL](/siderite/guides/data/sql-macros/).
 
 A URL for a backend that was not compiled in is an error. Unsupported QuerySet
 features fail with a `BackendCapabilityError` before any I/O. Redis is a typed
@@ -53,12 +58,13 @@ See [Backends](/siderite/guides/data/backends/) for the feature matrix.
 
 | Crate | Role |
 |---|---|
-| `siderite` | Facade and prelude |
+| `siderite-web` | Facade and prelude (library `siderite`) |
 | `siderite-core` | App, routing, extractors, RFC 7807 errors |
 | `siderite-validation` | `Validate`, rules, constrained types, `Schema` |
 | `siderite-orm` | `Model`, `QuerySet`, relations, transactions |
 | `siderite-backends` | SQLite, PostgreSQL, MySQL, MongoDB, Redis |
 | `siderite-macros` | Route attributes, `routes![]`, derives |
+| `siderite-sql-macros` | Compile-time checked `query!`, `query_as!`, `query_scalar!`, `sql!` |
 | `siderite-openapi` | OpenAPI 3.1 document and UIs |
 | `siderite-migrations` | Autodetector, JSON migrations, schema editor |
 | `siderite-config` | Layered settings, `Secret`, tracing |
@@ -72,12 +78,12 @@ The full map and dependency rules live in [Crate map](/siderite/reference/crates
 ## Install the CLI
 
 On macOS with Apple silicon, a
-[release](https://github.com/jraavis/siderite/releases) carries a prebuilt
+[release](https://github.com/ssraavi/siderite/releases) carries a prebuilt
 `siderite` binary; applications still build with the toolchain above.
 
 ```bash
 v=0.1.0 t=aarch64-apple-darwin
-base=https://github.com/jraavis/siderite/releases/download/v$v
+base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
 shasum -a 256 -c "$a.sha256"
@@ -85,14 +91,14 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-Elsewhere, `cargo install --git https://github.com/jraavis/siderite
+Elsewhere, `cargo install --git https://github.com/ssraavi/siderite
 siderite-cli` builds it (add `--features mcp,postgres,mysql` for the MCP
 server and those backends).
 
 ## Clone and run the examples
 
 ```bash
-git clone https://github.com/jraavis/siderite
+git clone https://github.com/ssraavi/siderite
 cd siderite
 cargo install --path crates/siderite-cli
 cd examples/hello_world

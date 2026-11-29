@@ -100,7 +100,9 @@ AppCli::new(build_app)
 | `migrate [TARGET] [--dry-run]` | Applies migrations |
 | `rollback [--steps N \| TARGET] [--dry-run]` | Unapplies migrations |
 | `showmigrations [--json]` | `[X]` applied / `[ ]` pending |
+| `inspectmigrations` | Read-only report of interrupted migrations |
 | `squashmigrations FROM TO [--name SLUG]` | Collapses a range. Never connects to a database |
+| `sql prepare [--check]` | Refreshes (or checks in CI) the `.siderite/` offline cache for `query!` macros |
 
 See [Migrations](/siderite/guides/data/migrations/) for the file format and
 reversibility.
@@ -128,13 +130,13 @@ Flags may appear anywhere and take `--flag value` or `--flag=value`.
 | `--package NAME`, `-p NAME` | Use this workspace member. |
 | `--bin NAME` | Run (or, for `build` / `test`, restrict to) this binary of the package. |
 
-A plain package (the nearest `Cargo.toml` with a `[package]`, no `[[bin]]`, `autobins`, `default-run` or `src/bin/`) is used directly, exactly as before, without running `cargo metadata`. Project flags, virtual workspace roots and packages with several binaries select through `cargo metadata --no-deps` (so `cargo` must be on `PATH`; otherwise the command fails with exit `1` and says so). Without project flags, when no package manifest is found above the current directory and `cargo metadata` fails (a broken or unreadable workspace, no `cargo`), commands such as `siderite migrate --database-url ...` still run in standalone mode. Only normal dependencies on `siderite` make a package an application (dev and build dependencies do not). Project flags before `new` are a usage error, and `-p=NAME` / `--bin=NAME` forms are accepted.
+A plain package (the nearest `Cargo.toml` with a `[package]`, no `[[bin]]`, `autobins`, `default-run` or `src/bin/`) is used directly, exactly as before, without running `cargo metadata`. Project flags, virtual workspace roots and packages with several binaries select through `cargo metadata --no-deps` (so `cargo` must be on `PATH`; otherwise the command fails with exit `1` and says so). Without project flags, when no package manifest is found above the current directory and `cargo metadata` fails (a broken or unreadable workspace, no `cargo`), commands such as `siderite migrate --database-url ...` still run in standalone mode. Only normal dependencies on `siderite-web` make a package an application (dev and build dependencies do not). Project flags before `new` are a usage error, and `-p=NAME` / `--bin=NAME` forms are accepted.
 
 Selection is deterministic:
 
 1. `--package` and `--manifest-path` win. A manifest of a virtual workspace falls through to rule 3.
 2. Otherwise the package nearest to the current directory (a nested package beats the package around it).
-3. Otherwise, from a virtual workspace root or other directory outside every package, the single member that depends on `siderite` and has a binary. Several candidates is a usage error (exit `2`) that lists them and names `--package`; none keeps the usual "needs an application" error.
+3. Otherwise, from a virtual workspace root or other directory outside every package, the single member that depends on `siderite-web` and has a binary. Several candidates is a usage error (exit `2`) that lists them and names `--package`; none keeps the usual "needs an application" error.
 
 In the chosen package, `--bin` wins, then `default-run`, then the only binary. Several binaries with neither is a usage error listing them; `build` and `test` do not need a choice. Paths are passed to cargo as separate arguments, so directories with spaces work.
 
@@ -395,7 +397,7 @@ means these checks passed: application logic still needs its own tests.
 `check`, `docs search`, `doctor`, `explain`, `routes`, `showmigrations` and `verify` accept `--json`, before or after the command
 (`siderite --json routes`, `siderite check --json`). Stdout then carries
 exactly one JSON value and a newline, a versioned envelope described by
-[`docs/schemas/cli-report-v1.json`](https://github.com/jraavis/siderite/blob/master/docs/schemas/cli-report-v1.json):
+[`docs/schemas/cli-report-v1.json`](https://github.com/ssraavi/siderite/blob/master/docs/schemas/cli-report-v1.json):
 
 ```json
 {"schema_version":1,"command":"routes","ok":true,"data":{"routes":[]},"diagnostics":[]}
@@ -581,6 +583,7 @@ Redis are not supported.
 
 ## See also
 
+- [Checked SQL](/siderite/guides/data/sql-macros/) — `siderite sql prepare [--check]`
 - [Migrations](/siderite/guides/data/migrations/)
 - [Configuration](/siderite/guides/production/config/)
 - [Signals](/siderite/guides/data/signals/)
