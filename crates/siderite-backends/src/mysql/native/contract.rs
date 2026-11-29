@@ -2,6 +2,7 @@
 
 use super::*;
 use futures_util::FutureExt;
+use sqlx::AssertSqlSafe;
 use sqlx::mysql::MySqlPoolOptions;
 use std::io::Error;
 use std::panic::AssertUnwindSafe;
@@ -17,7 +18,7 @@ async fn native_session_ownership_contract() -> Check {
         .connect(&url)
         .await?;
     let name = format!("siderite_native_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await?;
     let (server, _) = url
@@ -33,7 +34,7 @@ async fn native_session_ownership_contract() -> Check {
     let exercise = AssertUnwindSafe(exercise(&backend, &admin)).catch_unwind();
     let result = tokio::time::timeout(Duration::from_secs(20), exercise).await;
     let closed = backend.close().await;
-    let removed = sqlx::query(&format!("DROP DATABASE {name}"))
+    let removed = sqlx::query(AssertSqlSafe(format!("DROP DATABASE {name}")))
         .execute(&admin)
         .await;
     admin.close().await;
@@ -157,7 +158,7 @@ async fn exercise(backend: &NativeMySqlBackend, admin: &Admin) -> Check {
 
     let mut killed = backend.checkout().await?;
     let id = killed.id()?;
-    sqlx::query(&format!("KILL CONNECTION {id}"))
+    sqlx::query(AssertSqlSafe(format!("KILL CONNECTION {id}")))
         .execute(admin)
         .await?;
     assert!(killed.fetch("SELECT 1 AS value", vec![]).await.is_err());

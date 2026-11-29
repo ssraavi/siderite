@@ -2,16 +2,16 @@
 
 use super::db_error;
 use super::io::{MySqlIo, WriteDone};
-use crate::shared::decode_rows;
+use crate::shared::{decode_rows, sql_text};
 use siderite_orm::{OrmError, QueryResult, Value};
 use sqlx::mysql::{MySqlArguments, MySqlRow, MySqlValueRef};
 use sqlx::types::chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use sqlx::types::{Decimal, JsonValue};
-use sqlx::{Row as _, TypeInfo as _, ValueRef as _};
+use sqlx::{Row as _, SqlStr, TypeInfo as _, ValueRef as _};
 
-type Bound<'q> = sqlx::query::Query<'q, sqlx::MySql, MySqlArguments>;
+type Bound = sqlx::query::Query<'static, sqlx::MySql, MySqlArguments>;
 
-fn bind_all(sql: &str, params: Vec<Value>) -> Bound<'_> {
+fn bind_all(sql: SqlStr, params: Vec<Value>) -> Bound {
     params
         .into_iter()
         .fold(sqlx::query(sql), |query, param| match param {
@@ -33,7 +33,7 @@ fn bind_all(sql: &str, params: Vec<Value>) -> Bound<'_> {
 
 pub(super) async fn fetch_rows<'c, E>(
     executor: E,
-    sql: &str,
+    sql: SqlStr,
     params: Vec<Value>,
 ) -> Result<QueryResult, OrmError>
 where
@@ -49,7 +49,7 @@ where
 
 pub(super) async fn execute_rows<'c, E>(
     executor: E,
-    sql: &str,
+    sql: SqlStr,
     params: Vec<Value>,
 ) -> Result<u64, OrmError>
 where
@@ -60,7 +60,7 @@ where
 
 pub(super) async fn run<'c, E>(
     executor: E,
-    sql: &str,
+    sql: SqlStr,
     parameters: Vec<Value>,
 ) -> Result<WriteDone, OrmError>
 where
@@ -134,7 +134,7 @@ impl MySqlIo for sqlx::MySqlConnection {
         statement: &str,
         parameters: Vec<Value>,
     ) -> Result<QueryResult, OrmError> {
-        fetch_rows(&mut *self, statement, parameters).await
+        fetch_rows(&mut *self, sql_text(statement), parameters).await
     }
 
     async fn run(
@@ -142,7 +142,7 @@ impl MySqlIo for sqlx::MySqlConnection {
         statement: &str,
         parameters: Vec<Value>,
     ) -> Result<WriteDone, OrmError> {
-        run(&mut *self, statement, parameters).await
+        run(&mut *self, sql_text(statement), parameters).await
     }
 }
 
@@ -152,7 +152,7 @@ impl MySqlIo for &sqlx::MySqlPool {
         statement: &str,
         parameters: Vec<Value>,
     ) -> Result<QueryResult, OrmError> {
-        fetch_rows(*self, statement, parameters).await
+        fetch_rows(*self, sql_text(statement), parameters).await
     }
 
     async fn run(
@@ -160,7 +160,7 @@ impl MySqlIo for &sqlx::MySqlPool {
         statement: &str,
         parameters: Vec<Value>,
     ) -> Result<WriteDone, OrmError> {
-        run(*self, statement, parameters).await
+        run(*self, sql_text(statement), parameters).await
     }
 }
 

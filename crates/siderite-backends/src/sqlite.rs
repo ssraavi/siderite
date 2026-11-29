@@ -9,7 +9,7 @@
 //! the same plans on SQLite directly, without SQLx's worker thread.
 
 use crate::shared::{TxSlot, with_tx};
-use crate::shared::{affected_result, decode_rows, map_error, returning_result};
+use crate::shared::{affected_result, decode_rows, map_error, returning_result, sql_text};
 use crate::sql::{CompiledQuery, Sqlite, compile, compile_write};
 use async_trait::async_trait;
 use siderite_orm::{
@@ -21,7 +21,8 @@ use sqlx::sqlite::{
     SqliteArguments, SqliteConnectOptions, SqlitePool, SqlitePoolOptions, SqliteRow,
     SqliteTransactionManager, SqliteValueRef,
 };
-use sqlx::{Row as _, TransactionManager, TypeInfo as _, ValueRef as _};
+use sqlx::{Row as _, SqlStr, TypeInfo as _, ValueRef as _};
+use sqlx_core::transaction::TransactionManager;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -158,7 +159,7 @@ impl Executor for SqliteBackend {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &Sqlite)?;
-        fetch_rows(&self.pool, &compiled.sql, compiled.params).await
+        fetch_rows(&self.pool, sql_text(compiled.sql), compiled.params).await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -172,17 +173,17 @@ impl Executor for SqliteBackend {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        fetch_rows(&self.pool, sql, params).await
+        fetch_rows(&self.pool, sql_text(sql), params).await
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
         let _permit = self.gate.acquire().await?;
-        execute_rows(&self.pool, sql, params).await
+        execute_rows(&self.pool, sql_text(sql), params).await
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
         let _permit = self.gate.acquire().await?;
-        script_result(sqlx::Executor::execute(&self.pool, sql).await)
+        script_result(sqlx::Executor::execute(&self.pool, sql_text(sql)).await)
     }
 }
 
@@ -259,7 +260,7 @@ impl Executor for SqliteTransaction {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &Sqlite)?;
-        with_tx!(self.slot, conn => fetch_rows(conn, &compiled.sql, compiled.params).await)
+        with_tx!(self.slot, conn => fetch_rows(conn, sql_text(compiled.sql), compiled.params).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -269,15 +270,15 @@ impl Executor for SqliteTransaction {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        with_tx!(self.slot, conn => fetch_rows(conn, sql, params).await)
+        with_tx!(self.slot, conn => fetch_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        with_tx!(self.slot, conn => execute_rows(conn, sql, params).await)
+        with_tx!(self.slot, conn => execute_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        with_tx!(self.slot, conn => script_result(sqlx::Executor::execute(conn, sql).await))
+        with_tx!(self.slot, conn => script_result(sqlx::Executor::execute(conn, sql_text(sql)).await))
     }
 }
 
@@ -357,8 +358,11 @@ impl SqliteSchemaTransaction {
         };
         set_foreign_keys(&mut conn, 0).await?;
         if transactional
-            && let Err(err) =
-                SqliteTransactionManager::begin(&mut *conn, Some("BEGIN IMMEDIATE".into())).await
+            && let Err(err) = SqliteTransactionManager::begin(
+                &mut *conn,
+                Some(SqlStr::from_static("BEGIN IMMEDIATE")),
+            )
+            .await
         {
             drop(set_foreign_keys(&mut conn, restore_fk).await);
             return Err(map_error(err).into());
@@ -401,7 +405,7 @@ impl Executor for SqliteSchemaTransaction {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &Sqlite)?;
-        with_schema_conn!(self, conn => fetch_rows(conn, &compiled.sql, compiled.params).await)
+        with_schema_conn!(self, conn => fetch_rows(conn, sql_text(compiled.sql), compiled.params).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -411,15 +415,15 @@ impl Executor for SqliteSchemaTransaction {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        with_schema_conn!(self, conn => fetch_rows(conn, sql, params).await)
+        with_schema_conn!(self, conn => fetch_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        with_schema_conn!(self, conn => execute_rows(conn, sql, params).await)
+        with_schema_conn!(self, conn => execute_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        with_schema_conn!(self, conn => script_result(sqlx::Executor::execute(conn, sql).await))
+        with_schema_conn!(self, conn => script_result(sqlx::Executor::execute(conn, sql_text(sql)).await))
     }
 }
 
@@ -489,9 +493,9 @@ async fn set_foreign_keys(
 }
 
 fn bind_all(
-    sql: &str,
+    sql: SqlStr,
     params: Vec<Value>,
-) -> sqlx::query::Query<'_, sqlx::Sqlite, SqliteArguments<'_>> {
+) -> sqlx::query::Query<'static, sqlx::Sqlite, SqliteArguments> {
     params
         .into_iter()
         .fold(sqlx::query(sql), |query, param| match Stored::from(param) {
@@ -503,7 +507,7 @@ fn bind_all(
         })
 }
 
-async fn fetch_rows<'c, E>(ex: E, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError>
+async fn fetch_rows<'c, E>(ex: E, sql: SqlStr, params: Vec<Value>) -> Result<QueryResult, OrmError>
 where
     E: sqlx::Executor<'c, Database = sqlx::Sqlite>,
 {
@@ -515,7 +519,7 @@ where
     Ok(QueryResult { rows })
 }
 
-async fn execute_rows<'c, E>(ex: E, sql: &str, params: Vec<Value>) -> Result<u64, OrmError>
+async fn execute_rows<'c, E>(ex: E, sql: SqlStr, params: Vec<Value>) -> Result<u64, OrmError>
 where
     E: sqlx::Executor<'c, Database = sqlx::Sqlite>,
 {
@@ -532,11 +536,13 @@ where
     E: sqlx::Executor<'c, Database = sqlx::Sqlite>,
 {
     if returning {
-        let rows = fetch_rows(ex, &compiled.sql, compiled.params).await?.rows;
+        let rows = fetch_rows(ex, sql_text(compiled.sql), compiled.params)
+            .await?
+            .rows;
         Ok(returning_result(rows))
     } else {
         Ok(affected_result(
-            execute_rows(ex, &compiled.sql, compiled.params).await?,
+            execute_rows(ex, sql_text(compiled.sql), compiled.params).await?,
         ))
     }
 }

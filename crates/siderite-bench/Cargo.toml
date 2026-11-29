@@ -27,7 +27,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, features = ["sqlite", "mysql", "postgres"] }
+sqlx = { workspace = true, features = ["macros", "sqlite-bundled", "sqlite-unlock-notify", "mysql", "postgres"] }
 tokio.workspace = true
 tower.workspace = true
 # For the `*_native` tests below.

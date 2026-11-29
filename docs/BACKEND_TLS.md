@@ -14,6 +14,11 @@ support does not choose a verifying mode or authenticate an arbitrary peer.
 | MongoDB | Driver Rustls is already enabled; `tls=true` plus CA/hostname policy |
 | SQLite | Local file security; no network TLS transport |
 
+SQLx MySQL is built without RSA password encryption. Without TLS, a
+`sha256_password` account, or a `caching_sha2_password` account whose
+credentials the server has not cached yet, cannot log in. Use TLS or
+`mysql_native_password` for such connections.
+
 SQLx's preferred modes may fall back to unencrypted transport and do not
 provide the identity verification above. URL-encode certificate paths and
 credentials; keep URLs out of logs. External SQLx pools retain their own

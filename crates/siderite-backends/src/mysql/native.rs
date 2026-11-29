@@ -373,11 +373,7 @@ impl Backend for NativeMySqlBackend {
 async fn begin(conn: &mut Lease, level: Option<IsolationLevel>) -> Reply<()> {
     conn.in_transaction = true;
     if let Some(level) = level {
-        let sql = format!(
-            "SET TRANSACTION ISOLATION LEVEL {}",
-            super::isolation_sql(level)
-        );
-        conn.control(&sql).await?;
+        conn.control(super::isolation_sql(level).0).await?;
     }
     conn.control("START TRANSACTION").await
 }

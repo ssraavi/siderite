@@ -9,7 +9,9 @@
 //!   an absolute position. Missing parameters bind `NULL` and surplus ones
 //!   are ignored.
 //! - Every statement is stepped to the end, rows and all. The affected-row
-//!   count is the sum of `sqlite3_changes()` after each statement.
+//!   count is the sum of `sqlite3_changes()` after each statement that can
+//!   write; a read-only statement counts zero (it does not reset
+//!   `sqlite3_changes()`, which would repeat the previous write's count).
 //! - Fetched rows share the column header of the first row.
 //! - Cells decode by storage class: `INTEGER` to [`Value::Int`], `REAL` to
 //!   [`Value::Float`], `TEXT` to [`Value::Text`], `BLOB` to
@@ -188,20 +190,36 @@ fn statements(
         let mut statement = conn.prepare_cached(sql).map_err(error::map)?;
         bind(&mut statement, params, 0)?;
         step(&mut statement, &mut visit)?;
-        conn.changes()
+        changes(conn, &statement)
     } else {
         let mut batch = Batch::new(conn, sql);
         let (mut used, mut changes) = (0, 0);
         while let Some(mut statement) = batch.next().map_err(error::map)? {
             used += bind(&mut statement, params, used)?;
             step(&mut statement, &mut visit)?;
-            changes += conn.changes();
+            changes += self::changes(conn, &statement);
         }
         changes
     };
     match rejected {
         Some(err) => Err(err.into()),
         None => Ok(changes),
+    }
+}
+
+/// Rows `statement` changed: zero for a read-only statement.
+///
+/// Args:
+///     conn: Connection the statement ran on.
+///     statement: Statement that was just stepped to the end.
+///
+/// Returns:
+///     The statement's change count.
+fn changes(conn: &Connection, statement: &Statement<'_>) -> u64 {
+    if statement.readonly() {
+        0
+    } else {
+        conn.changes()
     }
 }
 

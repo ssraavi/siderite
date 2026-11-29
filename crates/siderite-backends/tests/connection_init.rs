@@ -148,7 +148,7 @@ async fn mysql_initialization_reconnect_and_failure() -> TestResult {
     assert_ne!(first, second);
     assert!(calls.load(Ordering::SeqCst) >= 2);
     let admin = sqlx::MySqlPool::connect(&url).await?;
-    sqlx::query(&format!("KILL CONNECTION {first}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("KILL CONNECTION {first}")))
         .execute(&admin)
         .await?;
     let (first, second) = tokio::join!(

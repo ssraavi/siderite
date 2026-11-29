@@ -24,8 +24,9 @@ use super::run_write;
 use crate::shared::map_error;
 use crate::sql::CompiledQuery;
 use siderite_orm::{BackendError, ExecResult, OrmError};
-use sqlx::TransactionManager;
+use sqlx::SqlStr;
 use sqlx::sqlite::{SqliteConnection, SqlitePool, SqliteTransactionManager};
+use sqlx_core::transaction::TransactionManager;
 use tokio::sync::{mpsc, oneshot};
 
 /// Group commit settings for
@@ -114,7 +115,9 @@ async fn write(conn: &mut SqliteConnection, batch: &mut [Job]) -> Vec<Reply> {
         let compiled = take(&mut job.compiled);
         return vec![run_write(&mut *conn, compiled, job.returning).await];
     }
-    if let Err(err) = SqliteTransactionManager::begin(conn, Some("BEGIN IMMEDIATE".into())).await {
+    if let Err(err) =
+        SqliteTransactionManager::begin(conn, Some(SqlStr::from_static("BEGIN IMMEDIATE"))).await
+    {
         return fail_all(batch.len(), &OrmError::from(map_error(err)));
     }
     let mut replies = Vec::with_capacity(batch.len());
@@ -157,7 +160,7 @@ fn fail_all(len: usize, err: &OrmError) -> Vec<Reply> {
         .collect()
 }
 
-async fn savepoint(conn: &mut SqliteConnection, sql: &str) -> Result<(), OrmError> {
+async fn savepoint(conn: &mut SqliteConnection, sql: &'static str) -> Result<(), OrmError> {
     sqlx::Executor::execute(&mut *conn, sql)
         .await
         .map(|_| ())

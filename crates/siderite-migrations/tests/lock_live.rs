@@ -85,8 +85,14 @@ impl Admin {
 
     async fn exec(&self, sql: &str) -> Result {
         match (&self.pg, &self.my) {
-            (Some(p), _) => sqlx::query(sql).execute(p).await.map(drop),
-            (_, Some(p)) => sqlx::query(sql).execute(p).await.map(drop),
+            (Some(p), _) => sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(p)
+                .await
+                .map(drop),
+            (_, Some(p)) => sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(p)
+                .await
+                .map(drop),
             _ => Ok(()),
         }
         .map_err(fail)
@@ -96,13 +102,13 @@ impl Admin {
         let row = match self.engine {
             Engine::Pg => {
                 let pool = self.pg.as_ref().ok_or("pg")?;
-                sqlx::query_scalar::<_, Option<i64>>(pg)
+                sqlx::query_scalar::<_, Option<i64>>(sqlx::AssertSqlSafe(pg))
                     .fetch_optional(pool)
                     .await?
             }
             Engine::My => {
                 let pool = self.my.as_ref().ok_or("my")?;
-                sqlx::query_scalar::<_, Option<i64>>(my)
+                sqlx::query_scalar::<_, Option<i64>>(sqlx::AssertSqlSafe(my))
                     .fetch_optional(pool)
                     .await?
             }
@@ -211,15 +217,17 @@ impl Holder {
         Ok(match engine {
             Engine::Pg => {
                 let mut c = sqlx::PgConnection::connect(url).await?;
-                sqlx::query(&format!("SELECT pg_advisory_lock({PG_KEY})"))
-                    .execute(&mut c)
-                    .await?;
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "SELECT pg_advisory_lock({PG_KEY})"
+                )))
+                .execute(&mut c)
+                .await?;
                 Self::Pg(c)
             }
             Engine::My => {
                 let mut c = sqlx::MySqlConnection::connect(url).await?;
                 let sql = format!("SELECT GET_LOCK('{MYSQL_LOCK}', 0)");
-                let q = sqlx::query_scalar::<_, Option<i64>>(&sql);
+                let q = sqlx::query_scalar::<_, Option<i64>>(sqlx::AssertSqlSafe(sql.as_str()));
                 let got = q.fetch_one(&mut c).await?;
                 if got != Some(1) {
                     return Err("could not take the lock".into());
@@ -234,11 +242,13 @@ impl Holder {
         Ok(match self {
             Self::Pg(c) => {
                 let sql = format!("SELECT pg_advisory_unlock({PG_KEY})");
-                sqlx::query_scalar(&sql).fetch_one(c).await?
+                sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+                    .fetch_one(c)
+                    .await?
             }
             Self::My(c) => {
                 let sql = format!("SELECT RELEASE_LOCK('{MYSQL_LOCK}')");
-                let q = sqlx::query_scalar::<_, Option<i64>>(&sql);
+                let q = sqlx::query_scalar::<_, Option<i64>>(sqlx::AssertSqlSafe(sql.as_str()));
                 let r = q.fetch_one(c).await?;
                 r == Some(1)
             }

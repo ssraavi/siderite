@@ -300,7 +300,7 @@ async fn postgres_scope_contract() -> Result<(), OrmError> {
         .await
         .map_err(driver_error)?;
     let name = format!("siderite_scopes_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .map_err(driver_error)?;
@@ -317,7 +317,7 @@ async fn postgres_scope_contract() -> Result<(), OrmError> {
         result
     }
     .await;
-    let cleanup = sqlx::query(&format!("DROP DATABASE {name}"))
+    let cleanup = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
         .execute(&admin)
         .await
         .map_err(driver_error);
@@ -341,7 +341,7 @@ async fn mysql_scope_contract() -> Result<(), OrmError> {
         .await
         .map_err(driver_error)?;
     let name = format!("siderite_scopes_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .map_err(driver_error)?;
@@ -376,7 +376,7 @@ async fn mysql_scope_contract() -> Result<(), OrmError> {
         result
     }
     .await;
-    let cleanup = sqlx::query(&format!("DROP DATABASE {name}"))
+    let cleanup = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
         .execute(&admin)
         .await
         .map_err(driver_error);

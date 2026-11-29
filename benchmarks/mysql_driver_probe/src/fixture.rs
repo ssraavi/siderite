@@ -18,7 +18,9 @@ impl Fixture {
         let mut admin = MySqlConnection::connect_with(&opts).await?;
         let name = format!("siderite_probe_{}", uuid::Uuid::new_v4().simple());
         let create = format!("CREATE DATABASE `{name}`");
-        sqlx::raw_sql(&create).execute(&mut admin).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(create.as_str()))
+            .execute(&mut admin)
+            .await?;
         let mut fixture = Self { admin, name };
         if let Err(error) = fixture.initialize().await {
             let _ = fixture.destroy().await;
@@ -29,7 +31,9 @@ impl Fixture {
 
     async fn initialize(&mut self) -> ProbeResult<()> {
         let select = format!("USE `{}`", self.name);
-        sqlx::raw_sql(&select).execute(&mut self.admin).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(select.as_str()))
+            .execute(&mut self.admin)
+            .await?;
         let schema = "CREATE TABLE todos (
             id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
             title VARCHAR(200) NOT NULL,
@@ -119,7 +123,9 @@ impl Fixture {
 
     pub(crate) async fn destroy(mut self) -> ProbeResult<()> {
         let drop = format!("DROP DATABASE `{}`", self.name);
-        sqlx::raw_sql(&drop).execute(&mut self.admin).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(drop.as_str()))
+            .execute(&mut self.admin)
+            .await?;
         self.admin.close().await?;
         Ok(())
     }

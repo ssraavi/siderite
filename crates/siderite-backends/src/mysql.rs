@@ -65,7 +65,7 @@
 //! the same.
 
 use crate::connection_init::ConnectionInit;
-use crate::shared::{ConnSlot, TxSlot, affected_result, map_error, with_conn, with_tx};
+use crate::shared::{ConnSlot, TxSlot, affected_result, map_error, sql_text, with_conn, with_tx};
 use crate::sql::{MySql, compile, compile_write};
 use async_trait::async_trait;
 use siderite_orm::{
@@ -195,13 +195,14 @@ impl Executor for MySqlBackend {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &MySql)?;
-        fetch_rows(&self.pool, &compiled.sql, compiled.params).await
+        fetch_rows(&self.pool, sql_text(compiled.sql), compiled.params).await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
         if plan.returning().is_empty() {
             let compiled = compile_write(plan, &MySql)?;
-            let affected = execute_rows(&self.pool, &compiled.sql, compiled.params).await?;
+            let affected =
+                execute_rows(&self.pool, sql_text(compiled.sql), compiled.params).await?;
             return Ok(affected_result(affected));
         }
         let prepared = prepare(plan)?;
@@ -211,7 +212,7 @@ impl Executor for MySqlBackend {
         {
             // One statement and nothing to read back: no transaction needed.
             let write = prepared.write;
-            let done = run(&self.pool, &write.sql, write.params).await?;
+            let done = run(&self.pool, sql_text(write.sql), write.params).await?;
             return synthesized_result(&info, row, &done);
         }
         // A write that is read back runs in a transaction even for a single
@@ -225,15 +226,15 @@ impl Executor for MySqlBackend {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        fetch_rows(&self.pool, sql, params).await
+        fetch_rows(&self.pool, sql_text(sql), params).await
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        execute_rows(&self.pool, sql, params).await
+        execute_rows(&self.pool, sql_text(sql), params).await
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        let done = sqlx::Executor::execute(&self.pool, sql).await;
+        let done = sqlx::Executor::execute(&self.pool, sql_text(sql)).await;
         // The script may have changed keys or dropped tables.
         self.tables.clear();
         script_result(done)
@@ -257,11 +258,7 @@ impl Backend for MySqlBackend {
                     .require(siderite_orm::Feature::Isolation(level))?;
                 // `SET TRANSACTION` applies to the next transaction only and
                 // is an error once one has started, so it must come first.
-                let statement = format!(
-                    "SET TRANSACTION ISOLATION LEVEL {}; START TRANSACTION",
-                    isolation_sql(level)
-                );
-                self.pool.begin_with(statement).await
+                self.pool.begin_with(isolation_sql(level).1).await
             }
         }
         .map_err(db_error)?;
@@ -283,11 +280,31 @@ impl Backend for MySqlBackend {
     }
 }
 
-fn isolation_sql(level: IsolationLevel) -> &'static str {
+/// Isolation statements for `level`, as static strings (no allocation per
+/// transaction).
+///
+/// Args:
+///     level: Requested isolation level.
+///
+/// Returns:
+///     `SET TRANSACTION ...` alone, and followed by `START TRANSACTION`.
+fn isolation_sql(level: IsolationLevel) -> (&'static str, &'static str) {
+    macro_rules! pair {
+        ($name:literal) => {
+            (
+                concat!("SET TRANSACTION ISOLATION LEVEL ", $name),
+                concat!(
+                    "SET TRANSACTION ISOLATION LEVEL ",
+                    $name,
+                    "; START TRANSACTION"
+                ),
+            )
+        };
+    }
     match level {
-        IsolationLevel::ReadCommitted => "READ COMMITTED",
-        IsolationLevel::RepeatableRead => "REPEATABLE READ",
-        IsolationLevel::Serializable => "SERIALIZABLE",
+        IsolationLevel::ReadCommitted => pair!("READ COMMITTED"),
+        IsolationLevel::RepeatableRead => pair!("REPEATABLE READ"),
+        IsolationLevel::Serializable => pair!("SERIALIZABLE"),
     }
 }
 
@@ -305,13 +322,13 @@ impl Executor for MySqlTransaction {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &MySql)?;
-        with_tx!(self.slot, conn => fetch_rows(conn, &compiled.sql, compiled.params).await)
+        with_tx!(self.slot, conn => fetch_rows(conn, sql_text(compiled.sql), compiled.params).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
         if plan.returning().is_empty() {
             let compiled = compile_write(plan, &MySql)?;
-            let affected = with_tx!(self.slot, conn => execute_rows(conn, &compiled.sql, compiled.params).await)?;
+            let affected = with_tx!(self.slot, conn => execute_rows(conn, sql_text(compiled.sql), compiled.params).await)?;
             return Ok(affected_result(affected));
         }
         let prepared = prepare(plan)?;
@@ -322,16 +339,15 @@ impl Executor for MySqlTransaction {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        with_tx!(self.slot, conn => fetch_rows(conn, sql, params).await)
+        with_tx!(self.slot, conn => fetch_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        with_tx!(self.slot, conn => execute_rows(conn, sql, params).await)
+        with_tx!(self.slot, conn => execute_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        let result =
-            with_tx!(self.slot, conn => script_result(sqlx::Executor::execute(conn, sql).await));
+        let result = with_tx!(self.slot, conn => script_result(sqlx::Executor::execute(conn, sql_text(sql)).await));
         self.tables.clear();
         result
     }
@@ -366,13 +382,13 @@ impl Executor for MySqlHeld {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &MySql)?;
-        with_conn!(self.slot, conn => fetch_rows(conn, &compiled.sql, compiled.params).await)
+        with_conn!(self.slot, conn => fetch_rows(conn, sql_text(compiled.sql), compiled.params).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
         if plan.returning().is_empty() {
             let compiled = compile_write(plan, &MySql)?;
-            let affected = with_conn!(self.slot, conn => execute_rows(conn, &compiled.sql, compiled.params).await)?;
+            let affected = with_conn!(self.slot, conn => execute_rows(conn, sql_text(compiled.sql), compiled.params).await)?;
             return Ok(affected_result(affected));
         }
         let prepared = prepare(plan)?;
@@ -383,16 +399,15 @@ impl Executor for MySqlHeld {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        with_conn!(self.slot, conn => fetch_rows(conn, sql, params).await)
+        with_conn!(self.slot, conn => fetch_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        with_conn!(self.slot, conn => execute_rows(conn, sql, params).await)
+        with_conn!(self.slot, conn => execute_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        let result =
-            with_conn!(self.slot, conn => script_result(sqlx::Executor::execute(conn, sql).await));
+        let result = with_conn!(self.slot, conn => script_result(sqlx::Executor::execute(conn, sql_text(sql)).await));
         self.tables.clear();
         result
     }

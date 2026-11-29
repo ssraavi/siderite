@@ -16,6 +16,7 @@ workspace = true
 siderite-orm.workspace = true
 async-trait.workspace = true
 sqlx.workspace = true
+sqlx-core.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 mongodb = { workspace = true, optional = true }
@@ -46,7 +47,7 @@ tls = [
     "redis?/tokio-rustls-comp",
     "redis?/tls-rustls-webpki-roots",
 ]
-sqlite = ["sqlx/sqlite"]
+sqlite = ["sqlx/sqlite-bundled", "sqlx/sqlite-unlock-notify"]
 # Implies `sqlite`: it reuses that backend's write gate, schema-change and
 # URL handling, and SQLite is linked once either way.
 sqlite-native = ["sqlite", "dep:rusqlite"]

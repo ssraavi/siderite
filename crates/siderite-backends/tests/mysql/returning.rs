@@ -284,7 +284,10 @@ async fn single_row_inserts_return_the_stored_row() {
             t.name
         ),
     ] {
-        sqlx::query(&sql).execute(&t.admin).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .execute(&t.admin)
+            .await
+            .unwrap();
     }
     let url = ["MYSQL_URL", "DATABASE_URL"]
         .into_iter()
@@ -299,7 +302,7 @@ async fn single_row_inserts_return_the_stored_row() {
         .await
         .unwrap();
     assert_eq!(done.returning[0].get_as::<String>("name").unwrap(), "LOW");
-    sqlx::query(&format!("DROP USER '{user}'@'%'"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP USER '{user}'@'%'")))
         .execute(&t.admin)
         .await
         .unwrap();

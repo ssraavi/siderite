@@ -28,7 +28,7 @@ impl TestDb {
         };
         let name = format!("siderite_test_{}", uuid::Uuid::new_v4().simple());
         let admin = MySqlPool::connect(&url).await.unwrap();
-        sqlx::query(&format!("CREATE DATABASE {name}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -65,7 +65,7 @@ impl TestDb {
         if let Some(backend) = &self.native {
             backend.close().await.unwrap();
         }
-        sqlx::query(&format!("DROP DATABASE {}", self.name))
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {}", self.name)))
             .execute(&self.admin)
             .await
             .unwrap();

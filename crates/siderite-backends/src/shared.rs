@@ -11,6 +11,26 @@ use sqlx::{Column as _, ValueRef as _};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+/// Hand SQL text to SQLx without copying owned strings.
+///
+/// SQLx 0.9 accepts only `&'static str` unless the text is marked safe.
+/// Compiled SQL carries every value as a bound parameter; raw SQL is the
+/// caller's, exactly as before. An owned `String` moves in; a borrowed `&str`
+/// is copied once.
+///
+/// Args:
+///     sql: Statement text.
+///
+/// Returns:
+///     SQLx statement text.
+#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+pub(crate) fn sql_text<T>(sql: T) -> sqlx::SqlStr
+where
+    sqlx::AssertSqlSafe<T>: sqlx::SqlSafeStr,
+{
+    sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(sql))
+}
+
 /// Classify a driver error: constraint violations (unique, foreign key,
 /// check, not null) become [`BackendError::Constraint`], everything else
 /// [`BackendError::Database`].

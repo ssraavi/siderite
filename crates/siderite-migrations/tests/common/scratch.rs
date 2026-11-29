@@ -47,7 +47,7 @@ impl ScratchDb {
         };
         let name = format!("siderite_mig_{}", Uuid::new_v4().simple());
         let admin = sqlx::MySqlPool::connect(&url).await.map_err(err)?;
-        sqlx::query(&format!("CREATE DATABASE `{name}`"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE `{name}`")))
             .execute(&admin)
             .await
             .map_err(err)?;
@@ -79,7 +79,7 @@ impl ScratchDb {
         };
         let name = format!("siderite_mig_{}", Uuid::new_v4().simple());
         let admin = sqlx::PgPool::connect(&url).await.map_err(err)?;
-        sqlx::query(&format!("CREATE DATABASE \"{name}\""))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
             .execute(&admin)
             .await
             .map_err(err)?;
@@ -109,18 +109,24 @@ impl ScratchDb {
     pub async fn cleanup(self) -> Result<(), siderite_orm::OrmError> {
         match &self.admin {
             Admin::MySql(pool) => {
-                sqlx::query(&format!("DROP DATABASE `{}`", self.name))
-                    .execute(pool)
-                    .await
-                    .map_err(err)?;
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "DROP DATABASE `{}`",
+                    self.name
+                )))
+                .execute(pool)
+                .await
+                .map_err(err)?;
             }
             Admin::Postgres(pool) => {
                 // `WITH (FORCE)` terminates the test's own pool sessions,
                 // which otherwise keep the database "in use".
-                sqlx::query(&format!("DROP DATABASE \"{}\" WITH (FORCE)", self.name))
-                    .execute(pool)
-                    .await
-                    .map_err(err)?;
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "DROP DATABASE \"{}\" WITH (FORCE)",
+                    self.name
+                )))
+                .execute(pool)
+                .await
+                .map_err(err)?;
             }
         }
         Ok(())

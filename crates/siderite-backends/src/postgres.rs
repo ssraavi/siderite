@@ -10,13 +10,14 @@
 
 use crate::connection_init::ConnectionInit;
 use crate::shared::{ConnSlot, TxSlot, with_conn, with_tx};
-use crate::shared::{affected_result, decode_rows, map_error, returning_result};
+use crate::shared::{affected_result, decode_rows, map_error, returning_result, sql_text};
 use crate::sql::{CompiledQuery, Postgres, compile, compile_write};
 use async_trait::async_trait;
 use siderite_orm::{
     Backend, BackendCapabilities, BackendError, ExecResult, Executor, IsolationLevel, OrmError,
     QueryPlan, QueryResult, Transaction, Value, WritePlan,
 };
+use sqlx::SqlStr;
 use sqlx::encode::IsNull;
 use sqlx::error::BoxDynError;
 use sqlx::postgres::types::Oid;
@@ -123,7 +124,7 @@ impl Executor for PgBackend {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &Postgres)?;
-        fetch_rows(&self.pool, &compiled.sql, compiled.params).await
+        fetch_rows(&self.pool, sql_text(compiled.sql), compiled.params).await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -132,15 +133,15 @@ impl Executor for PgBackend {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        fetch_rows(&self.pool, sql, params).await
+        fetch_rows(&self.pool, sql_text(sql), params).await
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        execute_rows(&self.pool, sql, params).await
+        execute_rows(&self.pool, sql_text(sql), params).await
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        script_result(sqlx::Executor::execute(&self.pool, sql).await)
+        script_result(sqlx::Executor::execute(&self.pool, sql_text(sql)).await)
     }
 }
 
@@ -161,8 +162,7 @@ impl Backend for PgBackend {
         let mut tx = self.pool.begin().await.map_err(map_error)?;
         if let Some(level) = isolation {
             // Must be the first statement of the transaction.
-            let statement = format!("SET TRANSACTION ISOLATION LEVEL {}", isolation_sql(level));
-            sqlx::query(&statement)
+            sqlx::query(isolation_sql(level))
                 .execute(&mut *tx)
                 .await
                 .map_err(map_error)?;
@@ -179,11 +179,12 @@ impl Backend for PgBackend {
     }
 }
 
+/// `SET TRANSACTION` statement for `level`, as a static string.
 fn isolation_sql(level: IsolationLevel) -> &'static str {
     match level {
-        IsolationLevel::ReadCommitted => "READ COMMITTED",
-        IsolationLevel::RepeatableRead => "REPEATABLE READ",
-        IsolationLevel::Serializable => "SERIALIZABLE",
+        IsolationLevel::ReadCommitted => "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        IsolationLevel::RepeatableRead => "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+        IsolationLevel::Serializable => "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
     }
 }
 
@@ -198,7 +199,7 @@ impl Executor for PgTransaction {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &Postgres)?;
-        with_tx!(self.0, conn => fetch_rows(conn, &compiled.sql, compiled.params).await)
+        with_tx!(self.0, conn => fetch_rows(conn, sql_text(compiled.sql), compiled.params).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -208,15 +209,15 @@ impl Executor for PgTransaction {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        with_tx!(self.0, conn => fetch_rows(conn, sql, params).await)
+        with_tx!(self.0, conn => fetch_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        with_tx!(self.0, conn => execute_rows(conn, sql, params).await)
+        with_tx!(self.0, conn => execute_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        with_tx!(self.0, conn => script_result(sqlx::Executor::execute(conn, sql).await))
+        with_tx!(self.0, conn => script_result(sqlx::Executor::execute(conn, sql_text(sql)).await))
     }
 }
 
@@ -247,7 +248,7 @@ impl Executor for PgHeld {
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
         let compiled = compile(plan, &Postgres)?;
-        with_conn!(self.0, conn => fetch_rows(conn, &compiled.sql, compiled.params).await)
+        with_conn!(self.0, conn => fetch_rows(conn, sql_text(compiled.sql), compiled.params).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -257,15 +258,15 @@ impl Executor for PgHeld {
     }
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        with_conn!(self.0, conn => fetch_rows(conn, sql, params).await)
+        with_conn!(self.0, conn => fetch_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
-        with_conn!(self.0, conn => execute_rows(conn, sql, params).await)
+        with_conn!(self.0, conn => execute_rows(conn, sql_text(sql), params).await)
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
-        with_conn!(self.0, conn => script_result(sqlx::Executor::execute(conn, sql).await))
+        with_conn!(self.0, conn => script_result(sqlx::Executor::execute(conn, sql_text(sql)).await))
     }
 }
 
@@ -303,7 +304,10 @@ impl sqlx::Encode<'_, sqlx::Postgres> for UntypedNull {
     }
 }
 
-fn bind_all(sql: &str, params: Vec<Value>) -> sqlx::query::Query<'_, sqlx::Postgres, PgArguments> {
+fn bind_all(
+    sql: SqlStr,
+    params: Vec<Value>,
+) -> sqlx::query::Query<'static, sqlx::Postgres, PgArguments> {
     params
         .into_iter()
         .fold(sqlx::query(sql), |query, param| match param {
@@ -322,7 +326,7 @@ fn bind_all(sql: &str, params: Vec<Value>) -> sqlx::query::Query<'_, sqlx::Postg
         })
 }
 
-async fn fetch_rows<'c, E>(ex: E, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError>
+async fn fetch_rows<'c, E>(ex: E, sql: SqlStr, params: Vec<Value>) -> Result<QueryResult, OrmError>
 where
     E: sqlx::Executor<'c, Database = sqlx::Postgres>,
 {
@@ -334,7 +338,7 @@ where
     Ok(QueryResult { rows })
 }
 
-async fn execute_rows<'c, E>(ex: E, sql: &str, params: Vec<Value>) -> Result<u64, OrmError>
+async fn execute_rows<'c, E>(ex: E, sql: SqlStr, params: Vec<Value>) -> Result<u64, OrmError>
 where
     E: sqlx::Executor<'c, Database = sqlx::Postgres>,
 {
@@ -351,11 +355,13 @@ where
     E: sqlx::Executor<'c, Database = sqlx::Postgres>,
 {
     if returning {
-        let rows = fetch_rows(ex, &compiled.sql, compiled.params).await?.rows;
+        let rows = fetch_rows(ex, sql_text(compiled.sql), compiled.params)
+            .await?
+            .rows;
         Ok(returning_result(rows))
     } else {
         Ok(affected_result(
-            execute_rows(ex, &compiled.sql, compiled.params).await?,
+            execute_rows(ex, sql_text(compiled.sql), compiled.params).await?,
         ))
     }
 }

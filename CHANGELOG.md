@@ -50,6 +50,18 @@
   journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
+- **Backends:** SQLx 0.9.1 (from 0.8.6).
+  - The `rsa` crate (RUSTSEC-2023-0071) is no longer in the dependency
+    graph, so its cargo-deny exception is removed. SQLx MySQL therefore no
+    longer encrypts passwords with the server's RSA key: `sha256_password`
+    and a first `caching_sha2_password` login need TLS (`tls` feature).
+  - The `sqlite` feature enables only SQLx's bundled SQLite and
+    unlock-notify, not SQLx 0.9's extension loading or deserialization.
+  - Compiled SQL moves into SQLx without a copy; isolation-level
+    statements are static strings (no allocation per transaction).
+  - A read-only statement run through `execute_raw` now reports zero
+    affected rows on both SQLite backends, instead of repeating the
+    previous write's count.
 - **ORM:** multi-row fetches no longer look every column up by name in
   every row. `QuerySet::all` (and `first`, `get`, `paginate`, `in_bulk`
   and prefetches) without `select_related` decodes through the new
