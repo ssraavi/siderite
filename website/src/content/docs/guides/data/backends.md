@@ -31,6 +31,18 @@ use siderite::orm::Db;
 let db = Db::new(NativeSqliteBackend::connect("sqlite::memory:").await?);
 ```
 
+### Picking a backend by URL
+
+`siderite_backends::any::connect(url)` returns a `Db` for the SQL backend
+the URL scheme names (`sqlite:`, `postgres://`, `mysql://`), served by the
+fastest driver the build has: native SQLite when `sqlite-native` is on.
+The CLI uses it. Errors name the scheme only, never the URL. Raw SQL is
+passed through as written, so its placeholders must suit the backend.
+
+```rust
+let db = siderite_backends::any::connect(&std::env::var("DATABASE_URL")?).await?;
+```
+
 ### Native SQLite
 
 `sqlite-native` is the default feature of `siderite-backends`, and it does

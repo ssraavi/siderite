@@ -1,0 +1,7 @@
+{
+  "id": "0002_noop",
+  "dependencies": ["0001_initial"],
+  "operations": [],
+  "atomic": true,
+  "checksum": "0000000000000000"
+}

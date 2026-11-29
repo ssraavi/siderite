@@ -3,6 +3,15 @@
 ## [Unreleased]
 
 ### Added
+- **Backends:** `siderite_backends::any::{connect, connect_backend}` pick
+  the SQL backend a URL scheme names at runtime (the counterpart of SQLx's
+  `AnyPool`), preferring native SQLite when it is built in; `url_scheme`
+  and `backend_kind` classify URLs. The CLI connects through it. Errors
+  name the scheme only.
+- **Migrations:** `embed_migrations!("migrations")` embeds JSON migration
+  files in the binary at compile time, and `load_embedded` loads them as
+  `load_dir` loads a directory. Invalid JSON, missing or duplicate ids and
+  unresolved dependencies fail the build.
 - **SQLite:** `sqlite-native` feature (implies `sqlite`) adds
   `sqlite::native::NativeSqliteBackend`, which calls SQLite in process
   through rusqlite instead of SQLx's per-connection worker thread. A

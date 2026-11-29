@@ -10,9 +10,12 @@
 //! * `mysql` (feature `mysql`) executes plans with SQLx.
 //! * `mongodb` (feature `mongodb`) compiles the supported plan subset to
 //!   filters and aggregation pipelines.
+//! * [`any`] connects the SQL backend a database URL names.
 //! * `redis` (feature `redis`) is a key/hash/set store
 //!   (`redis::RedisStore`), not a QuerySet backend.
 #![forbid(unsafe_code)]
+
+pub mod any;
 
 #[cfg(any(feature = "postgres", feature = "mysql"))]
 pub mod connection_init;
