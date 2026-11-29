@@ -141,13 +141,14 @@ Each crate depends only on crates listed before it (normal dependencies):
 4. `siderite-openapi`
 5. `siderite-orm`
 6. `siderite-backends`
-7. `siderite-core`
-8. `siderite-migrations`
-9. `siderite-cache`
-10. `siderite-sessions`
-11. `siderite-cli`
-12. `siderite-testkit`
-13. `siderite-web`
+7. `siderite-sql-macros`
+8. `siderite-core`
+9. `siderite-migrations`
+10. `siderite-cache`
+11. `siderite-sessions`
+12. `siderite-cli`
+13. `siderite-testkit`
+14. `siderite-web`
 
 `siderite-bench` and the examples are `publish = false`.
 
@@ -155,6 +156,6 @@ Several crates use `siderite-testkit` (and `siderite-cli` uses `siderite-web`)
 as a dev-dependency while those crates depend on them. Those
 dev-dependencies are path-only, without a version, so Cargo strips them
 from the published manifests and the cycle never reaches crates.io;
-`cargo publish --workspace --dry-run` packages all thirteen crates in the
+`cargo publish --workspace --dry-run` packages all fourteen crates in the
 order above. Keep any new dev-dependency on a crate published later in
 this order path-only too.

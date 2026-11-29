@@ -30,12 +30,48 @@ pub fn load_dir(dir: &Path) -> Result<Vec<Migration>, MigrationError> {
     files.sort();
     let mut migrations = Vec::with_capacity(files.len());
     for path in files {
-        let text = fs::read_to_string(&path)?;
-        let mut migration: Migration = serde_json::from_str(&text)?;
-        migration.checksum = migration.compute_checksum()?;
-        migrations.push(migration);
+        migrations.push(parse(&fs::read_to_string(&path)?)?);
     }
     Ok(migrations)
+}
+
+/// A migration file compiled into the binary by
+/// [`embed_migrations!`](crate::embed_migrations).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmbeddedFile {
+    /// File name, e.g. `0001_initial.json`.
+    pub name: &'static str,
+    /// File content.
+    pub source: &'static str,
+}
+
+/// Load migrations embedded with
+/// [`embed_migrations!`](crate::embed_migrations), exactly as [`load_dir`]
+/// loads the same files from disk: in file-name order, with each checksum
+/// recomputed from its content.
+///
+/// Args:
+///     files: The embedded files.
+///
+/// Returns:
+///     The migrations, for [`MigrationGraph::build`].
+///
+/// # Errors
+/// JSON, or a checksum body that cannot be encoded.
+pub fn load_embedded(
+    // In any order; sorted by name here.
+    files: &[EmbeddedFile],
+) -> Result<Vec<Migration>, MigrationError> {
+    let mut files = files.to_vec();
+    files.sort_by_key(|file| file.name);
+    files.iter().map(|file| parse(file.source)).collect()
+}
+
+/// Parse one migration file and recompute its checksum.
+fn parse(text: &str) -> Result<Migration, MigrationError> {
+    let mut migration: Migration = serde_json::from_str(text)?;
+    migration.checksum = migration.compute_checksum()?;
+    Ok(migration)
 }
 
 /// Pretty-print `migration` as `{id}.json` in `dir`.

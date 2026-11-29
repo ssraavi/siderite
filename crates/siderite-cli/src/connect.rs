@@ -4,35 +4,12 @@
 //! `postgres`) or `mysql://` (feature `mysql`). Error messages name the
 //! scheme only, never the URL, which may hold a password.
 
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::any::{self, AnyError};
+pub use siderite_backends::any::{backend_kind, url_scheme};
 use siderite_migrations::MigrationError;
 use siderite_orm::{BackendKind, Db, OrmError};
 
-/// The scheme of `url` (text before the first `:`), lower-cased, when it is
-/// a valid URL scheme.
-pub fn url_scheme(url: &str) -> Option<String> {
-    let (scheme, _) = url.split_once(':')?;
-    let mut chars = scheme.chars();
-    let first = chars.next()?;
-    let valid = first.is_ascii_alphabetic()
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    valid.then(|| scheme.to_ascii_lowercase())
-}
-
-/// The backend a URL scheme selects, or `None` for an unknown scheme.
-pub fn backend_kind(url: &str) -> Option<BackendKind> {
-    match url_scheme(url)?.as_str() {
-        "sqlite" => Some(BackendKind::Sqlite),
-        "postgres" | "postgresql" => Some(BackendKind::Postgres),
-        "mysql" | "mariadb" => Some(BackendKind::MySql),
-        "mongodb" | "mongodb+srv" => Some(BackendKind::MongoDb),
-        "redis" | "rediss" => Some(BackendKind::Redis),
-        _ => None,
-    }
-}
-
-/// The file of a `sqlite:` URL (`sqlite://app.db?mode=rwc` -> `app.db`),
-/// or `None` for an in-memory database.
+/// The file path of a `sqlite:` URL, unless it is in memory.
 pub(crate) fn sqlite_path(url: &str) -> Option<&str> {
     let rest = url.split_once(':').map_or("", |(_, rest)| rest);
     let rest = rest.trim_start_matches("//");
@@ -40,61 +17,33 @@ pub(crate) fn sqlite_path(url: &str) -> Option<&str> {
     (!path.is_empty() && path != ":memory:").then_some(path)
 }
 
-/// Open a [`Db`] from a `sqlite:`, `postgres://` or `mysql://` URL.
+/// Open the database `url` names through [`any::connect`].
 ///
-/// PostgreSQL and MySQL URLs need the `postgres` and `mysql` features of this
-/// crate.
+/// Args:
+///     url: `sqlite:`, `postgres://` or `mysql://` URL.
+///
+/// Returns:
+///     The database handle.
 ///
 /// # Errors
-/// A usage error for an unsupported scheme or a missing feature (the message
-/// never contains the URL), or a connection failure.
+/// A usage error naming the scheme (never the URL) for an unknown scheme
+/// or a backend this CLI was built without; the backend's error otherwise.
 pub async fn connect_url(url: &str) -> Result<Db, MigrationError> {
-    match backend_kind(url) {
-        Some(BackendKind::Sqlite) => {
-            let backend = SqliteBackend::connect(url).await.map_err(OrmError::from)?;
-            Ok(Db::new(backend))
-        }
-        Some(BackendKind::Postgres) => connect_postgres(url).await,
-        Some(BackendKind::MySql) => connect_mysql(url).await,
-        _ => Err(MigrationError::usage(match url_scheme(url) {
-            Some(scheme) => format!(
-                "unsupported database URL scheme `{scheme}` (expected sqlite:, postgres:// or mysql://)"
-            ),
-            None => {
-                "database URL has no scheme (expected sqlite:, postgres:// or mysql://)".to_owned()
+    any::connect(url).await.map_err(|error| match error {
+        AnyError::Backend(error) => OrmError::from(error).into(),
+        AnyError::Disabled { kind, .. } => MigrationError::usage(match kind {
+            BackendKind::Postgres => {
+                "PostgreSQL URLs require siderite-cli built with \
+                 `--features postgres`"
             }
-        })),
-    }
-}
-
-#[cfg(feature = "postgres")]
-async fn connect_postgres(url: &str) -> Result<Db, MigrationError> {
-    let backend = siderite_backends::postgres::PgBackend::connect(url)
-        .await
-        .map_err(OrmError::from)?;
-    Ok(Db::new(backend))
-}
-
-#[cfg(not(feature = "postgres"))]
-async fn connect_postgres(_url: &str) -> Result<Db, MigrationError> {
-    Err(MigrationError::usage(
-        "PostgreSQL URLs require siderite-cli built with `--features postgres`",
-    ))
-}
-
-#[cfg(feature = "mysql")]
-async fn connect_mysql(url: &str) -> Result<Db, MigrationError> {
-    let backend = siderite_backends::mysql::MySqlBackend::connect(url)
-        .await
-        .map_err(OrmError::from)?;
-    Ok(Db::new(backend))
-}
-
-#[cfg(not(feature = "mysql"))]
-async fn connect_mysql(_url: &str) -> Result<Db, MigrationError> {
-    Err(MigrationError::usage(
-        "MySQL URLs require siderite-cli built with `--features mysql`",
-    ))
+            BackendKind::MySql => {
+                "MySQL URLs require siderite-cli built with \
+                 `--features mysql`"
+            }
+            _ => "this database URL scheme is not built into siderite-cli",
+        }),
+        other => MigrationError::usage(other.to_string()),
+    })
 }
 
 /// An in-memory SQLite database, for commands that need a [`Db`] but never

@@ -242,6 +242,25 @@ impl Db {
         result
     }
 
+    /// Raw SQL whose rows go to `sink` one at a time, straight from the
+    /// backend where it supports that (the SQL macros' path).
+    ///
+    /// # Errors
+    /// Backend errors, or the first error `sink` returns.
+    pub async fn raw_sql_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        tracing::trace!(sql, "raw query");
+        let mut executor = self.executor()?;
+        let query = executor.as_ref().fetch_raw_each(sql, params, sink);
+        let result = self.traced("raw", "", query).await;
+        executor.finish();
+        result
+    }
+
     /// Raw SQL returning the affected-row count. Parameters are bound.
     ///
     /// # Errors

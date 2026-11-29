@@ -33,7 +33,7 @@ brings in routing, extractors, responses, `Validate` / `Schema` / `Model`,
 `Db` / `QuerySet` / `ForeignKey`, and `serde`’s `Serialize` / `Deserialize`.
 The full list is in [Prelude](/siderite/reference/prelude/).
 
-Axum and SQLx types do not appear in the public API. `Json`, `Path`, `Query`,
+Axum and database-driver types do not appear in the public API. `Json`, `Path`, `Query`,
 and `State` are siderite newtypes, so you can upgrade those internals without
 a breaking change of your own.
 

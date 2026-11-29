@@ -46,11 +46,47 @@ pub(crate) async fn run_with(
                 None => scratch_db().await?,
             }
         } else {
-            let url =
-                url.ok_or_else(|| MigrationError::usage("missing --database-url or DATABASE_URL"))?;
-            connect_url(&url).await?
+            let msg = "missing --database-url or DATABASE_URL";
+            let target = url.as_deref().ok_or(MigrationError::usage(msg))?;
+            connect_url(target).await?
         };
-        return cli::run(&[], &db, &dir, rest).await;
+        let dry_run = rest.iter().any(|a| a == "--dry-run");
+        let help = rest.iter().any(|a| a == "--help" || a == "-h");
+        let is_schema_change = matches!(command, "migrate" | "rollback");
+        let outcome = cli::run(&[], &db, &dir, rest).await;
+        if !dry_run
+            && !help
+            && is_schema_change
+            && let Some(target) = url.as_deref()
+        {
+            let alias = global.database.as_deref();
+            let offline_dir = std::env::var_os("SIDERITE_OFFLINE_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from);
+            let app_dir = std::env::current_dir().ok();
+            let fp = crate::sql::refresh_fingerprint(
+                app_dir.as_deref(),
+                &dir,
+                offline_dir.as_deref(),
+                alias,
+                // Standalone `--database-url` or `DATABASE_URL`.
+                target,
+            )
+            .await;
+            match (&outcome, fp) {
+                (Ok(ExitCode::SUCCESS), Err(err)) => {
+                    return Err(MigrationError::usage(err.to_string()));
+                }
+                (_, Err(err)) => {
+                    eprintln!(
+                        "warning: failed to refresh .siderite \
+                         fingerprint: {err}"
+                    );
+                }
+                (_, Ok(())) => {}
+            }
+        }
+        return outcome;
     }
     eprintln!("unknown command `{command}` (try --help)");
     Ok(ExitCode::USAGE)

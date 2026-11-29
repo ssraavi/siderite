@@ -9,7 +9,7 @@ use siderite::orm::signals::{
 use siderite::orm::{Db, ModelOps, OrmError, QueryError, Value};
 use siderite::prelude::*;
 use siderite::receiver;
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::sqlite::native::NativeSqliteBackend;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -40,8 +40,12 @@ struct Audit {
 type Log = Arc<Mutex<Vec<String>>>;
 
 async fn database(signals: &Signals) -> Db {
-    let db = Db::new(SqliteBackend::connect("sqlite::memory:").await.unwrap())
-        .with_signals(signals.clone());
+    let db = Db::new(
+        NativeSqliteBackend::connect("sqlite::memory:")
+            .await
+            .unwrap(),
+    )
+    .with_signals(signals.clone());
     db.execute_script(
         "CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
          CREATE TABLE tag (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL UNIQUE);

@@ -50,7 +50,7 @@ These stay behind explicit paths (they are still public):
 | `siderite::receiver` | `#[receiver]` |
 | `siderite_cli` | `AppCli`, `CliSettings` (separate crate) |
 | `siderite_testkit` | `TestClient`, `TestDatabase` (dev-dependency) |
-| `siderite_backends::*` | `SqliteBackend`, `PgBackend`, … |
+| `siderite_backends::*` | `NativeSqliteBackend`, `NativePgBackend`, `any::connect`, … |
 
 Macro support code lives in `siderite::__private` and is not part of the
 public API.

@@ -2,7 +2,7 @@
 //! in-memory SQLite database shared by the end-to-end tests.
 #![allow(clippy::unwrap_used, non_upper_case_globals, dead_code)]
 
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 pub use backend::TestSqlite;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
@@ -30,7 +30,7 @@ macro_rules! model_boilerplate {
     };
 }
 
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 pub mod backend;
 pub mod cursor;
 
@@ -552,7 +552,7 @@ pub const SCHEMA: &str = "
 ";
 
 /// Empty in-memory database with every test table.
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 pub async fn db() -> Db {
     let db = Db::new(TestSqlite::connect("sqlite::memory:").await.unwrap());
     db.execute_script(SCHEMA).await.unwrap();

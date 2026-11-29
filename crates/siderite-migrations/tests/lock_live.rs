@@ -13,7 +13,6 @@ mod common;
 
 use async_trait::async_trait;
 use common::scratch::ScratchDb;
-use siderite_backends::{mysql::MySqlBackend, postgres::PgBackend};
 use siderite_migrations::state::{FieldState, ModelState, SqlType};
 use siderite_migrations::{Migration, MigrationError, MigrationGraph, Migrator};
 use siderite_orm::{Backend, BackendCapabilities, Db};
@@ -50,64 +49,40 @@ enum Engine {
 #[derive(Clone)]
 struct Admin {
     engine: Engine,
-    pg: Option<sqlx::PgPool>,
-    my: Option<sqlx::MySqlPool>,
+    backend: Arc<dyn Backend>,
 }
 
 fn fail(e: impl std::fmt::Display) -> Failure {
     e.to_string().into()
 }
 
+/// The first column of the first row, as an integer.
+fn first_int(result: &QueryResult) -> Option<i64> {
+    match result.rows.first()?.column_at(0)?.1 {
+        Value::Int(value) => Some(*value),
+        _ => None,
+    }
+}
+
 impl Admin {
     async fn connect(engine: Engine, url: &str) -> Res<Self> {
-        Ok(match engine {
-            Engine::Pg => Self {
-                engine,
-                pg: Some(sqlx::PgPool::connect(url).await?),
-                my: None,
-            },
-            Engine::My => Self {
-                engine,
-                pg: None,
-                my: Some(sqlx::MySqlPool::connect(url).await?),
-            },
-        })
-    }
-
-    async fn close(&self) {
-        if let Some(p) = &self.pg {
-            p.close().await;
-        }
-        if let Some(p) = &self.my {
-            p.close().await;
-        }
+        let backend = match engine {
+            Engine::Pg => common::backend::connect_postgres(url).await?,
+            Engine::My => common::backend::connect_mysql(url).await?,
+        };
+        Ok(Self { engine, backend })
     }
 
     async fn exec(&self, sql: &str) -> Result {
-        match (&self.pg, &self.my) {
-            (Some(p), _) => sqlx::query(sql).execute(p).await.map(drop),
-            (_, Some(p)) => sqlx::query(sql).execute(p).await.map(drop),
-            _ => Ok(()),
-        }
-        .map_err(fail)
+        self.backend.execute_script(sql).await.map_err(fail)
     }
 
     async fn one(&self, pg: &str, my: &str) -> Res<Option<i64>> {
-        let row = match self.engine {
-            Engine::Pg => {
-                let pool = self.pg.as_ref().ok_or("pg")?;
-                sqlx::query_scalar::<_, Option<i64>>(pg)
-                    .fetch_optional(pool)
-                    .await?
-            }
-            Engine::My => {
-                let pool = self.my.as_ref().ok_or("my")?;
-                sqlx::query_scalar::<_, Option<i64>>(my)
-                    .fetch_optional(pool)
-                    .await?
-            }
+        let sql = match self.engine {
+            Engine::Pg => pg,
+            Engine::My => my,
         };
-        Ok(row.flatten())
+        Ok(first_int(&self.backend.fetch_raw(sql, Vec::new()).await?))
     }
 
     /// Server session id that holds the migration lock, if any.
@@ -149,26 +124,25 @@ impl Admin {
     }
 
     async fn tables(&self) -> Res<Vec<String>> {
-        Ok(match (&self.pg, &self.my) {
-            (Some(p), _) => {
-                sqlx::query_scalar(
-                    "SELECT tablename::text FROM pg_tables \
-                     WHERE schemaname = 'public' ORDER BY 1",
-                )
-                .fetch_all(p)
-                .await?
+        let sql = match self.engine {
+            Engine::Pg => {
+                "SELECT tablename::text AS t FROM pg_tables \
+                 WHERE schemaname = 'public' ORDER BY 1"
             }
-            (_, Some(p)) => {
-                sqlx::query_scalar(
-                    "SELECT CAST(table_name AS CHAR) FROM \
-                     information_schema.tables WHERE table_schema = \
-                     DATABASE() ORDER BY 1",
-                )
-                .fetch_all(p)
-                .await?
+            Engine::My => {
+                "SELECT CAST(table_name AS CHAR) AS t FROM \
+                 information_schema.tables WHERE table_schema = \
+                 DATABASE() ORDER BY 1"
             }
-            _ => Vec::new(),
-        })
+        };
+        let rows = self.backend.fetch_raw(sql, Vec::new()).await?.rows;
+        Ok(rows
+            .iter()
+            .filter_map(|row| match row.get("t") {
+                Some(Value::Text(name)) => Some(name.clone()),
+                _ => None,
+            })
+            .collect())
     }
 
     async fn wait_lock(&self, held: bool, within: Duration) -> Result {
@@ -200,48 +174,46 @@ impl Admin {
 }
 
 /// A plain session holding the migration lock, like another migrator would.
-enum Holder {
-    Pg(sqlx::PgConnection),
-    My(sqlx::MySqlConnection),
+///
+/// A held schema connection: closed when dropped, so a lock it still holds
+/// is released by the server.
+struct Holder {
+    engine: Engine,
+    session: Tx,
 }
 
 impl Holder {
     async fn take(engine: Engine, url: &str) -> Res<Self> {
-        use sqlx::Connection;
-        Ok(match engine {
+        let admin = Admin::connect(engine, url).await?;
+        let session = admin.backend.begin_schema(false).await?;
+        match engine {
             Engine::Pg => {
-                let mut c = sqlx::PgConnection::connect(url).await?;
-                sqlx::query(&format!("SELECT pg_advisory_lock({PG_KEY})"))
-                    .execute(&mut c)
-                    .await?;
-                Self::Pg(c)
+                let sql = format!("SELECT pg_advisory_lock({PG_KEY})");
+                session.execute_raw(&sql, Vec::new()).await?;
             }
             Engine::My => {
-                let mut c = sqlx::MySqlConnection::connect(url).await?;
-                let sql = format!("SELECT GET_LOCK('{MYSQL_LOCK}', 0)");
-                let q = sqlx::query_scalar::<_, Option<i64>>(&sql);
-                let got = q.fetch_one(&mut c).await?;
-                if got != Some(1) {
+                let sql = format!("SELECT GET_LOCK('{MYSQL_LOCK}', 0) AS got");
+                let taken = session.fetch_raw(&sql, Vec::new()).await?;
+                if first_int(&taken) != Some(1) {
                     return Err("could not take the lock".into());
                 }
-                Self::My(c)
             }
-        })
+        }
+        Ok(Self { engine, session })
     }
 
     /// Release explicitly and report whether this session still owned it.
     async fn release(&mut self) -> Res<bool> {
-        Ok(match self {
-            Self::Pg(c) => {
-                let sql = format!("SELECT pg_advisory_unlock({PG_KEY})");
-                sqlx::query_scalar(&sql).fetch_one(c).await?
-            }
-            Self::My(c) => {
-                let sql = format!("SELECT RELEASE_LOCK('{MYSQL_LOCK}')");
-                let q = sqlx::query_scalar::<_, Option<i64>>(&sql);
-                let r = q.fetch_one(c).await?;
-                r == Some(1)
-            }
+        let call = match self.engine {
+            Engine::Pg => format!("pg_advisory_unlock({PG_KEY})"),
+            Engine::My => format!("RELEASE_LOCK('{MYSQL_LOCK}')"),
+        };
+        let sql = format!("SELECT {call} AS released");
+        let rows = self.session.fetch_raw(&sql, Vec::new()).await?.rows;
+        Ok(match rows.first().and_then(|row| row.get("released")) {
+            Some(Value::Bool(released)) => *released,
+            Some(Value::Int(released)) => *released == 1,
+            _ => false,
         })
     }
 }
@@ -252,7 +224,8 @@ struct Ctx {
     url: String,
     admin: Admin,
     roles: Arc<Mutex<Vec<String>>>,
-    /// Pools of the limited roles, closed before the roles are dropped.
+    /// Connections of the limited roles, closed before the roles are
+    /// dropped.
     limited: Arc<Mutex<Vec<Admin>>>,
 }
 
@@ -296,11 +269,9 @@ where
         limited: Arc::clone(&limited),
     };
     let joined = tokio::spawn(case(ctx)).await;
-    let pools = limited.lock().map(|l| l.clone()).unwrap_or_default();
-    for pool in pools {
-        pool.close().await;
-    }
-    admin.close().await;
+    // Limited roles' connections close before the roles are dropped.
+    drop(limited.lock().map(|mut l| std::mem::take(&mut *l)));
+    drop(admin);
     let cleanup = scratch.cleanup().await;
     let names = roles.lock().map(|r| r.clone()).unwrap_or_default();
     let server = server_url(engine)?;
@@ -335,7 +306,6 @@ async fn drop_roles(engine: Engine, url: &str, names: &[String]) -> Result {
             }
         }
     }
-    admin.close().await;
     Ok(())
 }
 
@@ -374,14 +344,10 @@ impl Ctx {
             self.admin.exec(&sql).await?;
         }
         let url = with_credentials(&self.url, &name, "pw");
-        let pools = Admin::connect(self.engine, &url).await?;
-        let db = match (&pools.pg, &pools.my) {
-            (Some(p), _) => Db::new(PgBackend::from_pool(p.clone())),
-            (_, Some(p)) => Db::new(MySqlBackend::from_pool(p.clone())),
-            _ => return Err("no pool".into()),
-        };
+        let limited = Admin::connect(self.engine, &url).await?;
+        let db = Db::from_arc(Arc::clone(&limited.backend));
         if let Ok(mut l) = self.limited.lock() {
-            l.push(pools);
+            l.push(limited);
         }
         Ok(db)
     }
@@ -591,8 +557,8 @@ struct TapTx {
 impl Tap {
     async fn new(ctx: &Ctx, armed: bool) -> Res<Self> {
         let inner: Arc<dyn Backend> = match ctx.engine {
-            Engine::Pg => Arc::new(PgBackend::connect(&ctx.url).await?),
-            Engine::My => Arc::new(MySqlBackend::connect(&ctx.url).await?),
+            Engine::Pg => common::backend::connect_postgres(&ctx.url).await?,
+            Engine::My => common::backend::connect_mysql(&ctx.url).await?,
         };
         Ok(Self {
             inner,

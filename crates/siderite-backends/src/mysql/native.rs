@@ -1,14 +1,18 @@
-//! Opt-in native MySQL adapter (feature `mysql-native`).
+//! Native MySQL adapter (feature `mysql-native`), through mysql_async.
 //!
 //! Completed ORM statements retain clean prepared-statement sessions.
 //! Interrupted exchanges and unfinished transactions retire their socket.
-//! Raw SQL/scripts and schema connections are retired after use because
-//! their session state and locks cannot be safely inferred. Writes are never
-//! retried after a connection error or an ambiguous commit outcome.
+//! Raw SQL other than a plain read (a lone `SELECT`, `WITH`, `TABLE` or
+//! `VALUES` without `INTO`, assignments, writes or named locks), scripts
+//! and schema connections are retired after use because their session
+//! state and locks cannot be safely inferred; they also clear the table
+//! metadata cache. Writes are never retried after a connection error or
+//! an ambiguous commit outcome.
 //!
-//! This is an experimental adapter. Adoption still requires live recovery,
-//! TLS, migration and matched end-to-end performance evidence. The existing
-//! SQLx adapter remains the compatibility default.
+//! It passes the live MySQL, transaction-scope, TLS and migration
+//! crash/lock/recovery suites and survives a server restart (the call in
+//! flight fails; later calls reconnect). `any::connect` uses it for
+//! `mysql://` and `mariadb://` URLs.
 
 mod codec;
 #[cfg(test)]
@@ -21,8 +25,9 @@ use super::io::MySqlIo;
 use super::metadata::TableCache;
 use super::returning::{Prepared, prepare, synthesize, synthesized_result};
 use super::returning::{table_of, write_returning};
-use crate::shared::affected_result;
+use crate::results::affected_result;
 use crate::sql::{CompiledQuery, MySql, compile, compile_write};
+use crate::sql_text::is_plain_read;
 use async_trait::async_trait;
 use lease::Lease;
 use mysql_async::{Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts};
@@ -259,10 +264,15 @@ macro_rules! executor {
             }
 
             async fn fetch_raw(&self, sql: &str, params: Args) -> ReadResult {
-                self.tables.clear();
+                // A plain read keeps its connection and the metadata
+                // cache; anything else may have changed either.
+                let plain = is_plain_read(sql);
+                if !plain {
+                    self.tables.clear();
+                }
                 let mut access = self.checkout().await?;
                 let conn = access.lease();
-                conn.retire = true;
+                conn.retire |= !plain;
                 conn.fetch(sql, params).await
             }
 
@@ -337,6 +347,69 @@ async fn write(
 }
 
 #[async_trait]
+impl siderite_orm::typed::Introspect for NativeMySqlBackend {
+    async fn describe(&self, sql: &str) -> Result<siderite_orm::typed::Describe, OrmError> {
+        self.checkout().await?.describe(sql).await
+    }
+
+    async fn schema_fingerprint(&self) -> Result<String, OrmError> {
+        let mut conn = self.checkout().await?;
+        let mut hasher = siderite_orm::typed::SchemaHasher::new();
+        let cols = conn
+            .fetch(
+                "SELECT table_name, column_name, column_type, is_nullable, \
+                        column_key, extra \
+                 FROM information_schema.columns \
+                 WHERE table_schema = DATABASE() \
+                   AND table_name NOT IN \
+                      ('siderite_migrations', \
+                       'siderite_migration_progress', \
+                       'siderite_migration_intents') \
+                 ORDER BY table_name, ordinal_position",
+                Vec::new(),
+            )
+            .await?;
+        hash_mysql_rows(&mut hasher, "col", &cols.rows);
+        let cons = conn
+            .fetch(
+                "SELECT table_name, constraint_name, constraint_type \
+                 FROM information_schema.table_constraints \
+                 WHERE table_schema = DATABASE() \
+                   AND table_name NOT IN \
+                      ('siderite_migrations', \
+                       'siderite_migration_progress', \
+                       'siderite_migration_intents') \
+                 ORDER BY table_name, constraint_name",
+                Vec::new(),
+            )
+            .await?;
+        hash_mysql_rows(&mut hasher, "con", &cons.rows);
+        Ok(hasher.finish())
+    }
+}
+
+fn hash_mysql_rows(
+    hasher: &mut siderite_orm::typed::SchemaHasher,
+    tag: &str,
+    rows: &[siderite_orm::Row],
+) {
+    for row in rows {
+        let mut owned = Vec::with_capacity(row.len() + 1);
+        owned.push(tag.to_owned());
+        for (_, value) in row.iter() {
+            let text = match value {
+                Value::Text(s) => s.clone(),
+                Value::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+                other => format!("{other:?}"),
+            };
+            owned.push(text);
+        }
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        hasher.record(&refs);
+    }
+}
+
+#[async_trait]
 impl Backend for NativeMySqlBackend {
     fn read_parameter_count(&self, plan: &QueryPlan) -> Result<Option<usize>, OrmError> {
         Ok(Some(compile(plan, &MySql)?.params.len()))
@@ -373,11 +446,7 @@ impl Backend for NativeMySqlBackend {
 async fn begin(conn: &mut Lease, level: Option<IsolationLevel>) -> Reply<()> {
     conn.in_transaction = true;
     if let Some(level) = level {
-        let sql = format!(
-            "SET TRANSACTION ISOLATION LEVEL {}",
-            super::isolation_sql(level)
-        );
-        conn.control(&sql).await?;
+        conn.control(super::isolation_sql(level)).await?;
     }
     conn.control("START TRANSACTION").await
 }

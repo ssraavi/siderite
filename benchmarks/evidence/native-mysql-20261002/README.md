@@ -82,7 +82,8 @@ The held control is stronger attribution evidence than those counters alone.
   [provenance](held-provenance.json).
 - [Short smoke trials](smoke.jsonl): validation evidence only; excluded from
   the reported performance results. Empty stderr files accompany valid runs.
-- [Probe source and instructions](../../mysql_driver_probe/README.md).
+- Probe source and instructions: `benchmarks/mysql_driver_probe/` in git
+  history (removed with the SQLx backends).
 
 This experiment excludes HTTP handling, validation, ORM plans, type decoding,
 trigger-aware RETURNING, general transactions and migrations. The fixed

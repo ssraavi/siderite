@@ -1,0 +1,18 @@
+error[E0308]: `?` operator has incompatible types
+  --> tests/ui/sql_field_type.rs:7:13
+   |
+ 7 |       let _ = siderite::query_as!(
+   |  _____________^
+ 8 | |         Todo,
+ 9 | |         db = "sqlite_test",
+10 | |         "SELECT id FROM todos WHERE id = ?",
+11 | |         1_i64
+12 | |     );
+   | |_____^ expected `String`, found `i64`
+   |
+   = note: `?` operator cannot convert from `i64` to `String`
+   = note: this error originates in the macro `siderite::query_as` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: try using a conversion method
+   |
+12 |     ).to_string();
+   |      ++++++++++++

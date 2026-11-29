@@ -472,7 +472,7 @@ def run_todo_suite(
     pool_size: int = 10,
     min_seconds: float = 10.0,
     timeout: float = 120.0,
-    mysql_driver: str = "sqlx",
+    mysql_driver: str = "native",
     todo_operation: str = "all",
     sqlite_profile: Optional[str] = None,
     db_url: Optional[str] = None,
@@ -483,7 +483,7 @@ def run_todo_suite(
     runtime_workers: int = 1,
     fastapi_sqlite_mode: str = "pooled",
     siderite_group_commit: bool = False,
-    sqlite_driver: str = "sqlx",
+    sqlite_driver: str = "native",
 ) -> Dict[str, Dict[str, Any]]:
     profile_name = sqlite_profile or (
         "wal-normal" if sqlite_wal else "default"
@@ -640,27 +640,22 @@ def sqlite_pool_size(mode: str, pool_size: int) -> int:
 def sqlite_driver_env(driver: str, group_commit: bool) -> Dict[str, str]:
     """Return the Siderite SQLite driver settings for the app environment.
 
-    ``sqlx`` is the default backend. ``native`` selects the in-process
-    rusqlite backend: ``--pool-size`` reader connections plus its single
-    writer, with the same journal/synchronous profile. It needs a release
-    binary built with the ``sqlite-native`` feature and has no group commit.
+    ``native`` (the in-process rusqlite backend, the only one since the
+    SQLx driver was removed) uses ``--pool-size`` reader connections plus
+    its single writer, with the selected journal/synchronous profile.
 
     Args:
-        driver: Siderite SQLite driver, ``sqlx`` or ``native``.
+        driver: Siderite SQLite driver, ``native``.
         group_commit: Whether Siderite shares commits between inserts.
 
     Returns:
         Environment variables selecting the driver and commit strategy.
 
     Raises:
-        ValueError: Unknown driver, or group commit on the native driver.
+        ValueError: Unknown driver.
     """
-    if driver not in ("sqlx", "native"):
+    if driver != "native":
         raise ValueError("Invalid Siderite SQLite driver")
-    if driver == "native" and group_commit:
-        raise ValueError("native SQLite has no group commit; drop "
-                         "--siderite-group-commit or use --sqlite-driver "
-                         "sqlx")
     return {
         "SIDERITE_SQLITE_DRIVER": driver,
         "SQLITE_GROUP_COMMIT": "1" if group_commit else "0",
@@ -747,15 +742,15 @@ def main():
     )
     parser.add_argument(
         "--mysql-driver",
-        choices=["sqlx", "native"],
-        default="sqlx",
-        help="Siderite MySQL driver; native requires its release feature",
+        choices=["native"],
+        default="native",
+        help="Siderite MySQL driver (native; SQLx was removed)",
     )
     parser.add_argument(
         "--sqlite-driver",
-        choices=["sqlx", "native"],
-        default="sqlx",
-        help="Siderite SQLite driver; native requires its release feature",
+        choices=["native"],
+        default="native",
+        help="Siderite SQLite driver (native; SQLx was removed)",
     )
     parser.add_argument(
         "--todo-operation",
@@ -867,14 +862,6 @@ def main():
             parser.error(str(error))
     if args.sqlite_wal and args.sqlite_profile:
         parser.error("choose sqlite-profile or the legacy sqlite-wal alias")
-    if args.mysql_driver == "native" and (
-        args.suite == "plain" or args.db not in ("mysql", "all")
-    ):
-        parser.error("native MySQL requires a DB suite containing MySQL")
-    if args.sqlite_driver == "native" and (
-        args.suite == "plain" or args.db not in ("sqlite", "all")
-    ):
-        parser.error("native SQLite requires a DB suite containing SQLite")
     try:
         sqlite_driver_env(args.sqlite_driver, args.siderite_group_commit)
     except ValueError as error:
