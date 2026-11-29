@@ -1,6 +1,6 @@
 # Native drivers, compile-time SQL and sqlx removal
 
-Updated: 2026-11-29. Status: implemented (phases P0-P9).
+Updated: 2026-11-29. Status: implemented (phases P0-P9 and follow-ups).
 Trigger: dependabot PR ssraavi/siderite#17 (sqlx 0.8.6 -> 0.9.1).
 
 ## Outcome
@@ -13,11 +13,13 @@ Trigger: dependabot PR ssraavi/siderite#17 (sqlx 0.8.6 -> 0.9.1).
   `migrations!`).
 - P4: native MySQL without SQLx; shared result headers; all gates passed.
 - P5: `NativePgBackend` on tokio-postgres with an own rustls connector.
-- P6-P8: `typed::Introspect`, `siderite-sql-macros`, `.siderite/` cache,
-  `siderite sql prepare [--check]`. Not built: the `#[siderite::query]`
-  item form, `dbs = [..]` multi-database checks, `query_as!(Model, ..)`
-  checks against `ModelMeta`, the schema-fingerprint rebuild trigger and
-  the compile-time `sql!` dialect macro (follow-ups).
+- P6-P8: `typed::Introspect` (including `schema_fingerprint`),
+  `siderite-sql-macros` (`query*`, `query_file*`, `*_unchecked`,
+  `#[siderite::sql_query]`, `dbs = [..]`, `ModelMeta` checks on `query_as!`,
+  and compile-time `sql!` dialect translation), `.siderite/` cache with
+  schema-fingerprint invalidation, and `siderite sql prepare [--check]`.
+  `PG*` environment variables and `.pgpass` fallback are wired into
+  `NativePgBackend`.
 - P9: SQLx removed; deprecated aliases keep the old type and feature names.
 
 ## 1. Goals
@@ -285,19 +287,23 @@ pub trait Introspect {
 
 ## 9. Offline mode
 
-- Cache: `.siderite/query-<sha256(db kind + normalized SQL)>.json`:
+- Cache: `.siderite/query-<sha256(alias + "\0" + SQL)>.json`, plus
+  `.siderite/schema.fingerprint` (or `schema-<alias>.fingerprint`):
 
 ```json
 {
   "version": 1,
+  "alias": "default",
   "db": "postgres",
   "sql": "SELECT id, title FROM todos WHERE id = $1",
   "schema_fingerprint": "sha256:...",
-  "params": ["INT8"],
-  "columns": [
-    {"name": "id", "type": "INT8", "nullable": false},
-    {"name": "title", "type": "TEXT", "nullable": false}
-  ]
+  "describe": {
+    "params": ["int"],
+    "columns": [
+      {"name": "id", "kind": "int", "nullable": false},
+      {"name": "title", "kind": "text", "nullable": false}
+    ]
+  }
 }
 ```
 

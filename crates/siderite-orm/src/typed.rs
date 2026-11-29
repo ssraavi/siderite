@@ -16,6 +16,21 @@ use crate::value::Value;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+mod dialect;
+mod fingerprint;
+mod model_check;
+
+pub use dialect::DialectQuery;
+pub use fingerprint::SchemaHasher;
+#[doc(hidden)]
+pub use fingerprint::cache_lock_path;
+#[doc(hidden)]
+pub use model_check::assert_model_columns;
+#[doc(hidden)]
+pub use model_check::{DecodeFromValues, ExpectedColumn};
+#[doc(hidden)]
+pub use model_check::{ModelSlot, NoModelMeta, RowDecodeProbe};
+
 /// `numeric` / `DECIMAL` columns.
 pub type Decimal = rust_decimal::Decimal;
 /// `uuid` columns.
@@ -88,6 +103,12 @@ pub trait Introspect: Send + Sync {
     /// # Errors
     /// The database's error for invalid SQL, or a connection error.
     async fn describe(&self, sql: &str) -> Result<Describe, OrmError>;
+
+    /// Deterministic `sha256:...` digest of the database's current schema.
+    ///
+    /// # Errors
+    /// Connection or catalog query errors.
+    async fn schema_fingerprint(&self) -> Result<String, OrmError>;
 }
 
 /// Decodes one row of a typed query.

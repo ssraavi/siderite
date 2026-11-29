@@ -11,7 +11,7 @@ use super::error;
 use crate::sql_text::has_outer_join;
 use rusqlite::Connection;
 use siderite_orm::OrmError;
-use siderite_orm::typed::{ColumnInfo, Describe, Kind};
+use siderite_orm::typed::{ColumnInfo, Describe, Kind, SchemaHasher};
 
 /// Describe `sql` on `conn` without running it.
 ///
@@ -85,6 +85,43 @@ fn is_count(name: &str) -> bool {
     name.trim_start().to_ascii_lowercase().starts_with("count(")
 }
 
+/// Deterministic `sha256:...` digest of user tables, views and indexes.
+///
+/// # Errors
+/// SQLite catalog query errors.
+pub(super) fn schema_fingerprint(
+    // Opened SQLite connection.
+    conn: &Connection,
+) -> Result<String, OrmError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT type, name, tbl_name, COALESCE(sql, '') \
+             FROM sqlite_schema \
+             WHERE type IN ('table', 'view', 'index') \
+               AND substr(name, 1, 7) <> 'sqlite_' \
+               AND name NOT IN \
+                   ('siderite_migrations', \
+                    'siderite_migration_progress', \
+                    'siderite_migration_intents') \
+               AND tbl_name NOT IN \
+                   ('siderite_migrations', \
+                    'siderite_migration_progress', \
+                    'siderite_migration_intents') \
+             ORDER BY type, name",
+        )
+        .map_err(error::map)?;
+    let mut hasher = SchemaHasher::new();
+    let mut rows = stmt.query([]).map_err(error::map)?;
+    while let Some(row) = rows.next().map_err(error::map)? {
+        let kind: String = row.get(0).map_err(error::map)?;
+        let name: String = row.get(1).map_err(error::map)?;
+        let table: String = row.get(2).map_err(error::map)?;
+        let sql: String = row.get(3).map_err(error::map)?;
+        hasher.record(&[&kind, &name, &table, &sql]);
+    }
+    Ok(hasher.finish())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +162,40 @@ mod tests {
             (counted.columns[1].kind, counted.columns[1].nullable),
             (Kind::Unknown, true)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn fingerprint_tracks_ddl_and_skips_history() -> Result<(), OrmError> {
+        let conn = Connection::open_in_memory().map_err(error::map)?;
+        let empty = schema_fingerprint(&conn)?;
+        assert!(empty.starts_with("sha256:"));
+        conn.execute_batch(
+            "CREATE TABLE siderite_migrations (id TEXT);
+             CREATE TABLE siderite_migration_progress (id TEXT);
+             CREATE TABLE siderite_migration_intents (id TEXT);",
+        )
+        .map_err(error::map)?;
+        assert_eq!(schema_fingerprint(&conn)?, empty);
+
+        let ddl = "CREATE TABLE sqliteXcustom (id INTEGER PRIMARY KEY);";
+        conn.execute_batch(ddl).map_err(error::map)?;
+        let with_x = schema_fingerprint(&conn)?;
+        assert_ne!(with_x, empty);
+
+        conn.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY);")
+            .map_err(error::map)?;
+        let v1 = schema_fingerprint(&conn)?;
+        assert_ne!(v1, empty);
+
+        conn.execute_batch("ALTER TABLE items ADD COLUMN label TEXT;")
+            .map_err(error::map)?;
+        let v2 = schema_fingerprint(&conn)?;
+        assert_ne!(v2, v1);
+
+        conn.execute_batch("CREATE INDEX idx_items_label ON items(label);")
+            .map_err(error::map)?;
+        assert_ne!(schema_fingerprint(&conn)?, v2);
         Ok(())
     }
 }

@@ -14,9 +14,11 @@ use super::error;
 use super::tls::Connector;
 use siderite_orm::{BackendError, OrmError, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_postgres::config::LoadBalanceHosts;
 use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{Client, Config, NoTls, Statement};
 
@@ -25,32 +27,59 @@ const SESSION_SETUP: &str = "SET TIME ZONE 'UTC'";
 
 /// How new connections are opened.
 pub(super) struct Opener {
-    pub(super) config: Config,
+    pub(super) configs: Vec<Config>,
     pub(super) connector: Option<Connector>,
     pub(super) setup: String,
     pub(super) statement_cache: usize,
 }
 
 impl Opener {
+    async fn connect_one(
+        &self,
+        // Endpoint configuration.
+        config: &Config,
+    ) -> Result<Client, tokio_postgres::Error> {
+        match &self.connector {
+            Some(connector) => {
+                let tls = connector.clone();
+                let (client, connection) = config.connect(tls).await?;
+                tokio::spawn(drive(connection));
+                Ok(client)
+            }
+            None => {
+                let (client, connection) = config.connect(NoTls).await?;
+                tokio::spawn(drive(connection));
+                Ok(client)
+            }
+        }
+    }
+
     /// Open, configure and start one connection.
     async fn open(&self) -> Result<Session, OrmError> {
         let refused = |e: tokio_postgres::Error| {
-            OrmError::from(BackendError::Connection(error::map(&e).to_string()))
+            let msg = error::map(&e).to_string();
+            OrmError::from(BackendError::Connection(msg))
         };
-        let client = match &self.connector {
-            Some(connector) => {
-                let (client, connection) = self
-                    .config
-                    .connect(connector.clone())
-                    .await
-                    .map_err(refused)?;
-                tokio::spawn(drive(connection));
-                client
+        let mut last_err = None;
+        let mut connected = None;
+        for idx in self.endpoint_order() {
+            let config = &self.configs[idx];
+            match self.connect_one(config).await {
+                Ok(client) => {
+                    connected = Some(client);
+                    break;
+                }
+                Err(err) => last_err = Some(err),
             }
+        }
+        let client = match connected {
+            Some(client) => client,
             None => {
-                let (client, connection) = self.config.connect(NoTls).await.map_err(refused)?;
-                tokio::spawn(drive(connection));
-                client
+                let msg = match last_err {
+                    Some(err) => error::map(&err).to_string(),
+                    None => String::from("no PostgreSQL endpoint configured"),
+                };
+                return Err(OrmError::from(BackendError::Connection(msg)));
             }
         };
         client.batch_execute(&self.setup).await.map_err(refused)?;
@@ -59,6 +88,31 @@ impl Opener {
             statements: Statements::new(self.statement_cache),
             in_transaction: false,
         })
+    }
+
+    fn endpoint_order(&self) -> Vec<usize> {
+        let len = self.configs.len();
+        let mut order: Vec<usize> = (0..len).collect();
+        let lb = self.configs[0].get_load_balance_hosts();
+        if !(len > 1 && lb == LoadBalanceHosts::Random) {
+            return order;
+        }
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut state = nanos ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        for i in (1..len).rev() {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let j = (z as usize) % (i + 1);
+            order.swap(i, j);
+        }
+        order
     }
 
     /// The setup script: the caller's statements, then the adapter's.
@@ -187,6 +241,20 @@ impl Lease {
         let client = &self.session()?.client;
         let described = super::describe::describe(client, sql).await;
         self.settle(finished, described)
+    }
+
+    /// Deterministic `sha256:...` digest of the database's current schema.
+    ///
+    /// # Errors
+    /// Catalog query or connection errors.
+    pub(super) async fn schema_fingerprint(
+        // Active lease.
+        &mut self,
+    ) -> Result<String, OrmError> {
+        let finished = self.begin();
+        let client = &self.session()?.client;
+        let digest = super::describe::schema_fingerprint(client).await;
+        self.settle(finished, digest)
     }
 
     /// Mark an operation in flight, so a cancelled one retires the lease.

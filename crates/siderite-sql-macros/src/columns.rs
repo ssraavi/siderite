@@ -14,12 +14,25 @@ use siderite_orm::typed::{ColumnInfo, Kind};
 pub struct Field {
     /// Rust field name, or why the column has none.
     pub ident: Result<syn::Ident, String>,
+    /// Cleaned field name string (overrides stripped).
+    pub field_name: String,
     /// The column name as the database reports it (for decode errors).
     pub column: String,
+    /// Value family reported by the database.
+    pub kind: Kind,
+    /// Nullability after `!` / `?` overrides.
+    pub nullable: bool,
+    /// Whether an explicit `: Type` override was specified.
+    pub has_type_override: bool,
     /// The Rust type, or `None` to infer it (`: _`).
     pub ty: Option<TokenStream>,
     /// Whether the value is a raw [`Value`](siderite_orm::Value).
     pub raw: bool,
+}
+
+/// Whether `name` contains an explicit `: Type` override.
+pub fn has_type_override(name: &str) -> bool {
+    name.contains(':')
 }
 
 /// Turn described columns into fields.
@@ -61,7 +74,11 @@ fn field(column: &ColumnInfo, span: Span) -> syn::Result<Field> {
         None if column.kind == Kind::Unknown => {
             return Ok(Field {
                 ident,
+                field_name: name.to_owned(),
                 column: column.name.clone(),
+                kind: column.kind,
+                nullable,
+                has_type_override: false,
                 ty: Some(quote!(::siderite::orm::Value)),
                 raw: true,
             });
@@ -70,10 +87,32 @@ fn field(column: &ColumnInfo, span: Span) -> syn::Result<Field> {
     };
     Ok(Field {
         ident,
+        field_name: name.to_owned(),
         column: column.name.clone(),
+        kind: column.kind,
+        nullable,
+        has_type_override: override_ty.is_some(),
         ty,
         raw: false,
     })
+}
+
+/// Token stream matching `kind` in `siderite::orm::typed::Kind`.
+pub fn kind_tokens(kind: Kind) -> TokenStream {
+    match kind {
+        Kind::Bool => quote!(::siderite::orm::typed::Kind::Bool),
+        Kind::Int => quote!(::siderite::orm::typed::Kind::Int),
+        Kind::Float => quote!(::siderite::orm::typed::Kind::Float),
+        Kind::Decimal => quote!(::siderite::orm::typed::Kind::Decimal),
+        Kind::Text => quote!(::siderite::orm::typed::Kind::Text),
+        Kind::Bytes => quote!(::siderite::orm::typed::Kind::Bytes),
+        Kind::Uuid => quote!(::siderite::orm::typed::Kind::Uuid),
+        Kind::Date => quote!(::siderite::orm::typed::Kind::Date),
+        Kind::Time => quote!(::siderite::orm::typed::Kind::Time),
+        Kind::Timestamp => quote!(::siderite::orm::typed::Kind::Timestamp),
+        Kind::Json => quote!(::siderite::orm::typed::Kind::Json),
+        Kind::Unknown => quote!(::siderite::orm::typed::Kind::Unknown),
+    }
 }
 
 fn wrap(ty: TokenStream, nullable: bool) -> TokenStream {

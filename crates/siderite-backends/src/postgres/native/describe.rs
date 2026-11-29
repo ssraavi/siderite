@@ -5,7 +5,7 @@
 //! so and no outer join can null it; expressions are nullable.
 
 use crate::sql_text::has_outer_join;
-use siderite_orm::typed::{ColumnInfo, Describe, Kind};
+use siderite_orm::typed::{ColumnInfo, Describe, Kind, SchemaHasher};
 use std::collections::HashSet;
 use tokio_postgres::Client;
 use tokio_postgres::types::Type;
@@ -89,4 +89,72 @@ fn kind_of(ty: &Type) -> Kind {
         | Type::VARCHAR_ARRAY => Kind::Json,
         _ => Kind::Unknown,
     }
+}
+
+const COLS_SQL: &str = "SELECT n.nspname, c.relname, c.relkind::text, \
+    a.attnum::int8, a.attname, \
+    pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull \
+    FROM pg_catalog.pg_class c \
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+    JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid \
+    WHERE LEFT(n.nspname, 3) <> 'pg_' \
+      AND n.nspname <> 'information_schema' \
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'f') \
+      AND c.relname NOT IN \
+          ('siderite_migrations', \
+           'siderite_migration_progress', \
+           'siderite_migration_intents') \
+      AND a.attnum > 0 AND NOT a.attisdropped \
+    ORDER BY n.nspname, c.relname, a.attnum";
+
+const CONSTRAINTS_SQL: &str = "SELECT n.nspname, c.relname, \
+    con.conname, con.contype::text, pg_catalog.pg_get_constraintdef(con.oid) \
+    FROM pg_catalog.pg_constraint con \
+    JOIN pg_catalog.pg_class c ON c.oid = con.conrelid \
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+    WHERE LEFT(n.nspname, 3) <> 'pg_' \
+      AND n.nspname <> 'information_schema' \
+      AND c.relname NOT IN \
+          ('siderite_migrations', \
+           'siderite_migration_progress', \
+           'siderite_migration_intents') \
+    ORDER BY n.nspname, c.relname, con.conname";
+
+/// Deterministic `sha256:...` digest of PostgreSQL tables and constraints.
+///
+/// # Errors
+/// Catalog query errors.
+pub(super) async fn schema_fingerprint(
+    // PostgreSQL client on an active lease.
+    client: &Client,
+) -> Result<String, tokio_postgres::Error> {
+    let mut hasher = SchemaHasher::new();
+    for row in client.query(COLS_SQL, &[]).await? {
+        let schema: &str = row.get(0);
+        let rel: &str = row.get(1);
+        let kind: &str = row.get(2);
+        let attnum: i64 = row.get(3);
+        let name: &str = row.get(4);
+        let ty: &str = row.get(5);
+        let notnull: bool = row.get(6);
+        hasher.record(&[
+            "col",
+            schema,
+            rel,
+            kind,
+            &attnum.to_string(),
+            name,
+            ty,
+            if notnull { "1" } else { "0" },
+        ]);
+    }
+    for row in client.query(CONSTRAINTS_SQL, &[]).await? {
+        let schema: &str = row.get(0);
+        let rel: &str = row.get(1);
+        let name: &str = row.get(2);
+        let contype: &str = row.get(3);
+        let def: &str = row.get(4);
+        hasher.record(&["con", schema, rel, name, contype, def]);
+    }
+    Ok(hasher.finish())
 }

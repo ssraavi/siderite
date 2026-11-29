@@ -21,7 +21,13 @@ pub use siderite_macros::{
     routes, ws,
 };
 pub use siderite_openapi as openapi;
+pub use siderite_sql_macros::query_file_as_unchecked;
+pub use siderite_sql_macros::query_file_scalar_unchecked;
 pub use siderite_sql_macros::{query, query_as, query_scalar};
+pub use siderite_sql_macros::{query_as_unchecked, query_scalar_unchecked};
+pub use siderite_sql_macros::{query_file, query_file_as, query_file_scalar};
+pub use siderite_sql_macros::{query_file_unchecked, query_unchecked};
+pub use siderite_sql_macros::{sql, sql_query};
 
 /// The ORM, plus the column-type crates (`chrono`, `uuid`, `rust_decimal`) its
 /// field types come from.

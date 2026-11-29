@@ -6,7 +6,11 @@ description: query!, query_as! and query_scalar! check raw SQL against the datab
 `siderite::query!`, `query_as!` and `query_scalar!` check a SQL statement
 at build time: the database prepares it (nothing runs) and reports its
 parameters and columns. The macro then expands to a `TypedQuery` whose rows
-decode by column index, with the types the database reported.
+decode by column index, with the types the database reported. File-based
+(`query_file!`, `query_file_as!`, `query_file_scalar!`), item-form
+(`#[siderite::sql_query]`), multi-database (`dbs = [...]`), arity-only
+(`*_unchecked!`) and multi-dialect (`siderite::sql!`) variants cover the
+full workflow.
 
 ```rust
 let todo = siderite::query!("SELECT id, title, note FROM todos WHERE id = ?", id)
@@ -23,11 +27,39 @@ let todos = siderite::query_as!(Todo, "SELECT id, title FROM todos")
 let count: i64 = siderite::query_scalar!("SELECT COUNT(*) FROM todos")
     .fetch_one(&db)
     .await?;
+
+#[siderite::sql_query("SELECT id, title FROM todos WHERE id = ?", id: i64)]
+#[derive(Debug)]
+struct TodoRow;
+let named = TodoRow::fetch_one(&db, 1).await?;
 ```
 
 Each query offers `fetch_all`, `fetch_one` (`QueryError::DoesNotExist`
 without rows), `fetch_optional` and `execute` (rows changed). Placeholders
 follow the backend: `?` on SQLite and MySQL, `$1` on PostgreSQL.
+
+When `query_as!` (or `query_file_as!`) targets a `#[derive(Model)]` struct,
+it also checks column nullability and `SqlType` compatibility against
+`ModelMeta` at compile time.
+
+## Files, item queries, unchecked and `sql!`
+
+- **`query_file!`, `query_file_as!`, `query_file_scalar!`**: read SQL from a
+  path relative to `CARGO_MANIFEST_DIR` and register it with `include_str!`
+  so edits trigger a rebuild.
+- **`#[siderite::sql_query(...)]`**: attach to a unit struct (`struct Row;`)
+  to generate the fields and `query`, `fetch_all`, `fetch_one`,
+  `fetch_optional` and `execute` methods, with parameters declared as
+  `, id: i64`. Accepts inline SQL or `file = "queries/todo.sql"`.
+- **`query_unchecked!`, `query_as_unchecked!`, `query_scalar_unchecked!`**
+  (and `query_file_*_unchecked!`): skip database introspection and check
+  placeholder arity (pass `dialect = "sqlite"`, `"postgres"` or `"mysql"`
+  when SQL uses dialect-specific tokens like PostgreSQL JSON `?`/`#>` or
+  MySQL `#` comments / `\'` escapes).
+- **`siderite::sql!("SELECT ... WHERE id = :id", id)`**: translates neutral
+  `:name` placeholders at compile time into `$1` (PostgreSQL) and `?`
+  (MySQL / SQLite), picking the dialect string and parameter order by
+  `BackendKind` at runtime with no SQL parsing at runtime (`DialectQuery`).
 
 ## Types
 
@@ -75,25 +107,35 @@ Write them in the column alias:
 ## Databases and the offline cache
 
 The macros check against `SIDERITE_DATABASE_URL`, then `DATABASE_URL`;
-`db = "analytics"` checks against `SIDERITE_DATABASE_URL_ANALYTICS`. Live
-checks need the matching feature of the `siderite` crate: `sql-sqlite`,
-`sql-postgres` or `sql-mysql`.
+`db = "analytics"` checks against `SIDERITE_DATABASE_URL_ANALYTICS`, and
+`dbs = ["default", "sqlite_test"]` checks against several databases and
+requires compatible parameter and column types (using the widest
+nullability). Live checks need the matching feature of the `siderite`
+crate: `sql-sqlite`, `sql-postgres` or `sql-mysql`.
 
 Without a database, or with `SIDERITE_OFFLINE=true`, the macros read the
-offline cache: one `.siderite/query-<sha256>.json` per statement at the
-workspace root (or `SIDERITE_OFFLINE_DIR`). Commit it, and refresh it after
-changing a query or the schema:
+offline cache: one `.siderite/query-<sha256>.json` per statement and a
+schema fingerprint file (`.siderite/schema.fingerprint`, or
+`schema-<alias>.fingerprint` for named aliases) at the workspace root (or
+`SIDERITE_OFFLINE_DIR`). Commit them, and refresh them after changing a
+query or the schema:
 
 ```bash
 siderite sql prepare
 ```
 
+`siderite migrate` and `siderite rollback` refresh the fingerprint file when
+an offline cache exists, causing affected crates to recompile and flagging
+stale offline entries until `siderite sql prepare` runs again.
+
 Arguments after `--` go to `cargo check`, for example
 `siderite sql prepare -- --features my-app/live-sql` when the live-check
 feature is behind a feature of your own package.
 
-`siderite sql prepare` empties the cache, rebuilds the packages that use
-the macros and writes an entry for every statement; entries no query uses
-disappear. `--check` compares a fresh run with the committed cache and
-exits with 1 on any missing, changed or unused entry, for CI. Each macro
-includes its cache file, so editing the cache rebuilds the crate.
+`siderite sql prepare` rebuilds the packages that use the macros into a
+staging directory, verifies a consistent schema fingerprint per alias,
+and updates the committed cache while removing obsolete entries (leaving
+the existing cache untouched if compilation or verification fails).
+`--check` compares a fresh run with the committed cache and exits with 1
+on any missing, changed or unused entry, for CI. Each macro includes its
+cache file and schema fingerprint, so editing either rebuilds the crate.

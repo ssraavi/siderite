@@ -351,6 +351,62 @@ impl siderite_orm::typed::Introspect for NativeMySqlBackend {
     async fn describe(&self, sql: &str) -> Result<siderite_orm::typed::Describe, OrmError> {
         self.checkout().await?.describe(sql).await
     }
+
+    async fn schema_fingerprint(&self) -> Result<String, OrmError> {
+        let mut conn = self.checkout().await?;
+        let mut hasher = siderite_orm::typed::SchemaHasher::new();
+        let cols = conn
+            .fetch(
+                "SELECT table_name, column_name, column_type, is_nullable, \
+                        column_key, extra \
+                 FROM information_schema.columns \
+                 WHERE table_schema = DATABASE() \
+                   AND table_name NOT IN \
+                      ('siderite_migrations', \
+                       'siderite_migration_progress', \
+                       'siderite_migration_intents') \
+                 ORDER BY table_name, ordinal_position",
+                Vec::new(),
+            )
+            .await?;
+        hash_mysql_rows(&mut hasher, "col", &cols.rows);
+        let cons = conn
+            .fetch(
+                "SELECT table_name, constraint_name, constraint_type \
+                 FROM information_schema.table_constraints \
+                 WHERE table_schema = DATABASE() \
+                   AND table_name NOT IN \
+                      ('siderite_migrations', \
+                       'siderite_migration_progress', \
+                       'siderite_migration_intents') \
+                 ORDER BY table_name, constraint_name",
+                Vec::new(),
+            )
+            .await?;
+        hash_mysql_rows(&mut hasher, "con", &cons.rows);
+        Ok(hasher.finish())
+    }
+}
+
+fn hash_mysql_rows(
+    hasher: &mut siderite_orm::typed::SchemaHasher,
+    tag: &str,
+    rows: &[siderite_orm::Row],
+) {
+    for row in rows {
+        let mut owned = Vec::with_capacity(row.len() + 1);
+        owned.push(tag.to_owned());
+        for (_, value) in row.iter() {
+            let text = match value {
+                Value::Text(s) => s.clone(),
+                Value::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+                other => format!("{other:?}"),
+            };
+            owned.push(text);
+        }
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        hasher.record(&refs);
+    }
 }
 
 #[async_trait]

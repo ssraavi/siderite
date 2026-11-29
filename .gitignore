@@ -12,3 +12,4 @@ website/.astro
 __pycache__/
 .DS_Store
 .venv/
+**/.siderite/.lock

@@ -69,6 +69,9 @@ optional = true
 default-features = false
 features = ["minimal-rust", "rustls-tls", "ring", "tls12"]
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [features]
 default = ["sqlite-native"]
 # Redis over TLS. Native PostgreSQL and MySQL always build Rustls.

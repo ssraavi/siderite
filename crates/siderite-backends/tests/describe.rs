@@ -23,6 +23,7 @@ async fn postgres_reports_types_and_not_null() {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
     let db = NativePgBackend::connect(&url).await.unwrap();
     let table = format!("describe_{}", uuid::Uuid::new_v4().simple());
+    let before = db.schema_fingerprint().await.unwrap();
     db.execute_script(&format!(
         "CREATE TABLE {table} (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, \
          note TEXT, price NUMERIC(8,2) NOT NULL, at TIMESTAMPTZ, \
@@ -30,6 +31,8 @@ async fn postgres_reports_types_and_not_null() {
     ))
     .await
     .unwrap();
+    let after = db.schema_fingerprint().await.unwrap();
+    assert_ne!(before, after);
     let plain = db
         .describe(&format!(
             "SELECT id, name, note, price, at, tags FROM {table} WHERE id = $1"
@@ -68,6 +71,7 @@ async fn mysql_reports_types_and_not_null() {
     let url = std::env::var("MYSQL_URL").expect("MYSQL_URL");
     let db = NativeMySqlBackend::connect(&url).await.unwrap();
     let table = format!("describe_{}", uuid::Uuid::new_v4().simple());
+    let before = db.schema_fingerprint().await.unwrap();
     db.execute_script(&format!(
         "CREATE TABLE {table} (id BIGINT AUTO_INCREMENT PRIMARY KEY, \
          name VARCHAR(50) NOT NULL, note TEXT, ok BOOLEAN NOT NULL, \
@@ -75,6 +79,8 @@ async fn mysql_reports_types_and_not_null() {
     ))
     .await
     .unwrap();
+    let after = db.schema_fingerprint().await.unwrap();
+    assert_ne!(before, after);
     let plain = db
         .describe(&format!(
             "SELECT id, name, note, ok, at, COUNT(*) AS n FROM {table} \

@@ -3302,6 +3302,7 @@ dependencies = [
  "redis",
  "rusqlite",
  "rust_decimal",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

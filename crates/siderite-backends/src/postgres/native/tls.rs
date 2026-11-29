@@ -26,6 +26,7 @@ use rustls::{
 use siderite_orm::BackendError;
 use std::future::Future;
 use std::io;
+use std::net::Ipv4Addr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -66,12 +67,22 @@ pub(super) struct Split {
 /// # Errors
 /// [`BackendError::Connection`] for an unknown `sslmode` or an unreadable
 /// root file; neither message repeats the URL.
+#[cfg(test)]
 pub(super) fn split(url: &str) -> Result<Split, BackendError> {
+    split_with(url, &|_| None)
+}
+
+/// Take `sslmode` and `sslrootcert` out of `url`, falling back to
+/// `PGSSLMODE` and `PGSSLROOTCERT` when the URL omits them.
+pub(super) fn split_with(
+    url: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Split, BackendError> {
     let (base, query) = match url.split_once('?') {
         Some((base, query)) => (base, Some(query)),
         None => (url, None),
     };
-    let (mut mode, mut root) = (String::from("prefer"), None);
+    let (mut mode, mut root) = (None, None);
     let mut kept = Vec::new();
     for (pair, (key, value)) in query
         .unwrap_or_default()
@@ -80,11 +91,16 @@ pub(super) fn split(url: &str) -> Result<Split, BackendError> {
         .zip(query_pairs(query))
     {
         match key.as_str() {
-            "sslmode" => mode = value,
+            "sslmode" => mode = Some(value),
             "sslrootcert" => root = Some(value),
             _ => kept.push(pair),
         }
     }
+    let env_val = |name| env(name).filter(|v: &String| !v.is_empty());
+    let mode = mode
+        .or_else(|| env_val("PGSSLMODE"))
+        .unwrap_or_else(|| String::from("prefer"));
+    let root = root.or_else(|| env_val("PGSSLROOTCERT"));
     let (ssl_mode, verify) = match mode.as_str() {
         "disable" => (SslMode::Disable, Verify::Nothing),
         "allow" | "prefer" => (SslMode::Prefer, Verify::Nothing),
@@ -115,7 +131,10 @@ pub(super) fn split(url: &str) -> Result<Split, BackendError> {
 
 /// Makes rustls connections for tokio-postgres.
 #[derive(Clone)]
-pub(super) struct Connector(Arc<ClientConfig>);
+pub(super) struct Connector {
+    config: Arc<ClientConfig>,
+    verify: Verify,
+}
 
 impl std::fmt::Debug for Connector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -124,6 +143,10 @@ impl std::fmt::Debug for Connector {
 }
 
 impl Connector {
+    pub(super) fn checks_hostname(&self) -> bool {
+        self.verify == Verify::Full
+    }
+
     fn new(verify: Verify, root: Option<&str>) -> Result<Self, BackendError> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let refused = |e: rustls::Error| BackendError::Connection(e.to_string());
@@ -150,7 +173,10 @@ impl Connector {
                 .with_custom_certificate_verifier(Arc::new(verifier))
                 .with_no_client_auth()
         };
-        Ok(Self(Arc::new(config)))
+        Ok(Self {
+            config: Arc::new(config),
+            verify,
+        })
     }
 }
 
@@ -179,10 +205,19 @@ impl MakeTlsConnect<Socket> for Connector {
     type Error = io::Error;
 
     fn make_tls_connect(&mut self, domain: &str) -> io::Result<Connect> {
-        let name = ServerName::try_from(domain.to_owned())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let name = if domain.is_empty() {
+            if self.verify == Verify::Full {
+                let msg = "sslmode=verify-full requires a host name";
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+            }
+            // Empty domain is passed for Unix sockets and bare `hostaddr`.
+            ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into())
+        } else {
+            ServerName::try_from(domain.to_owned())
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
+        };
         Ok(Connect {
-            config: Arc::clone(&self.0),
+            config: Arc::clone(&self.config),
             name,
         })
     }
@@ -364,5 +399,25 @@ mod tests {
     fn unknown_modes_are_refused() {
         let refused = super::split("postgres://h/db?sslmode=bogus").err();
         assert!(matches!(refused, Some(BackendError::Connection(_))));
+    }
+
+    #[test]
+    fn empty_domain_allowed_unless_verify_full() -> Result<(), BackendError> {
+        let missing = || BackendError::Connection("missing connector".into());
+        let mut req = super::split("postgres://h/db?sslmode=require")?
+            .connector
+            .ok_or_else(missing)?;
+        assert!(req.make_tls_connect("").is_ok());
+
+        let mut ca = super::split("postgres://h/db?sslmode=verify-ca")?
+            .connector
+            .ok_or_else(missing)?;
+        assert!(ca.make_tls_connect("").is_ok());
+
+        let mut full = super::split("postgres://h/db?sslmode=verify-full")?
+            .connector
+            .ok_or_else(missing)?;
+        assert!(full.make_tls_connect("").is_err());
+        Ok(())
     }
 }

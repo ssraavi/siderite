@@ -27,6 +27,7 @@
 
 mod codec;
 mod describe;
+mod env;
 mod error;
 mod pool;
 mod tls;
@@ -42,7 +43,6 @@ use siderite_orm::{
     OrmError, QueryError, QueryPlan, QueryResult, RowSink, Transaction, Value, WritePlan,
 };
 use std::fmt;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -118,13 +118,10 @@ impl NativePgBackend {
                 "native PostgreSQL needs at least one connection".into(),
             ));
         }
-        let split = tls::split(url)?;
-        let mut config = tokio_postgres::Config::from_str(&split.url)
-            .map_err(|e| BackendError::Connection(e.to_string()))?;
-        config.ssl_mode(split.mode);
+        let resolved = env::resolve(url)?;
         let opener = Opener {
-            config,
-            connector: split.connector,
+            configs: resolved.configs,
+            connector: resolved.connector,
             setup: Opener::setup(&options.session_setup),
             statement_cache: options.statement_cache,
         };
@@ -202,6 +199,10 @@ impl Executor for NativePgBackend {
 impl Introspect for NativePgBackend {
     async fn describe(&self, sql: &str) -> Result<Describe, OrmError> {
         self.pool.lease().await?.describe(sql).await
+    }
+
+    async fn schema_fingerprint(&self) -> Result<String, OrmError> {
+        self.pool.lease().await?.schema_fingerprint().await
     }
 }
 

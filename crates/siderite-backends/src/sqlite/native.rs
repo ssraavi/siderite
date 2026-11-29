@@ -555,6 +555,11 @@ impl Introspect for NativeSqliteBackend {
         let lease = self.reader().await?;
         describe::describe(lease.conn()?, sql)
     }
+
+    async fn schema_fingerprint(&self) -> Result<String, OrmError> {
+        let lease = self.reader().await?;
+        describe::schema_fingerprint(lease.conn()?)
+    }
 }
 
 #[async_trait]

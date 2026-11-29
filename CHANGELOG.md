@@ -20,26 +20,36 @@
 
 ### Added
 - **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
-  (crate `siderite-sql-macros`) check raw SQL against the database at build
-  time and decode rows by column index with the reported types: `Option<T>`
-  unless the database proves a column `NOT NULL`, argument types checked
-  where the database reports them, and overrides in column aliases
-  (`"id!"`, `"note?"`, `"at: Timestamp"`). `db = "alias"` selects
-  `SIDERITE_DATABASE_URL_<ALIAS>`. Without a database the macros read the
-  offline cache in `.siderite/`, which `siderite sql prepare [--check]`
-  refreshes or verifies (CI checks it). Live checks need the `sql-sqlite`,
-  `sql-postgres` or `sql-mysql` feature of `siderite`.
-- **ORM:** `typed::{Introspect, Describe}` report a statement's parameter
-  and column types without running it; the native SQLite, PostgreSQL and
-  MySQL backends implement it (`any::introspector` picks one by URL).
-  `Executor::fetch_raw_each` and `Db::raw_sql_each` stream raw-SQL rows to
-  a `RowSink`, straight from the driver on the native backends.
+  (with `query_file*!`, `#[siderite::sql_query]` item structs,
+  arity-checked `*_unchecked!`, and compile-time `:name` dialect
+  translation `siderite::sql!`, crate `siderite-sql-macros`): checked
+  macros describe raw SQL against the database at build time and decode rows
+  by column index with the reported types: `Option<T>` unless the database
+  proves a column `NOT NULL`, argument types checked where the database
+  reports them, `ModelMeta` validation when `query_as!` targets a `Model`,
+  and overrides in column aliases (`"id!"`, `"note?"`, `"at: Timestamp"`).
+  `db = "alias"` selects `SIDERITE_DATABASE_URL_<ALIAS>` and `dbs = [...]`
+  checks compatibility across multiple databases; `*_unchecked!` skips
+  database introspection and validates placeholder arity, and `sql!`
+  expands dialect SQL at compile time without database introspection.
+  Without a database the checked macros read the offline cache in
+  `.siderite/`, invalidated on schema changes via `schema.fingerprint`
+  (`siderite migrate` / `rollback`) and refreshed or verified by
+  `siderite sql prepare [--check]` (CI checks it). Live checks need the
+  `sql-sqlite`, `sql-postgres` or `sql-mysql` feature of `siderite`.
+- **ORM:** `typed::{Introspect, Describe, DialectQuery}` report statement
+  types and catalog `schema_fingerprint` without running queries, and run
+  compile-time `:name` dialect queries; the native SQLite, PostgreSQL and
+  MySQL backends implement `Introspect` (`any::introspector` picks one by
+  URL). `Executor::fetch_raw_each` and `Db::raw_sql_each` stream raw-SQL
+  rows to a `RowSink`, straight from the driver on the native backends.
 - **PostgreSQL:** `postgres::native::NativePgBackend` (feature
   `postgres-native`) on tokio-postgres: a bounded pool, a per-connection
   LRU cache of prepared statements keyed by SQL and parameter types (stale
   plans prepared again once), `BEGIN ISOLATION LEVEL` in one statement,
-  models decoded straight from driver rows, and rustls TLS with libpq
-  `sslmode` semantics. A connection is retired when a call is cancelled
+  models decoded straight from driver rows, `PG*` environment variables and
+  `.pgpass` password fallback, and rustls TLS with libpq `sslmode`
+  semantics. A connection is retired when a call is cancelled
   mid-flight or fails for any reason other than a server error, and
   connection task failures are logged. Every `Value` variant has a native
   type; arrays decode to JSON arrays, `NULL` elements as `null`. It

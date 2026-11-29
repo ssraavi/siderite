@@ -80,6 +80,8 @@ pub(crate) struct Env {
     pub(crate) addr: Option<String>,
     pub(crate) database_url: Option<String>,
     pub(crate) report_path: Option<PathBuf>,
+    pub(crate) offline_dir: Option<PathBuf>,
+    pub(crate) refresh_offline: bool,
 }
 
 impl Env {
@@ -90,6 +92,10 @@ impl Env {
             report_path: std::env::var_os(channel::REPORT_PATH_ENV)
                 .filter(|p| !p.is_empty())
                 .map(PathBuf::from),
+            offline_dir: std::env::var_os("SIDERITE_OFFLINE_DIR")
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from),
+            refresh_offline: true,
         }
     }
 }
@@ -278,7 +284,36 @@ impl AppCli {
                         alias: alias.to_owned(),
                         source,
                     })?;
-                self.migrations(&global, &db, rest).await
+                let dir = self.migrations_dir_for(&global);
+                let dry_run = rest.iter().any(|a| a == "--dry-run");
+                let help = rest.iter().any(|a| a == "--help" || a == "-h");
+                let mut iter = rest.iter();
+                let cmd = iter.next().map(String::as_str).unwrap_or("");
+                let is_migrate = matches!(cmd, "migrate" | "rollback");
+                let args = rest.clone();
+                let outcome = self.migrations(&global, &db, args).await;
+                if env.refresh_offline && !dry_run && !help && is_migrate {
+                    let app_dir = std::env::current_dir().ok();
+                    let fp = crate::sql::refresh_fingerprint(
+                        app_dir.as_deref(),
+                        &dir,
+                        env.offline_dir.as_deref(),
+                        Some(alias),
+                        &url,
+                    )
+                    .await;
+                    match (&outcome, fp) {
+                        (Ok(0), Err(err)) => return Err(err),
+                        (_, Err(err)) => {
+                            eprintln!(
+                                "warning: failed to refresh .siderite \
+                                 fingerprint: {err}"
+                            );
+                        }
+                        (_, Ok(())) => {}
+                    }
+                }
+                outcome
             }
             other => Err(CliError::usage(format!(
                 "unknown command `{other}` (try --help)"

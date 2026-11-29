@@ -209,7 +209,11 @@ after a transport error: after a server restart the call in flight fails
 and later calls reconnect. TLS is always built in: `sslmode` follows libpq
 (`prefer` and `require` encrypt without checking the certificate,
 `verify-ca` checks the chain, `verify-full` also the host name), with
-`sslrootcert` or the bundled Mozilla roots.
+`sslrootcert` or the bundled Mozilla roots. Omitted connection settings fall
+back to standard libpq `PG*` environment variables (`PGHOST`, `PGHOSTADDR`,
+`PGPORT`, `PGUSER`, `PGPASSWORD`, `PGPASSFILE`, `PGDATABASE`, `PGAPPNAME`,
+`PGCONNECT_TIMEOUT`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGTARGETSESSIONATTRS`)
+and `.pgpass` password lookup (URL parameters take precedence).
 
 ```rust
 use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};

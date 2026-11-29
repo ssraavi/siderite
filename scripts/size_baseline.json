@@ -20,10 +20,10 @@
   "lines_over_79": {
     "benchmarks/siderite_todo": 7,
     "crates/siderite": 102,
-    "crates/siderite-backends": 499,
+    "crates/siderite-backends": 498,
     "crates/siderite-bench": 9,
     "crates/siderite-cache": 121,
-    "crates/siderite-cli": 100,
+    "crates/siderite-cli": 99,
     "crates/siderite-config": 18,
     "crates/siderite-core": 292,
     "crates/siderite-macros": 246,
