@@ -34,45 +34,40 @@
   MySQL backends implement it (`any::introspector` picks one by URL).
   `Executor::fetch_raw_each` and `Db::raw_sql_each` stream raw-SQL rows to
   a `RowSink`, straight from the driver on the native backends.
-- **PostgreSQL:** `postgres-native` adds `postgres::native::NativePgBackend`
-  on tokio-postgres, without SQLx: a bounded pool, a per-connection LRU
-  cache of prepared statements keyed by SQL and parameter types (stale
+- **PostgreSQL:** `postgres::native::NativePgBackend` (feature
+  `postgres-native`) on tokio-postgres: a bounded pool, a per-connection
+  LRU cache of prepared statements keyed by SQL and parameter types (stale
   plans prepared again once), `BEGIN ISOLATION LEVEL` in one statement,
-  models decoded straight from driver rows, connections retired when a
-  call is cancelled mid-flight, and rustls TLS with libpq `sslmode`
-  semantics. It binds, decodes and classifies errors like `PgBackend`,
-  passes the live PostgreSQL, transaction-scope, TLS and migration
-  crash/lock/recovery suites (CI runs them on it), and beats `PgBackend`
-  on every `drivers` workload (a primary-key lookup 106 µs vs 146 µs, a
-  100-row fetch 152 µs vs 235 µs). `any::connect` and the CLI's `postgres`
-  feature use it, so the CLI no longer builds SQLx.
+  models decoded straight from driver rows, and rustls TLS with libpq
+  `sslmode` semantics. A connection is retired when a call is cancelled
+  mid-flight or fails for any reason other than a server error, and
+  connection task failures are logged. Every `Value` variant has a native
+  type; arrays decode to JSON arrays, `NULL` elements as `null`. It
+  binds, decodes and classifies errors as the SQLx-based `PgBackend` of
+  0.1.0 did and is faster on every `drivers` workload (a primary-key
+  lookup 106 µs vs 146 µs, a 100-row fetch 152 µs vs 235 µs).
 - **Backends:** `siderite_backends::any::{connect, connect_backend}` pick
-  the SQL backend a URL scheme names at runtime (the counterpart of SQLx's
-  `AnyPool`), preferring native SQLite when it is built in; `url_scheme`
-  and `backend_kind` classify URLs. The CLI connects through it. Errors
-  name the scheme only.
+  the SQL backend a URL scheme (in any letter case) names at runtime;
+  `url_scheme` and `backend_kind` classify URLs. The CLI connects through
+  it. Errors name the scheme only.
 - **Migrations:** `embed_migrations!("migrations")` embeds JSON migration
   files in the binary at compile time, and `load_embedded` loads them as
   `load_dir` loads a directory. Invalid JSON, missing or duplicate ids and
   unresolved dependencies fail the build.
-- **SQLite:** `sqlite-native` feature (implies `sqlite`) adds
-  `sqlite::native::NativeSqliteBackend`, which calls SQLite in process
-  through rusqlite instead of SQLx's per-connection worker thread. A
-  primary-key `get` drops from about 100 µs to 2–2.3 µs and a 100-row
-  fetch from about 490 µs to 30 µs (`orm/get_by_pk/siderite_native`,
+- **SQLite:** `sqlite::native::NativeSqliteBackend` (feature
+  `sqlite-native`, on by default) calls SQLite in process through
+  rusqlite 0.43 (bundled SQLite 3.54.1). A primary-key `get` drops from
+  about 100 µs to 2–2.3 µs and a 100-row fetch from about 490 µs to 30 µs
+  against the 0.1.0 SQLx backend (`orm/get_by_pk/siderite_native`,
   `orm/sqlite_native_fetch_100_rows`). Reads run on a set of reader
-  connections, writes queue for one writer connection behind the existing
-  write gate, and `Dispatch` picks per side whether statements run on the
+  connections, writes queue for one writer connection behind the write
+  gate, and `Dispatch` picks per side whether statements run on the
   calling task (reads, by default) or on Tokio's blocking pool (writes, by
   default); inline statements block their runtime thread while they run.
-  Binding, decoding, error classification, multi-statement SQL and schema
-  transactions match `SqliteBackend`. The shared SQLite suites of
-  `siderite-backends` still run on the SQLx backend by default, even with
-  every feature on, and run on the native one with
-  `SIDERITE_TEST_SQLITE=native`; `siderite-bench` reruns the SQLite suites
-  of `siderite-migrations` on it. CI runs both, and lints the
-  `sqlite-native` feature on its own. The foreign-key bookkeeping of
-  schema changes and value binding are shared between the two.
+  Binding, decoding, error classification, URL forms (the scheme in any
+  letter case), multi-statement SQL and schema transactions match the
+  0.1.0 `SqliteBackend`. `group_commit` batches concurrent autocommit
+  writes on the writer connection.
 - **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens
   the database through SQLite's `unix-excl` VFS: one exclusive lock for the
   whole process and the WAL index in heap memory, so a read transaction no
@@ -89,53 +84,27 @@
   `GET /todos/1` drops about 7–8% (24.4 to 22.5 µs), the WAL begin/end
   path falls from about 15% to 7.5% of samples, and `POST /todos` runs
   about 5–6% faster.
-- **SQLite:** the native backend is documented next to the SQLx one
-  (backends guide, ORM reference, README): an application opts in by
-  enabling `sqlite-native` on `siderite-backends` and constructing
-  `NativeSqliteBackend`; the SQLx backend stays the default and URLs still
-  select it.
-- **Benchmarks:** the todo app runs on the native SQLite backend with
-  `--features sqlite-native` and `SIDERITE_SQLITE_DRIVER=native`
-  (`run_benchmarks.py --sqlite-driver native`), with the same
+- **Benchmarks:** the todo app runs on the native SQLite backend
+  (`SIDERITE_SQLITE_DRIVER=native`, the only driver), with the same
   journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
-- **MySQL:** `mysql-native` no longer implies `mysql` and builds no SQLx.
-  Native MySQL decodes a result set with one shared column header (a
-  100-row fetch drops from about 195 µs to 172 µs), is faster than the SQLx
-  adapter on every `drivers` workload, and passes the live MySQL, TLS and
-  migration crash/lock/recovery suites (CI now runs the migration suites on
-  it too). `any::connect` and the CLI's `mysql` feature use it.
-- **SQLite:** native SQLite is the default. `siderite-backends` now
-  defaults to `sqlite-native` (`NativeSqliteBackend`); the SQLx-based
-  `SqliteBackend` needs the `sqlite` feature. The CLI, the testkit's
-  `sqlite` feature and the `todo_sqlite` example use the native backend.
-  Breaking: code naming `SqliteBackend` must enable `sqlite`.
-- **SQLite:** `NativeSqliteBackend::group_commit` batches concurrent
-  autocommit writes on the writer connection, with the same semantics as
-  `SqliteBackend::group_commit`; the queue is shared code.
-- **SQLite:** `sqlite-native` no longer implies `sqlite`. A build with
-  only `sqlite-native` (and `default-features = false`) compiles no SQLx:
-  the native backend validates SQLite URLs itself, with SQLx's accepted
-  forms and error messages. `sqlx` is now an optional dependency of
-  `siderite-backends`, enabled by `sqlite`, `postgres` or `mysql`.
-- **SQLite:** rusqlite 0.43 and libsqlite3-sys 0.40 (bundled SQLite 3.54.1,
-  from 3.46.0). This fixes RUSTSEC-2026-0459 (uninitialized page-cache memory
-  with a `-wal` file of another page size); its cargo-deny exception is
-  removed. SQLx 0.9.1 accepts the same libsqlite3-sys, so both SQLite
-  backends still share one SQLite build.
-- **Backends:** SQLx 0.9.1 (from 0.8.6).
-  - The `rsa` crate (RUSTSEC-2023-0071) is no longer in the dependency
-    graph, so its cargo-deny exception is removed. SQLx MySQL therefore no
-    longer encrypts passwords with the server's RSA key: `sha256_password`
-    and a first `caching_sha2_password` login need TLS (`tls` feature).
-  - The `sqlite` feature enables only SQLx's bundled SQLite and
-    unlock-notify, not SQLx 0.9's extension loading or deserialization.
-  - Compiled SQL moves into SQLx without a copy; isolation-level
-    statements are static strings (no allocation per transaction).
-  - A read-only statement run through `execute_raw` now reports zero
-    affected rows on both SQLite backends, instead of repeating the
-    previous write's count.
+- **MySQL:** `mysql::native::NativeMySqlBackend` (feature
+  `mysql-native`) on mysql_async replaces the SQLx-based backend. It
+  decodes a result set with one shared column header, is faster on every
+  `drivers` workload, and passes the live MySQL, TLS and migration
+  crash/lock/recovery suites. Completed ORM statements and plain raw reads
+  (a lone `SELECT`/`WITH`/`TABLE`/`VALUES` without `INTO`, assignments,
+  writes or named locks) keep their connection; other raw SQL retires it
+  and clears the table metadata cache. Without SQLx's RSA key exchange,
+  `sha256_password` and a first `caching_sha2_password` login need TLS.
+- **SQLite:** bundled SQLite 3.54.1 (from 3.46.0) fixes RUSTSEC-2026-0459
+  (uninitialized page-cache memory with a `-wal` file of another page
+  size); its cargo-deny exception is removed, as is the `rsa`
+  (RUSTSEC-2023-0071) one, now that no SQLx crate is in the graph.
+- **Backends:** a read-only statement run through `execute_raw` reports
+  zero affected rows on SQLite, instead of repeating the previous write's
+  count.
 - **ORM:** multi-row fetches no longer look every column up by name in
   every row. `QuerySet::all` (and `first`, `get`, `paginate`, `in_bulk`
   and prefetches) without `select_related` decodes through the new
@@ -167,24 +136,9 @@
   must use the `Readiness` extractor.
 
 ### Fixed
-- **Backends:** native MySQL keeps its connection and table metadata
-  cache after a plain raw read (a lone `SELECT`/`WITH`/`TABLE`/`VALUES`
-  without `INTO`, assignments, writes or named locks), so `raw_sql` and
-  the SQL macros no longer reconnect on every query. Native PostgreSQL
-  retires a connection after any transport or protocol failure instead of
-  returning it to the pool, logs connection task errors, and decodes
-  arrays with `NULL` elements (as JSON `null`). SQLite URLs accept the
-  scheme in any letter case (`SQLITE://a.db`), as `any::connect` does.
-- **SQL macros:** parameters accept `&Option<T>`, `Option<&[u8]>` and
-  borrowed or optional narrower numbers (`&i32`, `Option<f32>`, ...);
-  duplicate result column names get a diagnostic asking for aliases;
-  offline cache entries are written atomically; outer-join detection
-  ignores literals and comments; a cached live connection whose describe
-  fails is reopened. `siderite sql prepare` honours `--manifest-path` and
-  `--help`.
 - **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9
   (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but
-  remains in the public ORM API and SQLx 0.8; see
+  remains in the public ORM API; see
   docs/DEPENDENCY_EXCEPTIONS.md.
 
 ## [0.1.0] - 2026-11-13
