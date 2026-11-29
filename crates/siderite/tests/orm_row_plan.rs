@@ -1,11 +1,10 @@
 //! The derived `Model::from_cells` decodes every header shape exactly as
 //! `from_row_mut` does, and querysets decode the same models through it on
-//! both SQLite backends, native and SQLx.
+//! native SQLite.
 #![allow(clippy::unwrap_used)]
 
 use siderite::orm::{Cells, ColumnPlan, QueryError, Relation, Row, Value};
 use siderite::prelude::*;
-use siderite_backends::sqlite::SqliteBackend;
 use siderite_backends::sqlite::native::NativeSqliteBackend;
 
 #[derive(Debug, Clone, PartialEq, Model)]
@@ -130,10 +129,7 @@ const SCHEMA: &str = "
 /// A seeded database on every SQLite backend this build tests.
 async fn databases() -> Vec<Db> {
     let url = "sqlite::memory:";
-    let dbs = vec![
-        Db::new(SqliteBackend::connect(url).await.unwrap()),
-        Db::new(NativeSqliteBackend::connect(url).await.unwrap()),
-    ];
+    let dbs = vec![Db::new(NativeSqliteBackend::connect(url).await.unwrap())];
     for db in &dbs {
         db.execute_script(SCHEMA).await.unwrap();
     }

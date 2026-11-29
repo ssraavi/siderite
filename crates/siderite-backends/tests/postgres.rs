@@ -4,21 +4,19 @@
 //! with the documented service URL to run them; missing configuration fails.
 //! Each test owns a disposable schema/database or a unique Redis namespace.
 //! Shared application data and Redis FLUSH commands are not used.
-#![cfg(feature = "postgres")]
+#![cfg(feature = "postgres-native")]
 #![allow(clippy::unwrap_used)]
 
 mod common;
 
 use common::{Author, Book, Event, Tag, seed, titles};
-use siderite_backends::postgres::PgBackend;
+use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+use siderite_orm::Executor as _;
 use siderite_orm::functions::case;
 use siderite_orm::{
     ArrayAgg, BackendError, Count, Db, Expr, IsolationLevel, Model, ModelOps, OrmError, Relation,
     RowNumber, StdDev, Sum, Value, params,
 };
-use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use std::str::FromStr;
 
 const SCHEMA: &str = "
     CREATE TABLE teams (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL);
@@ -48,7 +46,7 @@ const SCHEMA: &str = "
 /// A database handle on a private schema, dropped by [`cleanup`](Self::cleanup).
 struct TestDb {
     db: Db,
-    admin: PgPool,
+    admin: NativePgBackend,
     schema: String,
 }
 
@@ -61,67 +59,28 @@ impl TestDb {
             panic!("live postgres tests require DATABASE_URL");
         };
         let schema = format!("siderite_test_{}", uuid::Uuid::new_v4().simple());
-        let admin = PgPool::connect(&url).await.unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
-            .execute(&admin)
+        let admin = NativePgBackend::connect(&url).await.unwrap();
+        admin
+            .execute_script(&format!("CREATE SCHEMA {schema}"))
             .await
             .unwrap();
-        if native() {
-            let db = native_db(&url, &schema).await;
-            db.execute_script(SCHEMA).await.unwrap();
-            return Some(Self { db, admin, schema });
-        }
-        let options = PgConnectOptions::from_str(&url)
-            .unwrap()
-            .options([("search_path", schema.as_str())]);
-        let pool = PgPoolOptions::new()
-            .max_connections(4)
-            .after_connect(|conn, _| {
-                Box::pin(async move {
-                    sqlx::Executor::execute(&mut *conn, "SET TIME ZONE 'UTC'").await?;
-                    Ok(())
-                })
-            })
-            .connect_with(options)
-            .await
-            .unwrap();
-        let db = Db::new(PgBackend::from_pool(pool));
+        let options = NativePgOptions {
+            max_connections: 4,
+            session_setup: vec![format!("SET search_path TO {schema}")],
+            ..NativePgOptions::default()
+        };
+        let backend = NativePgBackend::connect_with(&url, options).await.unwrap();
+        let db = Db::new(backend);
         db.execute_script(SCHEMA).await.unwrap();
         Some(Self { db, admin, schema })
     }
 
     async fn cleanup(self) {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP SCHEMA {} CASCADE",
-            self.schema
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
+        self.admin
+            .execute_script(&format!("DROP SCHEMA {} CASCADE", self.schema))
+            .await
+            .unwrap();
     }
-}
-
-/// Whether `SIDERITE_TEST_NATIVE_POSTGRES=1` runs the suite on the native
-/// backend.
-fn native() -> bool {
-    std::env::var("SIDERITE_TEST_NATIVE_POSTGRES").as_deref() == Ok("1")
-}
-
-/// The native backend on `schema`.
-#[cfg(feature = "postgres-native")]
-async fn native_db(url: &str, schema: &str) -> Db {
-    use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
-    let options = NativePgOptions {
-        max_connections: 4,
-        session_setup: vec![format!("SET search_path TO {schema}")],
-        ..NativePgOptions::default()
-    };
-    Db::new(NativePgBackend::connect_with(url, options).await.unwrap())
-}
-
-#[cfg(not(feature = "postgres-native"))]
-async fn native_db(_url: &str, _schema: &str) -> Db {
-    panic!("SIDERITE_TEST_NATIVE_POSTGRES=1 needs `--features postgres-native`");
 }
 
 #[tokio::test]

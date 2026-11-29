@@ -64,7 +64,7 @@ pub fn compile_write(plan: &WritePlan, dialect: &dyn Dialect) -> Result<Compiled
 ///
 /// Returns:
 ///     Statement SQL and bind values, or a capability/validation error.
-#[cfg(any(feature = "mysql", feature = "mysql-native"))]
+#[cfg(feature = "mysql-native")]
 pub(crate) fn compile_write_bare(
     plan: &WritePlan,
     dialect: &dyn Dialect,

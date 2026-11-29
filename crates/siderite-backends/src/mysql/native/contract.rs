@@ -2,8 +2,6 @@
 
 use super::*;
 use futures_util::FutureExt;
-use sqlx::AssertSqlSafe;
-use sqlx::mysql::MySqlPoolOptions;
 use std::io::Error;
 use std::panic::AssertUnwindSafe;
 
@@ -13,13 +11,10 @@ type Check<T = ()> = Result<T, Box<dyn std::error::Error>>;
 #[ignore = "requires MYSQL_URL with CREATE DATABASE permission"]
 async fn native_session_ownership_contract() -> Check {
     let url = std::env::var("MYSQL_URL")?;
-    let admin = MySqlPoolOptions::new()
-        .max_connections(1)
-        .connect(&url)
-        .await?;
+    let admin = NativeMySqlBackend::connect(&url).await?;
     let name = format!("siderite_native_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .execute(&admin)
+    admin
+        .execute_script(&format!("CREATE DATABASE {name}"))
         .await?;
     let (server, _) = url
         .rsplit_once('/')
@@ -34,10 +29,8 @@ async fn native_session_ownership_contract() -> Check {
     let exercise = AssertUnwindSafe(exercise(&backend, &admin)).catch_unwind();
     let result = tokio::time::timeout(Duration::from_secs(20), exercise).await;
     let closed = backend.close().await;
-    let removed = sqlx::query(AssertSqlSafe(format!("DROP DATABASE {name}")))
-        .execute(&admin)
-        .await;
-    admin.close().await;
+    let removed = admin.execute_script(&format!("DROP DATABASE {name}")).await;
+    admin.close().await?;
     match result? {
         Ok(result) => result?,
         Err(panic) => std::panic::resume_unwind(panic),
@@ -47,7 +40,7 @@ async fn native_session_ownership_contract() -> Check {
     Ok(())
 }
 
-type Admin = sqlx::MySqlPool;
+type Admin = NativeMySqlBackend;
 
 async fn exercise(backend: &NativeMySqlBackend, admin: &Admin) -> Check {
     let schema = "CREATE TABLE writes (id BIGINT PRIMARY KEY, value INT)";
@@ -158,8 +151,8 @@ async fn exercise(backend: &NativeMySqlBackend, admin: &Admin) -> Check {
 
     let mut killed = backend.checkout().await?;
     let id = killed.id()?;
-    sqlx::query(AssertSqlSafe(format!("KILL CONNECTION {id}")))
-        .execute(admin)
+    admin
+        .execute_script(&format!("KILL CONNECTION {id}"))
         .await?;
     assert!(killed.fetch("SELECT 1 AS value", vec![]).await.is_err());
     assert!(killed.fetch("SELECT 2 AS value", vec![]).await.is_err());
@@ -181,10 +174,16 @@ async fn exercise(backend: &NativeMySqlBackend, admin: &Admin) -> Check {
     drop(schema);
     let mut free = 0_i64;
     for _ in 0..100 {
-        free = sqlx::query_scalar("SELECT IS_FREE_LOCK(?)")
-            .bind(&lock)
-            .fetch_one(admin)
+        let rows = admin
+            .fetch_raw(
+                "SELECT IS_FREE_LOCK(?) AS free",
+                vec![Value::Text(lock.clone())],
+            )
             .await?;
+        free = match rows.rows[0].get("free") {
+            Some(Value::Int(free)) => *free,
+            _ => 0,
+        };
         if free == 1 {
             break;
         }

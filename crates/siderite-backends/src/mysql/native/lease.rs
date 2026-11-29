@@ -21,7 +21,7 @@ pub(super) struct Lease {
 }
 
 impl Lease {
-    #[cfg(all(test, feature = "mysql"))]
+    #[cfg(test)]
     pub(super) fn id(&self) -> Result<u32, QueryError> {
         self.conn
             .as_ref()

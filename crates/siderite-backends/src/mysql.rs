@@ -1,11 +1,8 @@
 //! MySQL backends (MySQL 8.0.31+, tested on 9.x).
 //!
-//! - [`MySqlBackend`] (feature `mysql`) runs plans through SQLx.
-//! - [`native::NativeMySqlBackend`] (feature `mysql-native`) runs them
-//!   through mysql_async, without SQLx.
-//!
-//! Both share the storage mapping, the `RETURNING` emulation, the table
-//! metadata cache and the session setup below.
+//! [`native::NativeMySqlBackend`] (feature `mysql-native`) runs plans
+//! through mysql_async, with the storage mapping, the `RETURNING`
+//! emulation, the table metadata cache and the session setup below.
 //!
 //! # Storage
 //!
@@ -63,25 +60,24 @@
 //!
 //! # Session setup
 //!
-//! [`MySqlBackend::connect`] configures every connection: `time_zone` is
+//! The backend configures every connection: `time_zone` is
 //! `+00:00` (so `DATETIME`, `TIMESTAMP` and date parts agree with the UTC
 //! values the ORM writes), `NO_BACKSLASH_ESCAPES` is removed from `sql_mode`
 //! (the compiler writes `'\\'` string literals) and `group_concat_max_len` is
 //! raised (`GROUP_CONCAT` silently truncates at the default 1024 bytes).
-//! Pools built elsewhere and passed to [`MySqlBackend::from_pool`] should do
-//! the same.
 
 mod io;
 mod metadata;
 #[cfg(feature = "mysql-native")]
 pub mod native;
 mod returning;
-#[cfg(feature = "mysql")]
-mod sqlx_backend;
 
 use siderite_orm::IsolationLevel;
-#[cfg(feature = "mysql")]
-pub use sqlx_backend::MySqlBackend;
+
+/// The former SQLx-based backend's name, now the native backend.
+#[cfg(feature = "mysql-native")]
+#[deprecated(note = "use `mysql::native::NativeMySqlBackend`")]
+pub type MySqlBackend = native::NativeMySqlBackend;
 
 /// Session statements run on every new connection (see the module docs).
 const SESSION_SETUP: [&str; 3] = [
@@ -90,30 +86,11 @@ const SESSION_SETUP: [&str; 3] = [
     "SET SESSION group_concat_max_len = 4294967295",
 ];
 
-/// Isolation statements for `level`, as static strings (no allocation per
-/// transaction).
-///
-/// Args:
-///     level: Requested isolation level.
-///
-/// Returns:
-///     `SET TRANSACTION ...` alone, and followed by `START TRANSACTION`.
-fn isolation_sql(level: IsolationLevel) -> (&'static str, &'static str) {
-    macro_rules! pair {
-        ($name:literal) => {
-            (
-                concat!("SET TRANSACTION ISOLATION LEVEL ", $name),
-                concat!(
-                    "SET TRANSACTION ISOLATION LEVEL ",
-                    $name,
-                    "; START TRANSACTION"
-                ),
-            )
-        };
-    }
+/// The `SET TRANSACTION` statement for `level`, as a static string.
+fn isolation_sql(level: IsolationLevel) -> &'static str {
     match level {
-        IsolationLevel::ReadCommitted => pair!("READ COMMITTED"),
-        IsolationLevel::RepeatableRead => pair!("REPEATABLE READ"),
-        IsolationLevel::Serializable => pair!("SERIALIZABLE"),
+        IsolationLevel::ReadCommitted => "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        IsolationLevel::RepeatableRead => "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+        IsolationLevel::Serializable => "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
     }
 }

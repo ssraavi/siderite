@@ -13,8 +13,7 @@
 //! adapter on every `drivers` benchmark. `any::connect` prefers it.
 
 mod codec;
-// Live contract checks; their fixtures still use SQLx.
-#[cfg(all(test, feature = "mysql"))]
+#[cfg(test)]
 mod contract;
 mod lease;
 #[cfg(test)]
@@ -383,7 +382,7 @@ impl Backend for NativeMySqlBackend {
 async fn begin(conn: &mut Lease, level: Option<IsolationLevel>) -> Reply<()> {
     conn.in_transaction = true;
     if let Some(level) = level {
-        conn.control(super::isolation_sql(level).0).await?;
+        conn.control(super::isolation_sql(level)).await?;
     }
     conn.control("START TRANSACTION").await
 }

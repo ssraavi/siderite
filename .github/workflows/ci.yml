@@ -82,23 +82,17 @@ jobs:
       matrix:
         features:
           - ""
-          - sqlite
           - sqlite-native
-          - postgres
-          - mysql
+          - postgres-native
           - mysql-native
           - mongodb
           - redis
           - tls
-          - postgres,tls
-          - mysql,tls
-          - mysql-native,tls
           - redis,tls
           - mongodb,redis,tls
-          - sqlite,postgres,mysql
-          - postgres,mysql-native
-          - postgres-native
           - sqlite-native,postgres-native,mysql-native
+          # The former SQLx feature names, now aliases of the native ones.
+          - sqlite,postgres,mysql
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,13 +147,6 @@ jobs:
             sql prepare --check -- --locked --features siderite-web/sql-sqlite
         env:
           SIDERITE_DATABASE_URL_SQLITE_TEST: sqlite://${{ runner.temp }}/sql-macros.db
-      # siderite-backends' shared SQLite suites run on the SQLx backend
-      # above; run them again on the native one. (siderite-bench already
-      # reruns the siderite-web and siderite-migrations SQLite suites on it.)
-      - name: SQLite suites on the native backend
-        env:
-          SIDERITE_TEST_SQLITE: native
-        run: cargo test -p siderite-backends --all-features --locked
       # trybuild's scratch dir under target/tests breaks rust-cache's cleanup.
       - if: always()
         run: rm -rf target/tests
@@ -186,7 +173,6 @@ jobs:
     env:
       DATABASE_URL: postgres://siderite:siderite@127.0.0.1:5432/siderite
       MYSQL_URL: mysql://root:siderite@127.0.0.1:3306/siderite
-      MYSQL_PROBE_URL: mysql://root:siderite@127.0.0.1:3306/siderite
       MONGODB_URL: mongodb://127.0.0.1:27017/siderite?directConnection=true
       REDIS_URL: redis://127.0.0.1:6379/15
     steps:
@@ -219,25 +205,6 @@ jobs:
       - run: cargo test --workspace --all-features --locked -- --include-ignored --test-threads=1 --skip tls_certificate_contracts --skip recovery_child
       - name: Verify TLS against owned disposable services
         run: python3 scripts/test_tls.py
-      - name: Exercise the native MySQL ORM with the same live contracts
-        run: >-
-          cargo test -p siderite-backends --all-features --locked
-          --test mysql --test transaction_scopes -- --include-ignored
-        env:
-          SIDERITE_TEST_NATIVE_MYSQL: "1"
-      - name: Exercise the native PostgreSQL ORM with the same live contracts
-        run: >-
-          cargo test -p siderite-backends --all-features --locked
-          --test postgres --test transaction_scopes -- --include-ignored
-        env:
-          SIDERITE_TEST_NATIVE_POSTGRES: "1"
-      - name: Run the live migration suites on the native drivers
-        run: >-
-          cargo test -p siderite-migrations --locked -- --include-ignored
-          --test-threads=1 --skip recovery_child
-        env:
-          SIDERITE_TEST_NATIVE_MYSQL: "1"
-          SIDERITE_TEST_NATIVE_POSTGRES: "1"
       - if: always()
         run: rm -rf target/tests
 

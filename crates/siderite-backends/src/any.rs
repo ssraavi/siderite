@@ -223,12 +223,7 @@ async fn sqlite(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Ok(Arc::new(NativeSqliteBackend::connect(url).await?))
 }
 
-#[cfg(all(feature = "sqlite", not(feature = "sqlite-native")))]
-async fn sqlite(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
-    Ok(Arc::new(crate::sqlite::SqliteBackend::connect(url).await?))
-}
-
-#[cfg(not(any(feature = "sqlite", feature = "sqlite-native")))]
+#[cfg(not(feature = "sqlite-native"))]
 async fn sqlite(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Err(disabled(BackendKind::Sqlite, "sqlite-native"))
 }
@@ -239,12 +234,7 @@ async fn postgres(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Ok(Arc::new(NativePgBackend::connect(url).await?))
 }
 
-#[cfg(all(feature = "postgres", not(feature = "postgres-native")))]
-async fn postgres(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
-    Ok(Arc::new(crate::postgres::PgBackend::connect(url).await?))
-}
-
-#[cfg(not(any(feature = "postgres", feature = "postgres-native")))]
+#[cfg(not(feature = "postgres-native"))]
 async fn postgres(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Err(disabled(BackendKind::Postgres, "postgres-native"))
 }
@@ -255,20 +245,15 @@ async fn mysql(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Ok(Arc::new(NativeMySqlBackend::connect(url).await?))
 }
 
-#[cfg(all(feature = "mysql", not(feature = "mysql-native")))]
-async fn mysql(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
-    Ok(Arc::new(crate::mysql::MySqlBackend::connect(url).await?))
-}
-
-#[cfg(not(any(feature = "mysql", feature = "mysql-native")))]
+#[cfg(not(feature = "mysql-native"))]
 async fn mysql(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Err(disabled(BackendKind::MySql, "mysql-native"))
 }
 
 #[cfg(not(all(
-    any(feature = "sqlite", feature = "sqlite-native"),
-    any(feature = "postgres", feature = "postgres-native"),
-    any(feature = "mysql", feature = "mysql-native")
+    feature = "sqlite-native",
+    feature = "postgres-native",
+    feature = "mysql-native"
 )))]
 fn disabled(kind: BackendKind, feature: &'static str) -> AnyError {
     AnyError::Disabled { kind, feature }
@@ -319,7 +304,7 @@ mod tests {
         ));
     }
 
-    #[cfg(any(feature = "sqlite", feature = "sqlite-native"))]
+    #[cfg(feature = "sqlite-native")]
     #[tokio::test]
     async fn sqlite_urls_connect() -> Result<(), AnyError> {
         let db = connect("sqlite::memory:").await?;

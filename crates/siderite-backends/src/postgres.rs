@@ -1,8 +1,5 @@
-//! PostgreSQL backends.
-//!
-//! - [`PgBackend`] (feature `postgres`) runs plans through SQLx.
-//! - [`native::NativePgBackend`] (feature `postgres-native`) runs them
-//!   through tokio-postgres, without SQLx.
+//! PostgreSQL: [`native::NativePgBackend`] (feature `postgres-native`)
+//! runs plans through tokio-postgres.
 //!
 //! Every [`Value`] variant has a native PostgreSQL type (`Uuid` → `uuid`,
 //! `Decimal` → `numeric`, `Timestamp` → `timestamptz`, `Json` → `jsonb`, ...),
@@ -14,8 +11,8 @@
 
 #[cfg(feature = "postgres-native")]
 pub mod native;
-#[cfg(feature = "postgres")]
-mod sqlx_backend;
 
-#[cfg(feature = "postgres")]
-pub use sqlx_backend::PgBackend;
+/// The former SQLx-based backend's name, now the native backend.
+#[cfg(feature = "postgres-native")]
+#[deprecated(note = "use `postgres::native::NativePgBackend`")]
+pub type PgBackend = native::NativePgBackend;

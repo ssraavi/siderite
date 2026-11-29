@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Removed
+- **Backends:** SQLx and the SQLx-based `SqliteBackend`, `PgBackend` and
+  `MySqlBackend`, with `connection_init::ConnectionInit`, the `from_pool`
+  constructors and `connect_with(url, sqlx::PoolOptions)`. The native
+  backends replace them: `SqliteBackend`, `PgBackend` and `MySqlBackend`
+  remain as deprecated aliases of `NativeSqliteBackend`, `NativePgBackend`
+  and `NativeMySqlBackend` (so `connect(url)` keeps compiling), and the
+  `sqlite`, `postgres` and `mysql` features are aliases of
+  `sqlite-native`, `postgres-native` and `mysql-native`. Custom session
+  statements move to `NativePgOptions::session_setup`; native MySQL takes
+  `connect_options`. `tls` now only concerns Redis (the native PostgreSQL
+  and MySQL drivers always build Rustls). `Cargo.lock` holds no SQLx crate.
+- **Benchmarks:** the SQLx baselines of `siderite-bench`, the `sqlx`
+  choices of `--sqlite-driver` / `--mysql-driver` in
+  `benchmarks/run_benchmarks.py`, and the `mysql_driver_probe` crate.
+
 ### Added
 - **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
   (crate `siderite-sql-macros`) check raw SQL against the database at build

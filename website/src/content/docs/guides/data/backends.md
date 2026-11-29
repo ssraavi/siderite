@@ -15,11 +15,9 @@ page covers how to connect, dialect notes, and Redis.
 
 | Backend | Feature | Execution | Notes |
 |---|---|---|---|
-| SQLite (native) | `sqlite-native` (default) | `NativeSqliteBackend` | Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
-| SQLite (SQLx) | `sqlite` | `SqliteBackend` | Opt-in; same capabilities as `NativeSqliteBackend` |
-| PostgreSQL (native) | `postgres-native` | `NativePgBackend` | tokio-postgres, no SQLx; live suite against `postgres:17` |
-| PostgreSQL (SQLx) | `postgres` | `PgBackend` | Live suite against `postgres:17` |
-| MySQL 8 | `mysql` | `MySqlBackend` | 8.0.31+; live suite against `mysql:8.4` |
+| SQLite | `sqlite-native` (default) | `NativeSqliteBackend` | rusqlite. Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
+| PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; live suite against `postgres:17` |
+| MySQL 8 | `mysql-native` | `NativeMySqlBackend` | mysql_async; 8.0.31+; live suite against `mysql:8.4` |
 | MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |
 | Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |
 
@@ -47,15 +45,16 @@ let db = siderite_backends::any::connect(&std::env::var("DATABASE_URL")?).await?
 ### Native SQLite
 
 `sqlite-native` is the default feature of `siderite-backends`, and it does
-not build SQLx. The SQLx-based `SqliteBackend` is opt-in (feature `sqlite`);
-nothing switches by URL. The native backend calls SQLite in process
+is the only SQLite backend. The features `sqlite`, `postgres` and `mysql`,
+which once selected SQLx-based backends, are aliases of the native ones,
+and `SqliteBackend`, `PgBackend` and `MySqlBackend` are deprecated aliases
+of the native types. The native backend calls SQLite in process
 through rusqlite: reads run on the calling
 task over a set of reader connections (`readers`, default 10), writes queue
 for one writer connection on Tokio's blocking pool. It accepts the same
 URLs, binds and decodes values identically and runs the same SQLite test
 suites and migrations. `group_commit(GroupCommit::default())` batches
-concurrent autocommit writes on the writer connection, as on
-`SqliteBackend`.
+concurrent autocommit writes on the writer connection.
 
 ```rust
 use siderite_backends::sqlite::native::{
@@ -139,7 +138,7 @@ Bulk operations chunk rows to `max_params` (SQLite 32766, PostgreSQL/MySQL
   MySQL emits `LIMIT 18446744073709551615` for a bare `OFFSET`.
 - `concat` treats `NULL` as empty text.
 - A `NULL` value is written as the keyword `NULL`, not bound, so statement
-  text stays distinct for SQLx’s prepared-statement cache. In `raw_sql` a
+  text stays distinct for prepared-statement caches. In `raw_sql` a
   `Value::Null` is sent untyped; keep `NULL` and non-`NULL` variants of a
   raw statement textually different (`WHERE x IS NULL`) or cast the
   parameter.
@@ -168,8 +167,7 @@ Bulk operations chunk rows to `max_params` (SQLite 32766, PostgreSQL/MySQL
 ### Native MySQL
 
 Enable the `mysql-native` feature on `siderite-backends` and use
-`mysql::native::NativeMySqlBackend`; it does not build SQLx, and
-`any::connect` prefers it over the SQLx `MySqlBackend` (feature `mysql`).
+`mysql::native::NativeMySqlBackend` on mysql_async.
 The adapter shares its canonical values and trigger-aware RETURNING engine.
 
 ```rust
@@ -193,15 +191,15 @@ automatically retried after a transport error or ambiguous commit.
 
 Native URL settings use the pinned driver's syntax. The adapter passes the
 live MySQL, TLS and migration crash/lock/recovery suites, survives a server
-restart (the call in flight fails; later calls reconnect), and is faster
-than the SQLx adapter on every `drivers` benchmark.
+restart (the call in flight fails; later calls reconnect), and was faster
+than the former SQLx adapter on every `drivers` benchmark.
 
 ### Native PostgreSQL
 
 Enable `postgres-native` on `siderite-backends` for
-`postgres::native::{NativePgBackend, NativePgOptions}`, on tokio-postgres
-without SQLx; `any::connect` prefers it over the SQLx `PgBackend`. It binds,
-decodes and classifies errors like `PgBackend` and passes the same live
+`postgres::native::{NativePgBackend, NativePgOptions}`, on tokio-postgres.
+It binds, decodes and classifies errors as the former SQLx backend did and
+passes the live
 PostgreSQL, transaction-scope, TLS and migration crash/lock/recovery
 suites. Statements are prepared once per connection and cached
 (`statement_cache`, default 100); a transaction starts with one
@@ -301,48 +299,37 @@ counts fail explicitly. MongoDB batching uses its document batch capacity.
 Sliced target querysets spanning multiple bind batches are rejected because
 repeating a limit/offset per batch would change the queryset's meaning.
 
-## SQLx connection initialization
+## Session setup
 
-PostgreSQL/MySQL `connect_with(url, options)` installs mandatory session
-settings and replaces `options.after_connect`. SQLx keeps that callback
-private, so a constructor cannot recover it for transparent composition.
-Other pool settings, including checkout validation, remain in effect.
-Use `connect_with_init(url, options, hook)` for custom session setup:
+The native backends configure every new connection themselves: UTC on
+PostgreSQL and MySQL, plus MySQL's SQL mode and `GROUP_CONCAT` length.
+Native PostgreSQL runs extra statements first with
+`NativePgOptions::session_setup`:
 
 ```rust
-use siderite_backends::connection_init::ConnectionInit;
-use siderite_backends::postgres::PgBackend;
-use sqlx::postgres::PgPoolOptions;
-use std::sync::Arc;
+use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
 
-let hook: ConnectionInit<sqlx::Postgres> = Arc::new(|conn, _| {
-    Box::pin(async move {
-        sqlx::Executor::execute(conn,
-            "SET application_name = 'my-app'").await?;
-        Ok(())
-    })
-});
-let backend = PgBackend::connect_with_init(
-    &database_url, PgPoolOptions::new(), hook,
-).await?;
+let backend = NativePgBackend::connect_with(
+    &database_url,
+    NativePgOptions {
+        session_setup: vec!["SET application_name = 'my-app'".into()],
+        ..NativePgOptions::default()
+    },
+)
+.await?;
 ```
 
-The custom hook runs first on every fresh/replacement connection. Required
-UTC (and MySQL SQL-mode/GROUP_CONCAT) settings run afterwards, overriding
-conflicting values. A hook must leave no transaction or lock open. Its
-failure rejects that physical connection; SQLx retries within the pool
-acquisition deadline and controls hook error logging. Callback capture
-must be safe across concurrent connections. Wrapping an external pool with
-`from_pool` leaves session initialization and reset obligations to its owner.
-Native MySQL retains its separate explicit session/lease policy.
+A setup statement must leave no transaction or lock open; its failure fails
+the connection. Native MySQL takes its options through
+`connect_options(Opts, limits)` (see the TLS guide).
 
 ## Verified network transports
 
-Enable `siderite-backends/tls` for SQLx/Redis Rustls support. PostgreSQL
-uses `sslmode=verify-full` and a trusted `sslrootcert`; MySQL uses
-`ssl-mode=VERIFY_IDENTITY` and `ssl-ca`. Preferred modes do not establish
-verified peer identity and can permit plaintext fallback. Native MySQL
-already compiles Rustls; its `connect_options` accepts `SslOpts` with private
+Native PostgreSQL and MySQL always build Rustls; `siderite-backends/tls`
+adds it for Redis. PostgreSQL uses `sslmode=verify-full` and a trusted
+`sslrootcert` (or the bundled Mozilla roots); `prefer` and `require`
+encrypt without verifying the peer, and `prefer` can fall back to
+plaintext. Native MySQL's `connect_options` accepts `SslOpts` with private
 roots while preserving mandatory adapter/pool settings. Redis uses `rediss`
 and a configured Client plus `RedisStore::connect_with` for custom roots.
 MongoDB already enables Rustls; keep certificate/hostname verification on.
@@ -350,7 +337,3 @@ SQLite has no network transport. Keep credentials and URLs out of logs.
 
 The repository's `docs/BACKEND_TLS.md` documents deployment options and
 `scripts/test_tls.py` owns the local positive/negative verification fixture.
-The rsa exception is reviewed in `docs/DEPENDENCY_EXCEPTIONS.md`: the pinned
-SQLx authentication path encrypts with the server's public key; no framework
-private-key operation was found. This rationale does not cover application
-RSA operations or substitute for verified TLS.

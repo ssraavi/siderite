@@ -2,7 +2,7 @@
 
 use super::common::{Book, Team, seed};
 use super::fixture::{self, TestDb};
-use siderite_orm::{Expr, Model, OrmError, Value};
+use siderite_orm::{Executor as _, Expr, Model, OrmError, Value};
 
 type Columns = Vec<&'static str>;
 
@@ -284,10 +284,7 @@ async fn single_row_inserts_return_the_stored_row() {
             t.name
         ),
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-            .execute(&t.admin)
-            .await
-            .unwrap();
+        t.admin.execute_script(&sql).await.unwrap();
     }
     let url = ["MYSQL_URL", "DATABASE_URL"]
         .into_iter()
@@ -302,8 +299,8 @@ async fn single_row_inserts_return_the_stored_row() {
         .await
         .unwrap();
     assert_eq!(done.returning[0].get_as::<String>("name").unwrap(), "LOW");
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP USER '{user}'@'%'")))
-        .execute(&t.admin)
+    t.admin
+        .execute_script(&format!("DROP USER '{user}'@'%'"))
         .await
         .unwrap();
 

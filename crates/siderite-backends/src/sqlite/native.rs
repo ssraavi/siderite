@@ -98,10 +98,11 @@
 //! be combined with a different `vfs=` in the URL, and is ignored for
 //! in-memory databases.
 //!
-//! # Parity with the SQLx backend
+//! # Statement semantics
 //!
-//! Values bind and decode identically (by storage class), errors classify
-//! the same way, multi-statement SQL runs every statement with parameters
+//! Values bind and decode by storage class, as the former SQLx backend
+//! did, constraint errors classify as such, multi-statement SQL runs every
+//! statement with parameters
 //! numbered across them, and schema transactions turn foreign keys off and
 //! check for new violations before commit. Each connection keeps a cache of
 //! prepared statements
@@ -109,7 +110,7 @@
 //! SQL skips parsing and planning.
 //!
 //! Group commit ([`NativeSqliteBackend::group_commit`]) batches concurrent
-//! autocommit writes on the writer connection, as on the SQLx backend.
+//! autocommit writes on the writer connection.
 
 mod describe;
 mod error;

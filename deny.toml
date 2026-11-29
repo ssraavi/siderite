@@ -5,7 +5,7 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "Reviewed 2026-11-28: chrono unmaintained, no vulnerability; public ORM API and SQLx 0.9 require it. Scope and exit: docs/DEPENDENCY_EXCEPTIONS.md" },
+    { id = "RUSTSEC-2026-0543", reason = "Reviewed 2026-11-29: chrono unmaintained, no vulnerability; the public ORM API and the database drivers require it. Scope and exit: docs/DEPENDENCY_EXCEPTIONS.md" },
 ]
 
 [licenses]

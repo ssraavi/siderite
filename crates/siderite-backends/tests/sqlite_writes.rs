@@ -1,14 +1,9 @@
 //! Concurrent writers on a pooled SQLite file queue for one write slot.
 //!
-//! The write-queue and group-commit tests run against each SQLite backend
-//! the build has: the SQLx one (`sqlite`) and the native one
-//! (`sqlite-native`).
-#![cfg(any(feature = "sqlite", feature = "sqlite-native"))]
+//! The write-queue and group-commit tests, on native SQLite.
+#![cfg(feature = "sqlite-native")]
 
 use siderite_backends::sqlite::GroupCommit;
-#[cfg(feature = "sqlite")]
-use siderite_backends::sqlite::SqliteBackend;
-#[cfg(feature = "sqlite-native")]
 use siderite_backends::sqlite::native::NativeSqliteBackend;
 use siderite_orm::{Backend, BackendError, Db, Executor, InsertPlan, OrmError, Value, WritePlan};
 use std::path::PathBuf;
@@ -45,22 +40,6 @@ trait Queued: Backend + Clone + Sized {
     fn group_commit(self, config: GroupCommit) -> Self;
 }
 
-#[cfg(feature = "sqlite")]
-impl Queued for SqliteBackend {
-    async fn connect(url: &str) -> Result<Self, BackendError> {
-        SqliteBackend::connect(url).await
-    }
-
-    fn with_write_timeout(self, wait: Duration) -> Self {
-        SqliteBackend::with_write_timeout(self, wait)
-    }
-
-    fn group_commit(self, config: GroupCommit) -> Self {
-        SqliteBackend::group_commit(self, config)
-    }
-}
-
-#[cfg(feature = "sqlite-native")]
 impl Queued for NativeSqliteBackend {
     async fn connect(url: &str) -> Result<Self, BackendError> {
         NativeSqliteBackend::connect(url).await
@@ -142,12 +121,6 @@ macro_rules! queue_tests {
     };
 }
 
-#[cfg(feature = "sqlite")]
-mod sqlx_queue {
-    queue_tests!(SqliteBackend);
-}
-
-#[cfg(feature = "sqlite-native")]
 mod native_queue {
     queue_tests!(NativeSqliteBackend);
 }

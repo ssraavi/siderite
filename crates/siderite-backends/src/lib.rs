@@ -3,11 +3,14 @@
 //! * [`sql`] compiles a [`QueryPlan`](siderite_orm::QueryPlan) into
 //!   parameterised SQL for a [`Dialect`](sql::Dialect). Values are **always**
 //!   bound, never interpolated.
-//! * [`sqlite`] (feature `sqlite`, default) executes plans with SQLx;
-//!   `sqlite::native` (feature `sqlite-native`) runs them on SQLite in
-//!   process through rusqlite, without SQLx.
-//! * `postgres` (feature `postgres`) executes plans with SQLx.
-//! * `mysql` (feature `mysql`) executes plans with SQLx.
+//! * [`sqlite`] (feature `sqlite-native`, default) runs plans on SQLite in
+//!   process through rusqlite.
+//! * `postgres` (feature `postgres-native`) runs them through
+//!   tokio-postgres.
+//! * `mysql` (feature `mysql-native`) runs them through mysql_async.
+//!
+//! The features `sqlite`, `postgres` and `mysql`, which once selected
+//! SQLx-based backends, are aliases of the native ones.
 //! * `mongodb` (feature `mongodb`) compiles the supported plan subset to
 //!   filters and aggregation pipelines.
 //! * [`any`] connects the SQL backend a database URL names.
@@ -17,31 +20,24 @@
 
 pub mod any;
 
-#[cfg(any(feature = "postgres", feature = "mysql"))]
-pub mod connection_init;
 #[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]
 mod describe;
 #[cfg(feature = "mongodb")]
 pub mod mongodb;
-#[cfg(any(feature = "mysql", feature = "mysql-native"))]
+#[cfg(feature = "mysql-native")]
 pub mod mysql;
-#[cfg(any(feature = "postgres", feature = "postgres-native"))]
+#[cfg(feature = "postgres-native")]
 pub mod postgres;
 #[cfg(feature = "redis")]
 pub mod redis;
 #[cfg(any(
-    feature = "sqlite",
     feature = "sqlite-native",
-    feature = "postgres",
     feature = "postgres-native",
-    feature = "mysql",
     feature = "mysql-native"
 ))]
 mod results;
-#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
-mod shared;
 pub mod sql;
-#[cfg(any(feature = "sqlite", feature = "sqlite-native"))]
+#[cfg(feature = "sqlite-native")]
 pub mod sqlite;
 #[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]
 mod url_query;

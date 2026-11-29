@@ -1,9 +1,8 @@
 //! Native PostgreSQL adapter (feature `postgres-native`), through
 //! tokio-postgres and without SQLx.
 //!
-//! It binds and decodes values as [`PgBackend`](super::PgBackend) does
-//! (feature `postgres`), classifies errors the same way and pins sessions to
-//! UTC, so the same plans and SQL behave the same on both. What differs:
+//! It binds and decodes values as the former SQLx backend did, classifies
+//! constraint errors, and pins sessions to UTC. In detail:
 //!
 //! - **Statements** are prepared once per connection and kept in a
 //!   per-connection LRU cache ([`NativePgOptions::statement_cache`]), keyed

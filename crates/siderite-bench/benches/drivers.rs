@@ -1,5 +1,5 @@
-//! Paired driver comparison: the same ORM workloads on every SQL backend
-//! this build can reach, SQLx-based and native side by side.
+//! Driver comparison: the same ORM workloads on every SQL backend the
+//! environment reaches.
 //!
 //! Each workload is one Criterion group whose functions are the backends,
 //! so one report compares them on identical data in the same process:
@@ -18,11 +18,8 @@
 use criterion::{Criterion, criterion_group, criterion_main};
 use siderite::orm::Db;
 use siderite::prelude::*;
-use siderite_backends::mysql::MySqlBackend;
 use siderite_backends::mysql::native::NativeMySqlBackend;
-use siderite_backends::postgres::PgBackend;
 use siderite_backends::postgres::native::NativePgBackend;
-use siderite_backends::sqlite::SqliteBackend;
 use siderite_backends::sqlite::native::NativeSqliteBackend;
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -114,44 +111,31 @@ fn sqlite_file(tag: &str) -> (PathBuf, String) {
     (path, url)
 }
 
-/// SQLite on both drivers, each on its own WAL file database.
+/// SQLite on a WAL file database.
 async fn sqlite_targets() -> Vec<Target> {
-    let (_, sqlx_url) = sqlite_file("sqlx");
-    let (_, native_url) = sqlite_file("native");
-    let sqlx = Db::new(SqliteBackend::connect(&sqlx_url).await.unwrap());
-    let native = Db::new(NativeSqliteBackend::connect(&native_url).await.unwrap());
-    let mut targets = Vec::with_capacity(2);
-    for (name, db) in [("sqlite/sqlx", sqlx), ("sqlite/native", native)] {
-        db.execute_script("PRAGMA journal_mode = WAL")
-            .await
-            .unwrap();
-        prepare(&db, SQLITE_SCHEMA).await;
-        targets.push(Target { name, db });
-    }
-    targets
+    let (_, url) = sqlite_file("native");
+    let db = Db::new(NativeSqliteBackend::connect(&url).await.unwrap());
+    db.execute_script("PRAGMA journal_mode = WAL")
+        .await
+        .unwrap();
+    prepare(&db, SQLITE_SCHEMA).await;
+    vec![Target {
+        name: "sqlite/native",
+        db,
+    }]
 }
 
-/// MySQL on both drivers when `MYSQL_URL` is set.
-///
-/// Both drivers share the database; each workload group runs one driver
-/// after the other, never at the same time.
+/// MySQL when `MYSQL_URL` is set.
 async fn mysql_targets() -> Vec<Target> {
     let Ok(url) = std::env::var("MYSQL_URL") else {
         return Vec::new();
     };
-    let sqlx = Db::new(MySqlBackend::connect(&url).await.unwrap());
-    let native = Db::new(NativeMySqlBackend::connect(&url).await.unwrap());
-    prepare(&sqlx, MYSQL_SCHEMA).await;
-    vec![
-        Target {
-            name: "mysql/sqlx",
-            db: sqlx,
-        },
-        Target {
-            name: "mysql/native",
-            db: native,
-        },
-    ]
+    let db = Db::new(NativeMySqlBackend::connect(&url).await.unwrap());
+    prepare(&db, MYSQL_SCHEMA).await;
+    vec![Target {
+        name: "mysql/native",
+        db,
+    }]
 }
 
 /// PostgreSQL when `DATABASE_URL` is set.
@@ -159,19 +143,12 @@ async fn postgres_targets() -> Vec<Target> {
     let Ok(url) = std::env::var("DATABASE_URL") else {
         return Vec::new();
     };
-    let sqlx = Db::new(PgBackend::connect(&url).await.unwrap());
-    let native = Db::new(NativePgBackend::connect(&url).await.unwrap());
-    prepare(&sqlx, POSTGRES_SCHEMA).await;
-    vec![
-        Target {
-            name: "postgres/sqlx",
-            db: sqlx,
-        },
-        Target {
-            name: "postgres/native",
-            db: native,
-        },
-    ]
+    let db = Db::new(NativePgBackend::connect(&url).await.unwrap());
+    prepare(&db, POSTGRES_SCHEMA).await;
+    vec![Target {
+        name: "postgres/native",
+        db,
+    }]
 }
 
 /// Every reachable backend, checked to answer the lookup identically.

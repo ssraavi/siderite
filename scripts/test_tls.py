@@ -182,10 +182,6 @@ def main():
                     f"postgres://postgres:{password}@localhost:{pg}/postgres"
                     f"?sslmode=verify-full&sslrootcert={folder}/ca.pem"
                 ),
-                "SIDERITE_TLS_MYSQL": (
-                    f"mysql://root:{password}@localhost:{mysql}/mysql"
-                    f"?ssl-mode=VERIFY_IDENTITY&ssl-ca={folder}/ca.pem"
-                ),
                 "SIDERITE_TLS_NATIVE": (
                     f"mysql://root:{password}@localhost:{mysql}/mysql"
                 ),

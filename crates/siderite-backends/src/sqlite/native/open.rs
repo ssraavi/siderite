@@ -376,24 +376,6 @@ mod tests {
         }
     }
 
-    /// The same refusals, checked against SQLx's own parser.
-    #[test]
-    #[cfg(feature = "sqlite")]
-    fn refusals_match_sqlx() {
-        use sqlx::sqlite::SqliteConnectOptions;
-        for (url, _) in REFUSED {
-            let sqlx = url
-                .parse::<SqliteConnectOptions>()
-                .err()
-                .map(|e| e.to_string());
-            let native = match target(url) {
-                Err(BackendError::Connection(message)) => Some(message),
-                _ => None,
-            };
-            assert_eq!(native, sqlx, "{url}");
-        }
-    }
-
     #[test]
     fn plus_stays_in_file_names() -> Result<(), BackendError> {
         assert_eq!(target("sqlite://a+b.db")?.path, "a+b.db");

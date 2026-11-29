@@ -1,14 +1,12 @@
 //! Verified transport against disposable TLS-only fixture services.
 #![cfg(all(
     feature = "tls",
-    feature = "postgres",
+    feature = "postgres-native",
     feature = "mysql-native",
     feature = "redis",
 ))]
 
-use siderite_backends::mysql::MySqlBackend;
 use siderite_backends::mysql::native::{NativeMySqlBackend, NativeMySqlOptions};
-use siderite_backends::postgres::PgBackend;
 use siderite_backends::redis::RedisStore;
 use siderite_orm::{Executor, Value};
 use std::time::Duration;
@@ -20,7 +18,6 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[cfg(feature = "mongodb")]
 /// Native PostgreSQL connects with `verify-full` over TLS, and refuses a
 /// host name the certificate does not name and an untrusted root.
-#[cfg(feature = "postgres-native")]
 async fn native_postgres(url: &str, ca: &str, wrong: &str) -> TestResult {
     use siderite_backends::postgres::native::NativePgBackend;
     let native = NativePgBackend::connect(url).await?;
@@ -40,11 +37,6 @@ async fn native_postgres(url: &str, ca: &str, wrong: &str) -> TestResult {
     ] {
         assert!(NativePgBackend::connect(&refused).await.is_err());
     }
-    Ok(())
-}
-
-#[cfg(not(feature = "postgres-native"))]
-async fn native_postgres(_url: &str, _ca: &str, _wrong: &str) -> TestResult {
     Ok(())
 }
 
@@ -82,47 +74,9 @@ async fn tls_certificate_contracts() -> TestResult {
     let ca = std::fs::read(&ca_path)?;
     let wrong = std::fs::read(&wrong_path)?;
     let pg_url = std::env::var("SIDERITE_TLS_PG")?;
-    let mysql_url = std::env::var("SIDERITE_TLS_MYSQL")?;
     let native_url = std::env::var("SIDERITE_TLS_NATIVE")?;
     let redis_url = std::env::var("SIDERITE_TLS_REDIS")?;
-    let pool = || {
-        sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .acquire_timeout(Duration::from_secs(2))
-    };
-    let pg = PgBackend::connect_with(&pg_url, pool()).await?;
-    let rows = pg
-        .fetch_raw(
-            "SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()",
-            vec![],
-        )
-        .await?;
-    assert_eq!(
-        rows.rows.first().and_then(|r| r.get("ssl")),
-        Some(&Value::Bool(true))
-    );
-    for url in [
-        pg_url.replace("localhost", "127.0.0.1"),
-        pg_url.replace(&ca_path, &wrong_path),
-    ] {
-        assert!(PgBackend::connect_with(&url, pool()).await.is_err());
-    }
-    drop(pg);
     native_postgres(&pg_url, &ca_path, &wrong_path).await?;
-    let pool = || {
-        sqlx::mysql::MySqlPoolOptions::new()
-            .max_connections(1)
-            .acquire_timeout(Duration::from_secs(2))
-    };
-    let mysql = MySqlBackend::connect_with(&mysql_url, pool()).await?;
-    assert_cipher(&mysql).await?;
-    for url in [
-        mysql_url.replace("localhost", "127.0.0.1"),
-        mysql_url.replace(&ca_path, &wrong_path),
-    ] {
-        assert!(MySqlBackend::connect_with(&url, pool()).await.is_err());
-    }
-    drop(mysql);
     let limits = || NativeMySqlOptions {
         max_connections: 1,
         max_waiters: 0,

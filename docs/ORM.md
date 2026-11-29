@@ -61,13 +61,10 @@ let team = user.fetch_team(&db).await?; // Option<Arc<Team>>
 ### Native SQLite
 
 `sqlite-native`, the default feature of `siderite-backends`, provides
-`sqlite::native::{NativeSqliteBackend, NativeSqliteOptions}` without
-building SQLx. The SQLx `SqliteBackend` is opt-in (feature `sqlite`); an
-application picks a backend by constructing it, not by URL. It accepts the same URLs and
-behaves the same for binding, decoding, errors, multi-statement SQL and
-schema transactions. The backend SQLite suites run on it with
-`SIDERITE_TEST_SQLITE=native` (they use the SQLx backend otherwise), and
-`siderite-bench` reruns the migration and row-decoding SQLite suites on it.
+`sqlite::native::{NativeSqliteBackend, NativeSqliteOptions}` on rusqlite,
+the only SQLite backend. It accepts SQLx's SQLite URL forms and keeps the
+former SQLx backend's binding, decoding, multi-statement and schema
+transaction behaviour. `any::connect(url)` picks it for `sqlite:` URLs.
 
 ```rust
 use siderite_backends::sqlite::native::{
@@ -104,8 +101,8 @@ default; Unix and read-write file databases only.
 ### Native MySQL
 
 Enable `mysql-native` on `siderite-backends` for
-`mysql::native::{NativeMySqlBackend, NativeMySqlOptions}`. It does not
-build SQLx; the SQLx `MySqlBackend` (feature `mysql`) remains available.
+`mysql::native::{NativeMySqlBackend, NativeMySqlOptions}`, the only MySQL
+backend.
 
 ```rust
 use siderite_backends::mysql::native::NativeMySqlBackend;
@@ -133,11 +130,9 @@ retires its socket, and an escaped interrupted handle becomes unusable.
 Writes are never automatically retried after a transport failure or an
 unknown commit outcome.
 
-The adapter shares the SQLx MySQL RETURNING engine and canonical value
-contract. Native URL options belong to the pinned native driver; they are
-not interchangeable with SQLx options. TLS, server restart, full migration
-recovery and the performance matrix still require acceptance evidence before
-production adoption or a default-driver change.
+The adapter keeps the RETURNING engine and canonical value contract of the
+former SQLx backend. Native URL options follow mysql_async's syntax. It
+passes the live MySQL, TLS and migration crash/lock/recovery suites.
 
 ### Scoped transactions
 
@@ -291,37 +286,27 @@ counts fail explicitly. MongoDB batching uses its document batch capacity.
 Sliced target querysets spanning multiple bind batches are rejected because
 repeating a limit/offset per batch would change the queryset's meaning.
 
-## SQLx connection initialization
+## Session setup
 
-PostgreSQL/MySQL `connect_with(url, options)` installs mandatory session
-settings and replaces `options.after_connect`. SQLx keeps that callback
-private, so a constructor cannot recover it for transparent composition.
-Other pool settings, including checkout validation, remain in effect.
-Use `connect_with_init(url, options, hook)` for custom session setup:
+The native backends configure every new connection themselves: UTC on
+PostgreSQL and MySQL, plus MySQL's SQL mode and `GROUP_CONCAT` length.
+Native PostgreSQL runs extra statements first with
+`NativePgOptions::session_setup`:
 
 ```rust
-use siderite_backends::connection_init::ConnectionInit;
-use siderite_backends::postgres::PgBackend;
-use sqlx::postgres::PgPoolOptions;
-use std::sync::Arc;
+use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
 
-let hook: ConnectionInit<sqlx::Postgres> = Arc::new(|conn, _| {
-    Box::pin(async move {
-        sqlx::Executor::execute(conn,
-            "SET application_name = 'my-app'").await?;
-        Ok(())
-    })
-});
-let backend = PgBackend::connect_with_init(
-    &database_url, PgPoolOptions::new(), hook,
-).await?;
+let backend = NativePgBackend::connect_with(
+    &database_url,
+    NativePgOptions {
+        session_setup: vec!["SET application_name = 'my-app'".into()],
+        ..NativePgOptions::default()
+    },
+)
+.await?;
 ```
 
-The custom hook runs first on every fresh/replacement connection. Required
-UTC (and MySQL SQL-mode/GROUP_CONCAT) settings run afterwards, overriding
-conflicting values. A hook must leave no transaction or lock open. Its
-failure rejects that physical connection; SQLx retries within the pool
-acquisition deadline and controls hook error logging. Callback capture
-must be safe across concurrent connections. Wrapping an external pool with
-`from_pool` leaves session initialization and reset obligations to its owner.
-Native MySQL retains its separate explicit session/lease policy.
+A setup statement must leave no transaction or lock open; its failure fails
+the connection. Native MySQL takes its options through
+`connect_options(Opts, limits)` (see the TLS guide).
+

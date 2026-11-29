@@ -56,8 +56,8 @@ Comparing with a `NULL` literal (`Author::age.eq(None::<i32>)`) compiles to
 
 - Values are always bound, with one exception: a `NULL` value is written as
   the keyword `NULL`. That keeps the statement text different from the same
-  statement with a value, which matters because SQLx caches PostgreSQL
-  prepared statements by text. Integers that PostgreSQL requires as
+  statement with a value, which keeps prepared-statement caches from
+  reusing a statement prepared with an inferred parameter type. Integers that PostgreSQL requires as
   `integer` (`LIMIT`, `OFFSET`, `NTILE(n)`, `LAG` offsets) are written into
   SQL text; `SUBSTR` positions are bound and cast.
 - When a plan has joins, unqualified columns are qualified with the root

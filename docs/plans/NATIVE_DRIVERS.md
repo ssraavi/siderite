@@ -1,7 +1,24 @@
 # Native drivers, compile-time SQL and sqlx removal
 
-Updated: 2026-11-28. Status: proposed; nothing implemented.
+Updated: 2026-11-29. Status: implemented (phases P0-P9).
 Trigger: dependabot PR ssraavi/siderite#17 (sqlx 0.8.6 -> 0.9.1).
+
+## Outcome
+
+- P0: SQLx 0.9.1 upgrade (later removed in P9).
+- P1: `drivers` bench (`docs/BENCHMARKS.md`).
+- P2/P3: native SQLite without SQLx, group commit, default; rusqlite 0.43
+  (SQLite 3.54.1, RUSTSEC-2026-0459 fixed).
+- P3a: `any::connect`, `embed_migrations!` (named so instead of
+  `migrations!`).
+- P4: native MySQL without SQLx; shared result headers; all gates passed.
+- P5: `NativePgBackend` on tokio-postgres with an own rustls connector.
+- P6-P8: `typed::Introspect`, `siderite-sql-macros`, `.siderite/` cache,
+  `siderite sql prepare [--check]`. Not built: the `#[siderite::query]`
+  item form, `dbs = [..]` multi-database checks, `query_as!(Model, ..)`
+  checks against `ModelMeta`, the schema-fingerprint rebuild trigger and
+  the compile-time `sql!` dialect macro (follow-ups).
+- P9: SQLx removed; deprecated aliases keep the old type and feature names.
 
 ## 1. Goals
 

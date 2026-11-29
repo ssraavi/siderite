@@ -1,16 +1,13 @@
 //! ORM: plan construction, SQL compilation, a 100-row SQLite fetch and a
-//! primary-key lookup, on the SQLx-backed and the native SQLite backend,
-//! with the same queries through raw SQLx as the driver-only control and,
-//! for the lookup, synchronous rusqlite as the floor.
+//! primary-key lookup on the native SQLite backend, with the lookup through
+//! synchronous rusqlite as the floor.
 #![allow(clippy::unwrap_used, missing_docs)]
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use siderite::orm::{Cells, ColumnPlan, Db, Row};
 use siderite::prelude::*;
 use siderite_backends::sql::{Postgres, Sqlite, compile};
-use siderite_backends::sqlite::SqliteBackend;
 use siderite_backends::sqlite::native::NativeSqliteBackend;
-use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
 use std::hint::black_box;
 
 /// Row type for every ORM benchmark.
@@ -31,8 +28,8 @@ const SCHEMA: &str = "CREATE TABLE widgets (
     active INTEGER NOT NULL
 );";
 
-/// [`Widget`] as raw SQLx decodes it, by column position.
-#[derive(Debug, sqlx::FromRow)]
+/// [`Widget`] as rusqlite decodes it, by column position.
+#[derive(Debug)]
 struct RawWidget {
     id: i64,
     name: String,
@@ -42,46 +39,13 @@ struct RawWidget {
 
 const INSERT: &str = "INSERT INTO widgets (name, price, active)
     VALUES (?, ?, 1)";
-const SELECT: &str = "SELECT id, name, price, active FROM widgets ORDER BY id";
 const SELECT_ONE: &str = "SELECT id, name, price, active FROM widgets \
     WHERE id = ?";
 /// The primary key every lookup benchmark fetches.
 const LOOKUP_ID: i64 = 50;
 
-/// A single-connection in-memory pool holding the same `rows` widgets.
-async fn seeded_pool(rows: i64) -> SqlitePool {
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::raw_sql(SCHEMA).execute(&pool).await.unwrap();
-    for i in 0..rows {
-        sqlx::query(INSERT)
-            .bind(format!("widget-{i}"))
-            .bind(i)
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    pool
-}
-
-async fn raw_fetch(pool: &SqlitePool) -> Vec<RawWidget> {
-    sqlx::query_as(SELECT).fetch_all(pool).await.unwrap()
-}
-
-/// One widget by primary key through raw SQLx.
-async fn raw_get(pool: &SqlitePool, id: i64) -> RawWidget {
-    sqlx::query_as(SELECT_ONE)
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
 /// An in-memory rusqlite connection holding the same `rows` widgets as
-/// [`seeded_pool`].
+/// [`seeded_db`].
 fn seeded_rusqlite(rows: i64) -> rusqlite::Connection {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(SCHEMA).unwrap();
@@ -145,15 +109,9 @@ fn build_get(db: &Db, id: i64) -> QuerySet<Widget> {
     Widget::objects(db).filter(Widget::id.eq(id)).limit(2)
 }
 
+/// An in-memory native SQLite database holding `rows` widgets, with its
+/// default dispatch (reads inline on the calling task).
 async fn seeded_db(rows: i64) -> Db {
-    let db = Db::new(SqliteBackend::connect("sqlite::memory:").await.unwrap());
-    seed_db(&db, rows).await;
-    db
-}
-
-/// [`seeded_db`] on the native backend, with its default dispatch (reads
-/// inline on the calling task).
-async fn seeded_native_db(rows: i64) -> Db {
     let backend = NativeSqliteBackend::connect("sqlite::memory:")
         .await
         .unwrap();
@@ -181,21 +139,13 @@ fn bench_orm(c: &mut Criterion) {
         .build()
         .unwrap();
     let db = runtime.block_on(seeded_db(100));
-    let native = runtime.block_on(seeded_native_db(100));
 
     let fetched = runtime.block_on(Widget::objects(&db).all()).unwrap();
     assert_eq!(fetched.len(), 100);
-    let on_native = runtime.block_on(Widget::objects(&native).all()).unwrap();
-    assert_eq!(on_native, fetched);
-
-    let pool = runtime.block_on(seeded_pool(100));
-    let raw = runtime.block_on(raw_fetch(&pool));
-    assert_eq!(raw.len(), 100);
-    let ids: i64 = raw.iter().map(|row| row.id).sum();
-    let prices: i64 = raw.iter().map(|row| row.price).sum();
+    let ids: i64 = fetched.iter().map(|row| row.id).sum();
+    let prices: i64 = fetched.iter().map(|row| row.price).sum();
     assert_eq!((ids, prices), (5050, 4950));
-    assert!(raw.iter().all(|row| row.active));
-    assert_eq!(raw[99].name, fetched[99].name);
+    assert!(fetched.iter().all(|row| row.active));
 
     let mut group = c.benchmark_group("orm");
     group.bench_function("queryset_build", |b| b.iter(|| black_box(build(&db))));
@@ -210,13 +160,6 @@ fn bench_orm(c: &mut Criterion) {
     group.bench_function("sqlite_fetch_100_rows", |b| {
         b.to_async(&runtime)
             .iter(|| async { Widget::objects(&db).all().await.unwrap() });
-    });
-    group.bench_function("sqlite_native_fetch_100_rows", |b| {
-        b.to_async(&runtime)
-            .iter(|| async { Widget::objects(&native).all().await.unwrap() });
-    });
-    group.bench_function("sqlx_fetch_100_rows", |b| {
-        b.to_async(&runtime).iter(|| raw_fetch(&pool));
     });
     let rows = runtime
         .block_on(db.fetch(Widget::objects(&db).plan()))
@@ -238,21 +181,14 @@ fn bench_orm(c: &mut Criterion) {
     let got = runtime
         .block_on(Widget::objects(&db).get(Widget::id.eq(LOOKUP_ID)))
         .unwrap();
-    let native_got = runtime
-        .block_on(Widget::objects(&native).get(Widget::id.eq(LOOKUP_ID)))
-        .unwrap();
-    assert_eq!(native_got, got);
-    let raw_got = runtime.block_on(raw_get(&pool, LOOKUP_ID));
     let floor = rusqlite_get(&conn, LOOKUP_ID);
     assert_eq!((got.id, got.price, got.active), (50, 49, true));
     assert_eq!(got.name, "widget-49");
-    for row in [&raw_got, &floor] {
-        assert_eq!(
-            (row.id, row.price, row.active),
-            (got.id, got.price, got.active)
-        );
-        assert_eq!(row.name, got.name);
-    }
+    assert_eq!(
+        (floor.id, floor.price, floor.active),
+        (got.id, got.price, got.active)
+    );
+    assert_eq!(floor.name, got.name);
     group.bench_function("get_by_pk/siderite", |b| {
         b.to_async(&runtime).iter(|| async {
             Widget::objects(&db)
@@ -260,18 +196,6 @@ fn bench_orm(c: &mut Criterion) {
                 .await
                 .unwrap()
         });
-    });
-    group.bench_function("get_by_pk/siderite_native", |b| {
-        b.to_async(&runtime).iter(|| async {
-            Widget::objects(&native)
-                .get(Widget::id.eq(black_box(LOOKUP_ID)))
-                .await
-                .unwrap()
-        });
-    });
-    group.bench_function("get_by_pk/sqlx", |b| {
-        b.to_async(&runtime)
-            .iter(|| raw_get(&pool, black_box(LOOKUP_ID)));
     });
     group.bench_function("get_by_pk/rusqlite", |b| {
         b.iter(|| rusqlite_get(&conn, black_box(LOOKUP_ID)));

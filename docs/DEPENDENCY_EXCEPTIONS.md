@@ -2,9 +2,8 @@
 
 ## RUSTSEC-2026-0543: chrono (unmaintained)
 
-Reviewed: 2026-11-29. Locked packages: chrono 0.4.45, sqlx-core 0.9.1,
-sqlx-mysql 0.9.1, sqlx-postgres 0.9.1, sqlx-sqlite 0.9.1, rmcp 3.10.0,
-schemars 1.2.2. Responsible role: backend/release maintainers; no named
+Reviewed: 2026-11-29. Locked packages: chrono 0.4.45, postgres-types
+0.2.14, rmcp 3.10.0, schemars 1.2.2. Responsible role: backend/release maintainers; no named
 assignee is recorded. Review on every relevant lockfile/callpath change and
 before a release.
 
@@ -15,9 +14,9 @@ security defects included, may go unfixed. It suggests jiff or time.
 
 Exposure: chrono is public API. `siderite::orm` re-exports `chrono`, the
 prelude exports `DateTime` and `Utc`, and ORM date, time and timestamp
-fields are chrono types. SQLx encodes and decodes them through its `chrono`
-feature; the MongoDB and native MySQL codecs and the migration recorder use
-them as well. rmcp, behind the CLI `mcp` feature, and its schemars
+fields are chrono types. tokio-postgres encodes and decodes them through
+its `with-chrono-0_4` feature; the MongoDB and MySQL codecs and the
+migration recorder use them as well. rmcp, behind the CLI `mcp` feature, and its schemars
 dependency require chrono independently. Chrono does handle untrusted
 input: serde deserialization of request date fields, ORM text-to-date
 conversion, and pagination cursor tokens, whose timestamp and date values
@@ -25,7 +24,7 @@ conversion, and pagination cursor tokens, whose timestamp and date values
 
 Decision: retain the narrow cargo-deny exception. Replacing chrono changes
 the public ORM and prelude API, and would not remove it from the graph
-while the locked SQLx, rmcp and schemars require it. The ignore covers this
+while the locked postgres-types, rmcp and schemars require it. The ignore covers this
 advisory ID only: a chrono vulnerability advisory still fails cargo-deny
 and needs its own review instead of broadening this exception.
 

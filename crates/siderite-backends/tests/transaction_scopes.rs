@@ -1,11 +1,15 @@
 //! Transaction scope ownership against a real SQLite connection.
-#![cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+#![cfg(any(
+    feature = "sqlite-native",
+    feature = "postgres-native",
+    feature = "mysql-native"
+))]
 
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 #[path = "common/backend.rs"]
 mod backend;
 
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 use backend::TestSqlite;
 use siderite_orm::{BackendKind, Db, OrmError, QueryError, Value};
 use std::future::pending;
@@ -13,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::oneshot;
 
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 async fn fixture() -> Result<Db, OrmError> {
     let db = Db::new(TestSqlite::connect("sqlite::memory:").await?);
     let sql = "CREATE TABLE siderite_scope_writes (id INTEGER PRIMARY KEY)";
@@ -229,7 +233,7 @@ async fn panic_child(db: Db) -> Result<(), OrmError> {
     assert_count(&db, 0).await
 }
 
-#[cfg(feature = "sqlite")]
+#[cfg(feature = "sqlite-native")]
 mod sqlite {
     use super::*;
 
@@ -251,7 +255,7 @@ mod sqlite {
     );
 }
 
-#[cfg(any(feature = "postgres", feature = "mysql"))]
+#[cfg(any(feature = "postgres-native", feature = "mysql-native"))]
 async fn exercise_live(db: Db) -> Result<(), OrmError> {
     let sql = "CREATE TABLE siderite_scope_writes (id INTEGER PRIMARY KEY)";
     db.execute_script(sql).await?;
@@ -272,12 +276,7 @@ async fn exercise_live(db: Db) -> Result<(), OrmError> {
     Ok(())
 }
 
-#[cfg(any(feature = "postgres", feature = "mysql"))]
-fn driver_error(error: sqlx::Error) -> OrmError {
-    siderite_orm::BackendError::Database(error.to_string()).into()
-}
-
-#[cfg(any(feature = "postgres", feature = "mysql"))]
+#[cfg(any(feature = "postgres-native", feature = "mysql-native"))]
 fn required_url(variable: &str) -> Result<String, OrmError> {
     std::env::var(variable).map_err(|_| {
         let message = format!("{variable} is required");
@@ -286,116 +285,76 @@ fn required_url(variable: &str) -> Result<String, OrmError> {
     })
 }
 
-#[cfg(feature = "postgres")]
+/// `url` pointing at database `name` instead.
+#[cfg(any(feature = "postgres-native", feature = "mysql-native"))]
+fn with_database(url: &str, name: &str) -> Result<String, OrmError> {
+    let (server, _) = url
+        .rsplit_once('/')
+        .ok_or_else(|| QueryError::InvalidPlan("missing database in URL".into()))?;
+    Ok(format!("{server}/{name}"))
+}
+
+#[cfg(feature = "postgres-native")]
 #[tokio::test]
 #[ignore = "requires DATABASE_URL with CREATE DATABASE"]
 async fn postgres_scope_contract() -> Result<(), OrmError> {
-    use siderite_backends::postgres::PgBackend;
-    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+    use siderite_orm::Executor as _;
 
     let url = required_url("DATABASE_URL")?;
-    let admin = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&url)
-        .await
-        .map_err(driver_error)?;
+    let admin = NativePgBackend::connect(&url).await?;
     let name = format!("siderite_scopes_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .execute(&admin)
-        .await
-        .map_err(driver_error)?;
-    let options = url.parse::<PgConnectOptions>().map_err(driver_error)?;
+    admin
+        .execute_script(&format!("CREATE DATABASE {name}"))
+        .await?;
     let result = async {
-        #[cfg(feature = "postgres-native")]
-        if std::env::var_os("SIDERITE_TEST_NATIVE_POSTGRES").is_some() {
-            use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
-            let (server, _) = url
-                .rsplit_once('/')
-                .ok_or_else(|| QueryError::InvalidPlan("missing database in URL".into()))?;
-            let options = NativePgOptions {
-                max_connections: 1,
-                ..NativePgOptions::default()
-            };
-            let backend =
-                NativePgBackend::connect_with(&format!("{server}/{name}"), options).await?;
-            return exercise_live(Db::new(backend)).await;
-        }
-        let pool = PgPoolOptions::new()
-            .max_connections(1)
-            .connect_with(options.database(&name))
-            .await
-            .map_err(driver_error)?;
-        let db = Db::new(PgBackend::from_pool(pool.clone()));
-        let result = exercise_live(db).await;
-        pool.close().await;
-        result
+        let options = NativePgOptions {
+            max_connections: 1,
+            ..NativePgOptions::default()
+        };
+        let scoped = with_database(&url, &name)?;
+        let backend = NativePgBackend::connect_with(&scoped, options).await?;
+        exercise_live(Db::new(backend)).await
     }
     .await;
-    let cleanup = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
-        .execute(&admin)
-        .await
-        .map_err(driver_error);
-    admin.close().await;
+    let cleanup = admin
+        .execute_script(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .await;
     result?;
     cleanup?;
     Ok(())
 }
 
-#[cfg(feature = "mysql")]
+#[cfg(feature = "mysql-native")]
 #[tokio::test]
 #[ignore = "requires a MySQL service and MYSQL_URL with CREATE DATABASE"]
 async fn mysql_scope_contract() -> Result<(), OrmError> {
-    use siderite_backends::mysql::MySqlBackend;
-    use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
+    use siderite_backends::mysql::native::{NativeMySqlBackend, NativeMySqlOptions};
+    use siderite_orm::Executor as _;
 
     let url = required_url("MYSQL_URL")?;
-    let admin = MySqlPoolOptions::new()
-        .max_connections(1)
-        .connect(&url)
-        .await
-        .map_err(driver_error)?;
+    let admin = NativeMySqlBackend::connect(&url).await?;
     let name = format!("siderite_scopes_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .execute(&admin)
-        .await
-        .map_err(driver_error)?;
+    admin
+        .execute_script(&format!("CREATE DATABASE {name}"))
+        .await?;
     let result = async {
-        #[cfg(feature = "mysql-native")]
-        if std::env::var_os("SIDERITE_TEST_NATIVE_MYSQL").is_some() {
-            use siderite_backends::mysql::native::{NativeMySqlBackend, NativeMySqlOptions};
-            let (server, _) = url
-                .rsplit_once('/')
-                .ok_or_else(|| QueryError::InvalidPlan("missing database in URL".into()))?;
-            let options = NativeMySqlOptions {
-                max_connections: 1,
-                ..NativeMySqlOptions::default()
-            };
-            let backend =
-                NativeMySqlBackend::connect_with(&format!("{server}/{name}"), options).await?;
-            let result = exercise_live(Db::new(backend.clone())).await;
-            let closed = backend.close().await;
-            result?;
-            closed?;
-            return Ok(());
-        }
-        let options = url.parse::<MySqlConnectOptions>().map_err(driver_error)?;
-        let pool = MySqlPoolOptions::new()
-            .max_connections(1)
-            .connect_with(options.database(&name))
-            .await
-            .map_err(driver_error)?;
-        let db = Db::new(MySqlBackend::from_pool(pool.clone()));
-        let result = exercise_live(db).await;
-        pool.close().await;
-        result
+        let options = NativeMySqlOptions {
+            max_connections: 1,
+            ..NativeMySqlOptions::default()
+        };
+        let scoped = with_database(&url, &name)?;
+        let backend = NativeMySqlBackend::connect_with(&scoped, options).await?;
+        let result = exercise_live(Db::new(backend.clone())).await;
+        let closed = backend.close().await;
+        result?;
+        closed.map_err(OrmError::from)
     }
     .await;
-    let cleanup = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
-        .execute(&admin)
-        .await
-        .map_err(driver_error);
-    admin.close().await;
+    let cleanup = admin.execute_script(&format!("DROP DATABASE {name}")).await;
+    let closed = admin.close().await;
     result?;
     cleanup?;
+    closed?;
     Ok(())
 }
