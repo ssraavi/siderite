@@ -47,6 +47,7 @@ mod secret_files;
 pub mod seed;
 mod services;
 pub mod settings;
+mod sql;
 mod standalone;
 mod status;
 mod target;

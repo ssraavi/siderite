@@ -1,10 +1,12 @@
 //! Canonical ORM values on mysql_async's prepared-statement protocol.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
-use mysql_async::consts::ColumnType;
+use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::{Column, Value as Wire};
 use rust_decimal::Decimal;
+use siderite_orm::typed::{ColumnInfo, Describe, Kind};
 use siderite_orm::{QueryError, Row, Value};
+use std::sync::Arc;
 
 /// Bind an owned value without changing canonical storage.
 ///
@@ -56,29 +58,97 @@ fn date(date: NaiveDate, time: NaiveTime) -> Result<Wire, QueryError> {
     ))
 }
 
-/// Move native row cells into canonical values using column metadata.
+/// Move the cells of a fully received result set into canonical rows.
+///
+/// The column names are copied once for the whole set, not once per row.
 ///
 /// Args:
-///     row: Fully received native row.
+///     rows: Native rows of one statement.
 ///
 /// Returns:
-///     Decoded row, or an explicit unsupported/invalid value error.
-pub(super) fn decode(mut row: mysql_async::Row) -> Result<Row, QueryError> {
-    let columns = row.columns();
+///     Decoded rows sharing one header, or an explicit unsupported/invalid
+///     value error naming its column.
+pub(super) fn decode_rows(rows: Vec<mysql_async::Row>) -> Result<Vec<Row>, QueryError> {
+    let Some(first) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    let columns = first.columns();
+    let names: Arc<[String]> = columns
+        .iter()
+        .map(|column| column.name_str().into_owned())
+        .collect();
+    rows.into_iter()
+        .map(|row| decode(row, &columns, &names))
+        .collect()
+}
+
+/// Decode one row against its result set's columns and header.
+fn decode(
+    mut row: mysql_async::Row,
+    columns: &[Column],
+    names: &Arc<[String]>,
+) -> Result<Row, QueryError> {
     let mut values = Vec::with_capacity(columns.len());
     for (index, column) in columns.iter().enumerate() {
-        let name = column.name_str().into_owned();
+        let name = || names[index].as_str();
         let cell = row
             .take::<Wire, _>(index)
-            .ok_or_else(|| QueryError::Decode {
-                column: name.clone(),
-                reason: "missing native result cell".into(),
-            })?;
+            .ok_or_else(|| decode_error(name(), "missing native result cell".into()))?;
         let decoded = decode_cell(column, cell);
-        let value = decoded.map_err(|reason| decode_error(&name, reason))?;
-        values.push((name, value));
+        values.push(decoded.map_err(|reason| decode_error(name(), reason))?);
     }
-    Ok(Row::new(values))
+    Ok(Row::with_columns(Arc::clone(names), values))
+}
+
+/// What the SQL macros learn from a prepared statement: no parameter types
+/// (MySQL reports none), and for each column its value family and the
+/// server's `NOT NULL` flag, which already accounts for outer joins and
+/// aggregates.
+pub(super) fn describe(statement: &mysql_async::Statement) -> Describe {
+    let columns = statement
+        .columns()
+        .iter()
+        .map(|column| ColumnInfo {
+            name: column.name_str().into_owned(),
+            kind: kind_of(column),
+            nullable: !column.flags().contains(ColumnFlags::NOT_NULL_FLAG),
+        })
+        .collect();
+    Describe {
+        params: vec![Kind::Unknown; usize::from(statement.num_params())],
+        columns,
+    }
+}
+
+/// The value family a column decodes to, as [`decode_cell`] decodes it.
+fn kind_of(column: &Column) -> Kind {
+    use ColumnType::*;
+    match column.column_type() {
+        MYSQL_TYPE_TINY if column.column_length() == 1 => Kind::Bool,
+        kind if numeric(kind) => Kind::Int,
+        MYSQL_TYPE_FLOAT | MYSQL_TYPE_DOUBLE => Kind::Float,
+        MYSQL_TYPE_DECIMAL | MYSQL_TYPE_NEWDECIMAL => Kind::Decimal,
+        MYSQL_TYPE_JSON => Kind::Json,
+        MYSQL_TYPE_STRING
+        | MYSQL_TYPE_VAR_STRING
+        | MYSQL_TYPE_VARCHAR
+        | MYSQL_TYPE_TINY_BLOB
+        | MYSQL_TYPE_BLOB
+        | MYSQL_TYPE_MEDIUM_BLOB
+        | MYSQL_TYPE_LONG_BLOB
+        | MYSQL_TYPE_ENUM
+        | MYSQL_TYPE_SET => {
+            if column.character_set() == 63 {
+                Kind::Bytes
+            } else {
+                Kind::Text
+            }
+        }
+        MYSQL_TYPE_DATE => Kind::Date,
+        MYSQL_TYPE_DATETIME | MYSQL_TYPE_TIMESTAMP => Kind::Timestamp,
+        MYSQL_TYPE_TIME => Kind::Time,
+        _ => Kind::Unknown,
+    }
 }
 
 fn decode_cell(column: &Column, cell: Wire) -> Result<Value, String> {

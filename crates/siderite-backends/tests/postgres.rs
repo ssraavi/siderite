@@ -4,21 +4,19 @@
 //! with the documented service URL to run them; missing configuration fails.
 //! Each test owns a disposable schema/database or a unique Redis namespace.
 //! Shared application data and Redis FLUSH commands are not used.
-#![cfg(feature = "postgres")]
+#![cfg(feature = "postgres-native")]
 #![allow(clippy::unwrap_used)]
 
 mod common;
 
 use common::{Author, Book, Event, Tag, seed, titles};
-use siderite_backends::postgres::PgBackend;
+use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+use siderite_orm::Executor as _;
 use siderite_orm::functions::case;
 use siderite_orm::{
     ArrayAgg, BackendError, Count, Db, Expr, IsolationLevel, Model, ModelOps, OrmError, Relation,
     RowNumber, StdDev, Sum, Value, params,
 };
-use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use std::str::FromStr;
 
 const SCHEMA: &str = "
     CREATE TABLE teams (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL);
@@ -48,7 +46,7 @@ const SCHEMA: &str = "
 /// A database handle on a private schema, dropped by [`cleanup`](Self::cleanup).
 struct TestDb {
     db: Db,
-    admin: PgPool,
+    admin: NativePgBackend,
     schema: String,
 }
 
@@ -61,33 +59,25 @@ impl TestDb {
             panic!("live postgres tests require DATABASE_URL");
         };
         let schema = format!("siderite_test_{}", uuid::Uuid::new_v4().simple());
-        let admin = PgPool::connect(&url).await.unwrap();
-        sqlx::query(&format!("CREATE SCHEMA {schema}"))
-            .execute(&admin)
+        let admin = NativePgBackend::connect(&url).await.unwrap();
+        admin
+            .execute_script(&format!("CREATE SCHEMA {schema}"))
             .await
             .unwrap();
-        let options = PgConnectOptions::from_str(&url)
-            .unwrap()
-            .options([("search_path", schema.as_str())]);
-        let pool = PgPoolOptions::new()
-            .max_connections(4)
-            .after_connect(|conn, _| {
-                Box::pin(async move {
-                    sqlx::Executor::execute(&mut *conn, "SET TIME ZONE 'UTC'").await?;
-                    Ok(())
-                })
-            })
-            .connect_with(options)
-            .await
-            .unwrap();
-        let db = Db::new(PgBackend::from_pool(pool));
+        let options = NativePgOptions {
+            max_connections: 4,
+            session_setup: vec![format!("SET search_path TO {schema}")],
+            ..NativePgOptions::default()
+        };
+        let backend = NativePgBackend::connect_with(&url, options).await.unwrap();
+        let db = Db::new(backend);
         db.execute_script(SCHEMA).await.unwrap();
         Some(Self { db, admin, schema })
     }
 
     async fn cleanup(self) {
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
-            .execute(&self.admin)
+        self.admin
+            .execute_script(&format!("DROP SCHEMA {} CASCADE", self.schema))
             .await
             .unwrap();
     }
@@ -111,8 +101,9 @@ async fn instance_operations_and_timestamps() {
     assert_eq!(copy.body, "edited");
     assert_eq!(note.delete(db).await.unwrap(), 1);
 
-    // SQLx caches prepared statements by SQL text: a NULL first, a value later,
-    // must not reuse a statement whose parameter type was inferred from NULL.
+    // Prepared statements are cached per connection: a NULL first, a value
+    // later, must not reuse a statement whose parameter type was inferred
+    // from NULL.
     let mut without_age = Author::new("first", None);
     without_age.save(db).await.unwrap();
     let mut with_age = Author::new("second", Some(3));
@@ -486,5 +477,27 @@ async fn cursor_pages_follow_the_contract_and_join_cleanly() {
     let rest = rest.await.unwrap();
     let all = joined().all().await.unwrap();
     assert_eq!([first.items, rest.items].concat(), all);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit DATABASE_URL and an isolated live service"]
+async fn arrays_keep_null_elements() {
+    let Some(t) = TestDb::open().await else {
+        return;
+    };
+    let sql = "SELECT ARRAY[1, NULL, 3]::int4[] AS ints, \
+               ARRAY['a', NULL]::text[] AS texts";
+    let rows = t.db.raw_sql(sql, vec![]).await.unwrap();
+    let row = &rows.rows[0];
+    let json = |name: &str| row.get(name).cloned();
+    assert_eq!(
+        json("ints"),
+        Some(Value::Json(serde_json::json!([1, null, 3])))
+    );
+    assert_eq!(
+        json("texts"),
+        Some(Value::Json(serde_json::json!(["a", null])))
+    );
     t.cleanup().await;
 }

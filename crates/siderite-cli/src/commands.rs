@@ -429,6 +429,18 @@ pub const COMMANDS: &[Command] = &[
         )
     },
     Command {
+        runner: Runner::Tool,
+        needs: Needs::Package,
+        mutates: &[Mutation::ProjectFiles, Mutation::BuildArtifacts],
+        live: Live::Always,
+        ..cmd(
+            "sql prepare",
+            Group::App,
+            "sql prepare [--check]",
+            "Refresh the query! offline cache",
+        )
+    },
+    Command {
         live: Live::Always,
         ..cmd(
             "dbshell",

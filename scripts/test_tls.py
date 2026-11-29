@@ -66,7 +66,10 @@ def certificates(folder):
     ])
 
 
-def start(name, image, port, folder, user, arguments, environment=None):
+def start(
+    name, image, port, folder, user, arguments, environment=None,
+    greeting=False,
+):
     """Start one named service with private keys copied to its own filesystem.
 
     Args:
@@ -77,6 +80,9 @@ def start(name, image, port, folder, user, arguments, environment=None):
         user: Service account owning private key copies.
         arguments: Arguments for the image entrypoint after key preparation.
         environment: Optional container environment dictionary.
+        greeting: Wait until the service sends its first bytes (MySQL greets
+            clients), not just until the port accepts: Docker's userland
+            proxy accepts before the service listens.
 
     Returns:
         Published port after the TCP listener becomes available.
@@ -104,10 +110,15 @@ def start(name, image, port, folder, user, arguments, environment=None):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
-            with socket.create_connection(("127.0.0.1", host_port), 0.2):
-                return host_port
+            with socket.create_connection(("127.0.0.1", host_port), 0.2) as s:
+                if not greeting:
+                    return host_port
+                s.settimeout(2)
+                if s.recv(1):
+                    return host_port
         except OSError:
-            time.sleep(0.2)
+            pass
+        time.sleep(0.2)
     raise RuntimeError(f"fixture listener did not start: {name}")
 
 
@@ -145,7 +156,7 @@ def main():
                 "mysqld", "--ssl-ca=/tmp/ca.pem",
                 "--ssl-cert=/tmp/server.pem", "--ssl-key=/tmp/server.key",
                 "--require-secure-transport=ON",
-            ], {"MYSQL_ROOT_PASSWORD": password})
+            ], {"MYSQL_ROOT_PASSWORD": password}, greeting=True)
             name = f"siderite-tls-redis-{fixture_id}"
             names.append(name)
             redis = start(name, "redis:7-alpine", 6379, folder, "redis", [
@@ -170,10 +181,6 @@ def main():
                 "SIDERITE_TLS_PG": (
                     f"postgres://postgres:{password}@localhost:{pg}/postgres"
                     f"?sslmode=verify-full&sslrootcert={folder}/ca.pem"
-                ),
-                "SIDERITE_TLS_MYSQL": (
-                    f"mysql://root:{password}@localhost:{mysql}/mysql"
-                    f"?ssl-mode=VERIFY_IDENTITY&ssl-ca={folder}/ca.pem"
                 ),
                 "SIDERITE_TLS_NATIVE": (
                     f"mysql://root:{password}@localhost:{mysql}/mysql"

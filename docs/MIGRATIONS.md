@@ -112,28 +112,23 @@ python3 -m unittest discover -s benchmarks -p 'test_*.py'
 
 ## Native MySQL driver diagnostics
 
-[mysql_driver_probe](mysql_driver_probe/README.md) compares SQLx with pinned
-mysql_async using the same prepared INSERT, independent autocommit,
-connection count and session setup. It verifies every returned ID and row
-through an independent connection. Default-reset and retained-session modes
-are separate profiles; held connections isolate checkout/release cost.
+The `mysql_driver_probe` crate, which compared SQLx with pinned mysql_async
+on the same prepared INSERT, was removed with the SQLx backends; its
+evidence stays under `benchmarks/evidence/native-mysql-20261002/` and the
+source in git history.
 
-This driver experiment predates the experimental native ORM adapter. It is
-not a FastAPI comparison. Its live cancellation/reuse contract participates
-in the workspace's ignored live-test suite.
+## Native MySQL HTTP profile
 
-## Experimental native MySQL HTTP profile
-
-Build the benchmark with the opt-in adapter, then select it explicitly:
+Native MySQL is the only MySQL driver:
 
 ```bash
-cargo build --release -p siderite_todo --features mysql-native
+cargo build --release -p siderite_todo
 python3 benchmarks/run_benchmarks.py --suite db --db mysql \
-  --mysql-driver native --todo-operation insert --runs 5 --min-seconds 10
+  --todo-operation insert --runs 5 --min-seconds 10
 ```
 
-Provide `MYSQL_URL` for a dedicated disposable database. `--mysql-driver
-sqlx` selects the compatibility control. `--todo-operation` supports `all`,
+Provide `MYSQL_URL` for a dedicated disposable database. `--todo-operation`
+supports `all`,
 `insert` and `reads`. Both SQL MySQL profiles warm the full configured pool;
 the native adapter warms again after schema setup retires a raw connection.
 

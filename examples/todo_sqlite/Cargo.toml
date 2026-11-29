@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 siderite-web.workspace = true
 siderite-cli.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite"] }
+siderite-backends = { workspace = true, features = ["sqlite-native"] }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

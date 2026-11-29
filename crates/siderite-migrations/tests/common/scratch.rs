@@ -26,10 +26,11 @@ pub struct ScratchDb {
     url: String,
 }
 
-/// Pool for the server that owns the scratch database.
-enum Admin {
-    MySql(sqlx::MySqlPool),
-    Postgres(sqlx::PgPool),
+/// Connection to the server that owns the scratch database, and the
+/// statement that drops it.
+struct Admin {
+    backend: std::sync::Arc<dyn siderite_orm::Backend>,
+    drop_sql: String,
 }
 
 impl ScratchDb {
@@ -46,20 +47,22 @@ impl ScratchDb {
             .into());
         };
         let name = format!("siderite_mig_{}", Uuid::new_v4().simple());
-        let admin = sqlx::MySqlPool::connect(&url).await.map_err(err)?;
-        sqlx::query(&format!("CREATE DATABASE `{name}`"))
-            .execute(&admin)
-            .await
-            .map_err(err)?;
+        let admin = super::backend::connect_mysql(&url).await?;
+        admin
+            .execute_script(&format!("CREATE DATABASE `{name}`"))
+            .await?;
         let url = database_url(&url, &name);
-        let db = Db::new(
-            siderite_backends::mysql::MySqlBackend::connect(&url)
+        let db = Db::from_arc(
+            super::backend::connect_mysql(&url)
                 .await
                 .map_err(siderite_orm::OrmError::Backend)?,
         );
         Ok(Some(Self {
             db,
-            admin: Admin::MySql(admin),
+            admin: Admin {
+                backend: admin,
+                drop_sql: format!("DROP DATABASE `{name}`"),
+            },
             name,
             url,
         }))
@@ -78,20 +81,24 @@ impl ScratchDb {
             .into());
         };
         let name = format!("siderite_mig_{}", Uuid::new_v4().simple());
-        let admin = sqlx::PgPool::connect(&url).await.map_err(err)?;
-        sqlx::query(&format!("CREATE DATABASE \"{name}\""))
-            .execute(&admin)
-            .await
-            .map_err(err)?;
+        let admin = super::backend::connect_postgres(&url).await?;
+        admin
+            .execute_script(&format!("CREATE DATABASE \"{name}\""))
+            .await?;
         let url = database_url(&url, &name);
-        let db = Db::new(
-            siderite_backends::postgres::PgBackend::connect(&url)
+        let db = Db::from_arc(
+            super::backend::connect_postgres(&url)
                 .await
                 .map_err(siderite_orm::OrmError::Backend)?,
         );
         Ok(Some(Self {
             db,
-            admin: Admin::Postgres(admin),
+            admin: Admin {
+                backend: admin,
+                // `WITH (FORCE)` ends the test's own pool sessions, which
+                // otherwise keep the database "in use".
+                drop_sql: format!("DROP DATABASE \"{name}\" WITH (FORCE)"),
+            },
             name,
             url,
         }))
@@ -107,28 +114,12 @@ impl ScratchDb {
     /// # Errors
     /// Returns backend errors when the server cannot drop the database.
     pub async fn cleanup(self) -> Result<(), siderite_orm::OrmError> {
-        match &self.admin {
-            Admin::MySql(pool) => {
-                sqlx::query(&format!("DROP DATABASE `{}`", self.name))
-                    .execute(pool)
-                    .await
-                    .map_err(err)?;
-            }
-            Admin::Postgres(pool) => {
-                // `WITH (FORCE)` terminates the test's own pool sessions,
-                // which otherwise keep the database "in use".
-                sqlx::query(&format!("DROP DATABASE \"{}\" WITH (FORCE)", self.name))
-                    .execute(pool)
-                    .await
-                    .map_err(err)?;
-            }
-        }
+        self.admin
+            .backend
+            .execute_script(&self.admin.drop_sql)
+            .await?;
         Ok(())
     }
-}
-
-fn err(e: sqlx::Error) -> siderite_orm::OrmError {
-    siderite_orm::OrmError::Backend(siderite_orm::BackendError::Connection(e.to_string()))
 }
 
 /// `server/name`, replacing any database in `url`. The caller only reaches

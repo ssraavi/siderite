@@ -5,7 +5,7 @@
 use siderite::orm::router::DatabaseRouter;
 use siderite::orm::{Databases, Db, ModelMeta, ModelOps, OrmError, QueryError};
 use siderite::prelude::*;
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::sqlite::native::NativeSqliteBackend;
 
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(table = "books", ordering = ["title"])]
@@ -28,7 +28,11 @@ const SCHEMA: &str =
      CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);";
 
 async fn sqlite() -> Db {
-    let db = Db::new(SqliteBackend::connect("sqlite::memory:").await.unwrap());
+    let db = Db::new(
+        NativeSqliteBackend::connect("sqlite::memory:")
+            .await
+            .unwrap(),
+    );
     db.execute_script(SCHEMA).await.unwrap();
     db
 }

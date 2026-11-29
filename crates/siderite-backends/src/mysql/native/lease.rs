@@ -68,6 +68,19 @@ impl Lease {
     }
 }
 
+impl Lease {
+    /// Describe `sql` for the SQL macros: prepare it without running it.
+    ///
+    /// # Errors
+    /// The server's error for invalid SQL.
+    pub(super) async fn describe(&mut self, sql: &str) -> Reply<siderite_orm::typed::Describe> {
+        let mut flight = self.flight()?;
+        let prepared = flight.connection()?.prep(sql).await;
+        flight.finish(&prepared);
+        Ok(codec::describe(&prepared.map_err(error)?))
+    }
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
         if (self.retire || self.in_transaction)
@@ -118,11 +131,7 @@ impl MySqlIo for Lease {
         // Decoding happens after the entire protocol response drains. A
         // decode error must not strand a result set or break rollback.
         flight.finish(&result);
-        let rows = result
-            .map_err(error)?
-            .into_iter()
-            .map(codec::decode)
-            .collect::<Result<_, _>>()?;
+        let rows = codec::decode_rows(result.map_err(error)?)?;
         Ok(QueryResult { rows })
     }
 

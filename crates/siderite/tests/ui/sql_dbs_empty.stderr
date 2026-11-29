@@ -1,0 +1,5 @@
+error: expected at least one alias in `dbs = [...]`
+ --> tests/ui/sql_dbs_empty.rs:3:30
+  |
+3 |     let _ = siderite::query!(dbs = [], "SELECT 1");
+  |                              ^^^

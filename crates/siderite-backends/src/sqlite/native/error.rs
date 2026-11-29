@@ -1,8 +1,7 @@
-//! Driver errors classified like
-//! [`shared::map_error`](crate::shared::map_error) classifies SQLx's SQLite
-//! errors, with the same messages.
+//! Driver errors, classified and worded as the former SQLx-based backend
+//! reported them, so callers matching on them keep working.
 //!
-//! SQLx reports a constraint violation for the extended result codes of
+//! A constraint violation is reported for the extended result codes of
 //! unique and primary-key, foreign-key and check constraints; every other
 //! failure, `NOT NULL` violations included, is a database error formatted as
 //! `error returned from database: (code: N) message`.

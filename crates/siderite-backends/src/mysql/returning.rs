@@ -2,7 +2,7 @@
 
 use super::io::{MySqlIo, WriteDone};
 use super::metadata::{TableInfo, get};
-use crate::shared::affected_result;
+use crate::results::affected_result;
 use crate::sql::{CompiledQuery, MySql};
 use crate::sql::{compile, compile_write_bare};
 use siderite_orm::InsertPlan;

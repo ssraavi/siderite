@@ -1,5 +1,5 @@
 //! Prefetch uses the target compiler's remaining bind capacity.
-#![cfg(feature = "sqlite")]
+#![cfg(feature = "sqlite-native")]
 
 mod common;
 
