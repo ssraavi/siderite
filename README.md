@@ -164,8 +164,10 @@ Guides: [configuration](https://jraavis.github.io/siderite/guides/production/con
 Backends other than SQLite use Cargo features: `postgres`, `mysql`,
 `mongodb` and `redis`. SQLite defaults to the native, in-process
 `NativeSqliteBackend` (`sqlite-native`); the SQLx-based `SqliteBackend` is
-opt-in (`sqlite`). For MySQL, `mysql-native` (`NativeMySqlBackend`) is the
-faster driver without SQLx; `mysql` adds the SQLx-based `MySqlBackend`. Live tests are ignored in ordinary test runs; explicitly
+opt-in (`sqlite`). For MySQL and PostgreSQL, `mysql-native`
+(`NativeMySqlBackend`) and `postgres-native` (`NativePgBackend`) are the
+faster drivers without SQLx; `mysql` and `postgres` add the SQLx-based
+`MySqlBackend` and `PgBackend`. Live tests are ignored in ordinary test runs; explicitly
 selected live tests require their service configuration and fail if it is
 missing. Setting a URL alone does not enable ignored tests.
 

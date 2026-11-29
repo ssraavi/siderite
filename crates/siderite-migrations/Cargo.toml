@@ -32,4 +32,6 @@ uuid.workspace = true
 [dev-dependencies.siderite-backends]
 workspace = true
 # `tls`: limited MySQL roles in lock_live.rs log in over TLS.
-features = ["sqlite", "mysql", "mysql-native", "postgres", "tls"]
+features = [
+    "sqlite", "mysql", "mysql-native", "postgres", "postgres-native", "tls",
+]

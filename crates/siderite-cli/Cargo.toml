@@ -43,7 +43,8 @@ tracing.workspace = true
 
 [features]
 default = []
-postgres = ["siderite-backends/postgres"]
+# Native PostgreSQL (tokio-postgres): no SQLx.
+postgres = ["siderite-backends/postgres-native"]
 # `siderite mcp`: a read-only Model Context Protocol server on stdio.
 mcp = ["dep:rmcp"]
 # Native MySQL (mysql_async): no SQLx.

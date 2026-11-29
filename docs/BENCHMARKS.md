@@ -85,3 +85,8 @@ After native MySQL began sharing one column header per result set
 156 µs (SQLx) / 109 µs (native), `fetch_100` 234 / 172 µs, `insert_one`
 679 / 610 µs, `bulk_insert_100` 2.33 / 2.25 ms, `transaction` 972 /
 937 µs. Native MySQL now leads on every workload.
+
+PostgreSQL with the native backend (2026-11-29, same machine and settings),
+SQLx / native means: `get_by_pk` 146 / 106 µs, `fetch_100` 235 / 152 µs,
+`insert_one` 290 / 250 µs, `bulk_insert_100` 1.11 / 0.96 ms, `transaction`
+532 / 423 µs.

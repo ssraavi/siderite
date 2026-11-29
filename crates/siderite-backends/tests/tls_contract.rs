@@ -18,6 +18,36 @@ type RedisClient = redis::RedisResult<redis::Client>;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[cfg(feature = "mongodb")]
+/// Native PostgreSQL connects with `verify-full` over TLS, and refuses a
+/// host name the certificate does not name and an untrusted root.
+#[cfg(feature = "postgres-native")]
+async fn native_postgres(url: &str, ca: &str, wrong: &str) -> TestResult {
+    use siderite_backends::postgres::native::NativePgBackend;
+    let native = NativePgBackend::connect(url).await?;
+    let rows = native
+        .fetch_raw(
+            "SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()",
+            vec![],
+        )
+        .await?;
+    assert_eq!(
+        rows.rows.first().and_then(|r| r.get("ssl")),
+        Some(&Value::Bool(true))
+    );
+    for refused in [
+        url.replace("localhost", "127.0.0.1"),
+        url.replace(ca, wrong),
+    ] {
+        assert!(NativePgBackend::connect(&refused).await.is_err());
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "postgres-native"))]
+async fn native_postgres(_url: &str, _ca: &str, _wrong: &str) -> TestResult {
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "run with scripts/test_tls.py disposable verified services"]
 async fn tls_certificate_contracts_mongodb() -> TestResult {
@@ -78,6 +108,7 @@ async fn tls_certificate_contracts() -> TestResult {
         assert!(PgBackend::connect_with(&url, pool()).await.is_err());
     }
     drop(pg);
+    native_postgres(&pg_url, &ca_path, &wrong_path).await?;
     let pool = || {
         sqlx::mysql::MySqlPoolOptions::new()
             .max_connections(1)

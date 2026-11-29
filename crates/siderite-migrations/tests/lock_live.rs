@@ -607,7 +607,7 @@ struct TapTx {
 impl Tap {
     async fn new(ctx: &Ctx, armed: bool) -> Res<Self> {
         let inner: Arc<dyn Backend> = match ctx.engine {
-            Engine::Pg => Arc::new(PgBackend::connect(&ctx.url).await?),
+            Engine::Pg => common::backend::connect_postgres(&ctx.url).await?,
             Engine::My => common::backend::connect_mysql(&ctx.url).await?,
         };
         Ok(Self {

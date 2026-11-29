@@ -17,7 +17,8 @@ page covers how to connect, dialect notes, and Redis.
 |---|---|---|---|
 | SQLite (native) | `sqlite-native` (default) | `NativeSqliteBackend` | Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
 | SQLite (SQLx) | `sqlite` | `SqliteBackend` | Opt-in; same capabilities as `NativeSqliteBackend` |
-| PostgreSQL | `postgres` | `PgBackend` | Live suite against `postgres:17` |
+| PostgreSQL (native) | `postgres-native` | `NativePgBackend` | tokio-postgres, no SQLx; live suite against `postgres:17` |
+| PostgreSQL (SQLx) | `postgres` | `PgBackend` | Live suite against `postgres:17` |
 | MySQL 8 | `mysql` | `MySqlBackend` | 8.0.31+; live suite against `mysql:8.4` |
 | MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |
 | Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |
@@ -194,6 +195,35 @@ Native URL settings use the pinned driver's syntax. The adapter passes the
 live MySQL, TLS and migration crash/lock/recovery suites, survives a server
 restart (the call in flight fails; later calls reconnect), and is faster
 than the SQLx adapter on every `drivers` benchmark.
+
+### Native PostgreSQL
+
+Enable `postgres-native` on `siderite-backends` for
+`postgres::native::{NativePgBackend, NativePgOptions}`, on tokio-postgres
+without SQLx; `any::connect` prefers it over the SQLx `PgBackend`. It binds,
+decodes and classifies errors like `PgBackend` and passes the same live
+PostgreSQL, transaction-scope, TLS and migration crash/lock/recovery
+suites. Statements are prepared once per connection and cached
+(`statement_cache`, default 100); a transaction starts with one
+`BEGIN ISOLATION LEVEL ...`; models decode straight from driver rows. A
+call cancelled mid-flight retires its connection, and nothing is retried
+after a transport error: after a server restart the call in flight fails
+and later calls reconnect. TLS is always built in: `sslmode` follows libpq
+(`prefer` and `require` encrypt without checking the certificate,
+`verify-ca` checks the chain, `verify-full` also the host name), with
+`sslrootcert` or the bundled Mozilla roots.
+
+```rust
+use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+use siderite::orm::Db;
+
+let backend = NativePgBackend::connect_with(
+    "postgres://app:secret@db/app?sslmode=verify-full",
+    NativePgOptions { max_connections: 20, ..NativePgOptions::default() },
+)
+.await?;
+let db = Db::new(backend);
+```
 
 ## MongoDB
 

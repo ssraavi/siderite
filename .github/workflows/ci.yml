@@ -97,6 +97,8 @@ jobs:
           - mongodb,redis,tls
           - sqlite,postgres,mysql
           - postgres,mysql-native
+          - postgres-native
+          - sqlite-native,postgres-native,mysql-native
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,12 +216,19 @@ jobs:
           --test mysql --test transaction_scopes -- --include-ignored
         env:
           SIDERITE_TEST_NATIVE_MYSQL: "1"
-      - name: Run the live migration suites on native MySQL
+      - name: Exercise the native PostgreSQL ORM with the same live contracts
+        run: >-
+          cargo test -p siderite-backends --all-features --locked
+          --test postgres --test transaction_scopes -- --include-ignored
+        env:
+          SIDERITE_TEST_NATIVE_POSTGRES: "1"
+      - name: Run the live migration suites on the native drivers
         run: >-
           cargo test -p siderite-migrations --locked -- --include-ignored
           --test-threads=1 --skip recovery_child
         env:
           SIDERITE_TEST_NATIVE_MYSQL: "1"
+          SIDERITE_TEST_NATIVE_POSTGRES: "1"
       - if: always()
         run: rm -rf target/tests
 

@@ -23,7 +23,7 @@ pub mod connection_init;
 pub mod mongodb;
 #[cfg(any(feature = "mysql", feature = "mysql-native"))]
 pub mod mysql;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "postgres-native"))]
 pub mod postgres;
 #[cfg(feature = "redis")]
 pub mod redis;
@@ -31,6 +31,7 @@ pub mod redis;
     feature = "sqlite",
     feature = "sqlite-native",
     feature = "postgres",
+    feature = "postgres-native",
     feature = "mysql",
     feature = "mysql-native"
 ))]
@@ -40,3 +41,5 @@ mod shared;
 pub mod sql;
 #[cfg(any(feature = "sqlite", feature = "sqlite-native"))]
 pub mod sqlite;
+#[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]
+mod url_query;

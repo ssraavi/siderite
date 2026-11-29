@@ -66,6 +66,11 @@ impl TestDb {
             .execute(&admin)
             .await
             .unwrap();
+        if native() {
+            let db = native_db(&url, &schema).await;
+            db.execute_script(SCHEMA).await.unwrap();
+            return Some(Self { db, admin, schema });
+        }
         let options = PgConnectOptions::from_str(&url)
             .unwrap()
             .options([("search_path", schema.as_str())]);
@@ -94,6 +99,29 @@ impl TestDb {
         .await
         .unwrap();
     }
+}
+
+/// Whether `SIDERITE_TEST_NATIVE_POSTGRES=1` runs the suite on the native
+/// backend.
+fn native() -> bool {
+    std::env::var("SIDERITE_TEST_NATIVE_POSTGRES").as_deref() == Ok("1")
+}
+
+/// The native backend on `schema`.
+#[cfg(feature = "postgres-native")]
+async fn native_db(url: &str, schema: &str) -> Db {
+    use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+    let options = NativePgOptions {
+        max_connections: 4,
+        session_setup: vec![format!("SET search_path TO {schema}")],
+        ..NativePgOptions::default()
+    };
+    Db::new(NativePgBackend::connect_with(url, options).await.unwrap())
+}
+
+#[cfg(not(feature = "postgres-native"))]
+async fn native_db(_url: &str, _schema: &str) -> Db {
+    panic!("SIDERITE_TEST_NATIVE_POSTGRES=1 needs `--features postgres-native`");
 }
 
 #[tokio::test]

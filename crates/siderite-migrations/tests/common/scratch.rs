@@ -84,8 +84,8 @@ impl ScratchDb {
             .await
             .map_err(err)?;
         let url = database_url(&url, &name);
-        let db = Db::new(
-            siderite_backends::postgres::PgBackend::connect(&url)
+        let db = Db::from_arc(
+            super::backend::connect_postgres(&url)
                 .await
                 .map_err(siderite_orm::OrmError::Backend)?,
         );

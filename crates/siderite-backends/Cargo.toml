@@ -35,6 +35,35 @@ version = "0.43"
 optional = true
 features = ["bundled"]
 
+[dependencies.bytes]
+version = "1"
+optional = true
+
+[dependencies.tokio-postgres]
+version = "0.7.18"
+optional = true
+default-features = false
+features = [
+    "runtime", "with-chrono-0_4", "with-uuid-1", "with-serde_json-1",
+]
+
+# TLS for native PostgreSQL (always built in, like native MySQL's).
+[dependencies.rustls]
+version = "0.23"
+optional = true
+default-features = false
+features = ["ring", "std", "tls12"]
+
+[dependencies.tokio-rustls]
+version = "0.26"
+optional = true
+default-features = false
+features = ["ring", "tls12"]
+
+[dependencies.webpki-roots]
+version = "1"
+optional = true
+
 [dependencies.mysql_async]
 version = "=0.37.1"
 optional = true
@@ -56,6 +85,12 @@ sqlite = [
 # Independent of `sqlite`: no SQLx. With both, SQLite is linked once.
 sqlite-native = ["dep:rusqlite"]
 postgres = ["dep:sqlx", "sqlx/postgres"]
+# Native PostgreSQL (tokio-postgres): no SQLx.
+postgres-native = [
+    "dep:tokio-postgres", "dep:bytes", "dep:chrono", "dep:rust_decimal",
+    "rust_decimal/db-tokio-postgres", "dep:serde_json", "dep:uuid",
+    "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots",
+]
 mysql = ["dep:sqlx", "sqlx/mysql"]
 # Independent of `mysql`: no SQLx.
 mysql-native = [

@@ -8,6 +8,7 @@ support does not choose a verifying mode or authenticate an arbitrary peer.
 | Adapter | Verified configuration |
 |---|---|
 | SQLx PostgreSQL | URL `sslmode=verify-full`; `sslrootcert` for a private CA |
+| Native PostgreSQL | Same URL settings; TLS always built in (`postgres-native`) |
 | SQLx MySQL | URL `ssl-mode=VERIFY_IDENTITY`; `ssl-ca` for a private CA |
 | Native MySQL | `connect_options(Opts, limits)` with `SslOpts` and roots |
 | Redis | `rediss://`; configured Client roots via `RedisStore::connect_with` |

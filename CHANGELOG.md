@@ -3,6 +3,18 @@
 ## [Unreleased]
 
 ### Added
+- **PostgreSQL:** `postgres-native` adds `postgres::native::NativePgBackend`
+  on tokio-postgres, without SQLx: a bounded pool, a per-connection LRU
+  cache of prepared statements keyed by SQL and parameter types (stale
+  plans prepared again once), `BEGIN ISOLATION LEVEL` in one statement,
+  models decoded straight from driver rows, connections retired when a
+  call is cancelled mid-flight, and rustls TLS with libpq `sslmode`
+  semantics. It binds, decodes and classifies errors like `PgBackend`,
+  passes the live PostgreSQL, transaction-scope, TLS and migration
+  crash/lock/recovery suites (CI runs them on it), and beats `PgBackend`
+  on every `drivers` workload (a primary-key lookup 106 µs vs 146 µs, a
+  100-row fetch 152 µs vs 235 µs). `any::connect` and the CLI's `postgres`
+  feature use it, so the CLI no longer builds SQLx.
 - **Backends:** `siderite_backends::any::{connect, connect_backend}` pick
   the SQL backend a URL scheme names at runtime (the counterpart of SQLx's
   `AnyPool`), preferring native SQLite when it is built in; `url_scheme`

@@ -136,11 +136,6 @@ pub struct CrashBackend {
 }
 
 impl CrashBackend {
-    /// Wrap `inner` with `hook`.
-    pub fn new(inner: impl Backend, hook: Hook) -> Self {
-        Self::shared(Arc::new(inner), hook)
-    }
-
     /// Wrap a shared `inner` with `hook`.
     pub fn shared(inner: Arc<dyn Backend>, hook: Hook) -> Self {
         Self {

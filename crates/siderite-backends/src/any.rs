@@ -7,7 +7,7 @@
 //! | Scheme | Backend |
 //! |---|---|
 //! | `sqlite:` | `NativeSqliteBackend` (`sqlite-native`), else `SqliteBackend` (`sqlite`) |
-//! | `postgres://`, `postgresql://` | `PgBackend` (`postgres`) |
+//! | `postgres://`, `postgresql://` | `NativePgBackend` (`postgres-native`), else `PgBackend` (`postgres`) |
 //! | `mysql://`, `mariadb://` | `NativeMySqlBackend` (`mysql-native`), else `MySqlBackend` (`mysql`) |
 //!
 //! Every backend still compiles plans for its own dialect, so a
@@ -164,14 +164,20 @@ async fn sqlite(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Err(disabled(BackendKind::Sqlite, "sqlite-native"))
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(feature = "postgres-native")]
+async fn postgres(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
+    use crate::postgres::native::NativePgBackend;
+    Ok(Arc::new(NativePgBackend::connect(url).await?))
+}
+
+#[cfg(all(feature = "postgres", not(feature = "postgres-native")))]
 async fn postgres(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Ok(Arc::new(crate::postgres::PgBackend::connect(url).await?))
 }
 
-#[cfg(not(feature = "postgres"))]
+#[cfg(not(any(feature = "postgres", feature = "postgres-native")))]
 async fn postgres(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
-    Err(disabled(BackendKind::Postgres, "postgres"))
+    Err(disabled(BackendKind::Postgres, "postgres-native"))
 }
 
 #[cfg(feature = "mysql-native")]
@@ -192,7 +198,7 @@ async fn mysql(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
 
 #[cfg(not(all(
     any(feature = "sqlite", feature = "sqlite-native"),
-    feature = "postgres",
+    any(feature = "postgres", feature = "postgres-native"),
     any(feature = "mysql", feature = "mysql-native")
 )))]
 fn disabled(kind: BackendKind, feature: &'static str) -> AnyError {

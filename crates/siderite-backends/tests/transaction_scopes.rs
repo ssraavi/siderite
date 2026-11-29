@@ -306,6 +306,20 @@ async fn postgres_scope_contract() -> Result<(), OrmError> {
         .map_err(driver_error)?;
     let options = url.parse::<PgConnectOptions>().map_err(driver_error)?;
     let result = async {
+        #[cfg(feature = "postgres-native")]
+        if std::env::var_os("SIDERITE_TEST_NATIVE_POSTGRES").is_some() {
+            use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+            let (server, _) = url
+                .rsplit_once('/')
+                .ok_or_else(|| QueryError::InvalidPlan("missing database in URL".into()))?;
+            let options = NativePgOptions {
+                max_connections: 1,
+                ..NativePgOptions::default()
+            };
+            let backend =
+                NativePgBackend::connect_with(&format!("{server}/{name}"), options).await?;
+            return exercise_live(Db::new(backend)).await;
+        }
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect_with(options.database(&name))

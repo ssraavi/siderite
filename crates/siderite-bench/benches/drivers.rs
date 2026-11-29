@@ -21,6 +21,7 @@ use siderite::prelude::*;
 use siderite_backends::mysql::MySqlBackend;
 use siderite_backends::mysql::native::NativeMySqlBackend;
 use siderite_backends::postgres::PgBackend;
+use siderite_backends::postgres::native::NativePgBackend;
 use siderite_backends::sqlite::SqliteBackend;
 use siderite_backends::sqlite::native::NativeSqliteBackend;
 use std::hint::black_box;
@@ -158,12 +159,19 @@ async fn postgres_targets() -> Vec<Target> {
     let Ok(url) = std::env::var("DATABASE_URL") else {
         return Vec::new();
     };
-    let db = Db::new(PgBackend::connect(&url).await.unwrap());
-    prepare(&db, POSTGRES_SCHEMA).await;
-    vec![Target {
-        name: "postgres/sqlx",
-        db,
-    }]
+    let sqlx = Db::new(PgBackend::connect(&url).await.unwrap());
+    let native = Db::new(NativePgBackend::connect(&url).await.unwrap());
+    prepare(&sqlx, POSTGRES_SCHEMA).await;
+    vec![
+        Target {
+            name: "postgres/sqlx",
+            db: sqlx,
+        },
+        Target {
+            name: "postgres/native",
+            db: native,
+        },
+    ]
 }
 
 /// Every reachable backend, checked to answer the lookup identically.

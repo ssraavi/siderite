@@ -19,7 +19,10 @@ bench = false
 [dev-dependencies]
 axum.workspace = true
 siderite-web.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite", "sqlite-native", "mysql", "mysql-native", "postgres"] }
+siderite-backends = { workspace = true, features = [
+    "sqlite", "sqlite-native", "mysql", "mysql-native", "postgres",
+    "postgres-native",
+] }
 criterion = { workspace = true, features = ["async_tokio", "plotters", "html_reports"] }
 # Same rusqlite as siderite-backends; "bundled" matches what sqlx's
 # `sqlite-bundled` feature turns on, so there is one SQLite build.
