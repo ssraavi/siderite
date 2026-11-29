@@ -22,6 +22,7 @@ use super::pool::Lease;
 use super::{Dispatch, Res};
 use crate::results::{affected_result, returning_result};
 use crate::sqlite::param::Stored;
+use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::types::{Null, ValueRef};
 use rusqlite::{Batch, Connection, Statement};
 use siderite_orm::{BackendError, Cells, ExecResult, OrmError, QueryError};

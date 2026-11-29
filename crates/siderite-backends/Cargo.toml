@@ -27,10 +27,11 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
-# 0.32 shares libsqlite3-sys 0.30 with sqlx's `sqlite` feature, so there is
-# one SQLite build (`links = "sqlite3"` allows no other).
+# 0.43 uses libsqlite3-sys 0.40 (SQLite 3.54), inside the range sqlx 0.9.1
+# accepts, so `sqlite` and `sqlite-native` share one SQLite build
+# (`links = "sqlite3"` allows no other).
 [dependencies.rusqlite]
-version = "0.32"
+version = "0.43"
 optional = true
 features = ["bundled"]
 

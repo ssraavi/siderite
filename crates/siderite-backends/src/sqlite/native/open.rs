@@ -6,6 +6,7 @@
 //! with the same error messages, without depending on SQLx.
 
 use super::NativeSqliteOptions;
+use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::{Batch, Connection, OpenFlags};
 use siderite_orm::BackendError;
 use std::time::Duration;

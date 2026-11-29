@@ -55,6 +55,11 @@
   the native backend validates SQLite URLs itself, with SQLx's accepted
   forms and error messages. `sqlx` is now an optional dependency of
   `siderite-backends`, enabled by `sqlite`, `postgres` or `mysql`.
+- **SQLite:** rusqlite 0.43 and libsqlite3-sys 0.40 (bundled SQLite 3.54.1,
+  from 3.46.0). This fixes RUSTSEC-2026-0459 (uninitialized page-cache memory
+  with a `-wal` file of another page size); its cargo-deny exception is
+  removed. SQLx 0.9.1 accepts the same libsqlite3-sys, so both SQLite
+  backends still share one SQLite build.
 - **Backends:** SQLx 0.9.1 (from 0.8.6).
   - The `rsa` crate (RUSTSEC-2023-0071) is no longer in the dependency
     graph, so its cargo-deny exception is removed. SQLx MySQL therefore no
