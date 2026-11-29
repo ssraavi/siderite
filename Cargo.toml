@@ -15,8 +15,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/jraavis/siderite"
-authors = ["jraavis"]
+repository = "https://github.com/ssraavi/siderite"
+authors = ["ssraavi"]
 keywords = ["web", "framework", "orm", "openapi", "validation"]
 categories = ["web-programming::http-server", "database"]
 

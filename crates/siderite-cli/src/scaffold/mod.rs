@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 mod api;
 
-const GIT_DEP: &str = r#"git = "https://github.com/jraavis/siderite""#;
+const GIT_DEP: &str = r#"git = "https://github.com/ssraavi/siderite""#;
 
 /// Database engine for a new project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -28,7 +28,7 @@ From `siderite-orm`:
 
 From `siderite-validation`:
 
-`Schema`, `SchemaObject`, `SchemaRegistry`, `Validate`, `ValidationError`,
+`Change`, `Schema`, `SchemaObject`, `SchemaRegistry`, `Validate`, `ValidationError`,
 `ValidationResult`.
 
 Also: `chrono::{DateTime, Utc}` and `serde::{Deserialize, Serialize}`.
@@ -48,6 +48,7 @@ These stay behind explicit paths (they are still public):
 | `siderite::openapi` | OpenAPI model and `DocsConfig` |
 | `siderite::orm::signals` | `Signals`, `SignalEvent`, `Receiver` |
 | `siderite::receiver` | `#[receiver]` |
+| `siderite::query!`, `siderite::query_as!`, `siderite::query_scalar!`, `siderite::sql!`, `siderite::sql_query` | Compile-time checked SQL macros (`query_file*`, `*_unchecked!` variants too) |
 | `siderite_cli` | `AppCli`, `CliSettings` (separate crate) |
 | `siderite_testkit` | `TestClient`, `TestDatabase` (dev-dependency) |
 | `siderite_backends::*` | `NativeSqliteBackend`, `NativePgBackend`, `any::connect`, … |

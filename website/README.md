@@ -1,6 +1,6 @@
 # siderite documentation site
 
-Astro Starlight sources for https://jraavis.github.io/siderite/.
+Astro Starlight sources for https://ssraavi.github.io/siderite/.
 
 ```bash
 cd website

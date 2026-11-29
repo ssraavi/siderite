@@ -5,7 +5,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 
 // https://astro.build/config
 export default defineConfig({
-	site: 'https://jraavis.github.io',
+	site: 'https://ssraavi.github.io',
 	base: '/siderite/',
 	integrations: [
 		starlight({
@@ -19,10 +19,10 @@ export default defineConfig({
 				alt: 'siderite',
 			},
 			social: [
-				{ icon: 'github', label: 'GitHub', href: 'https://github.com/jraavis/siderite' },
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/ssraavi/siderite' },
 			],
 			editLink: {
-				baseUrl: 'https://github.com/jraavis/siderite/edit/master/website/',
+				baseUrl: 'https://github.com/ssraavi/siderite/edit/master/website/',
 			},
 			customCss: ['./src/styles/theme.css'],
 			expressiveCode: {

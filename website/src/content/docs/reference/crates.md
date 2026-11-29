@@ -3,7 +3,7 @@ title: Crate map
 description: Workspace crates, what each owns, and dependency rules.
 ---
 
-The `siderite` crate is the public facade. Application code depends on it
+The `siderite-web` package (library `siderite`) is the public facade. Application code depends on it
 and `use siderite::prelude::*;`. The other crates exist so HTTP, validation,
 and the ORM do not form a cycle.
 
@@ -11,7 +11,7 @@ and the ORM do not form a cycle.
 user application
         │
         ▼
-     siderite (facade + prelude)
+     siderite-web (lib: siderite, facade + prelude)
         │
         ├── siderite-core        App, routing, extractors, ApiError
         │       ├── siderite-validation
@@ -19,10 +19,12 @@ user application
         ├── siderite-openapi
         ├── siderite-orm
         ├── siderite-config
+        ├── siderite-sql-macros
         └── siderite-cache
                 └── siderite-core
 
 siderite-backends ──► siderite-orm
+siderite-sql-macros ──► siderite-orm (plus optional siderite-backends for live checks)
 siderite-migrations ──► siderite-orm
 siderite-macros  ·generates code for·  core, orm, validation
 siderite-cli ──► migrations, config
@@ -31,12 +33,13 @@ siderite-testkit ──► core
 
 | Crate | Owns |
 |---|---|
-| `siderite` | Public facade, `prelude` |
+| `siderite-web` | Public facade (`siderite` library) and `prelude` |
 | `siderite-core` | `App`, handler/extractor/response traits, DI, middleware, lifespan, WebSockets, forms, headers/cookies, background tasks, static files, RFC 7807 errors, security schemes |
 | `siderite-validation` | `Validate`, structured `ValidationError`, rules, constrained newtypes, `Schema` + `SchemaRegistry` |
 | `siderite-orm` | `Model`, `QuerySet`, relations, transactions, signals, database routing, `QueryPlan` IR, `Expr`, capabilities |
-| `siderite-backends` | Dialect-aware SQL compiler and executors: SQLite, PostgreSQL, MySQL; MongoDB (supported QuerySet subset); Redis key/hash/set client |
+| `siderite-backends` | Dialect-aware SQL compiler and native executors: SQLite, PostgreSQL, MySQL; MongoDB (supported QuerySet subset); Redis key/hash/set client |
 | `siderite-macros` | Route attributes, `routes![]`, `#[derive(Model, Validate, Schema)]`, `#[model_hooks]`, `#[receiver]` |
+| `siderite-sql-macros` | Compile-time checked `query!`, `query_as!`, `query_scalar!`, `sql_query`, and `sql!` macros |
 | `siderite-openapi` | Typed OpenAPI 3.1 model, document builder, Swagger UI / ReDoc |
 | `siderite-migrations` | Migration graph, operations, autodetector, schema editor (PostgreSQL, SQLite, MySQL), executor |
 | `siderite-config` | Layered configuration, `Secret`, `init_tracing` |
