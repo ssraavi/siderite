@@ -1,5 +1,4 @@
-//! Foreign-key bookkeeping around SQLite schema changes, shared by the SQLx
-//! and native backends.
+//! Foreign-key bookkeeping around SQLite schema changes.
 //!
 //! SQLite ignores `PRAGMA foreign_keys` inside a transaction, so a schema
 //! connection turns the pragma off *before* `BEGIN` and restores it after

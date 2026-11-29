@@ -1,11 +1,10 @@
-//! Native SQLite adapter (feature `sqlite-native`), calling SQLite in process
-//! through rusqlite instead of SQLx's per-connection worker thread.
+//! Native SQLite adapter (feature `sqlite-native`), calling SQLite in
+//! process through rusqlite.
 //!
-//! SQLite runs inside the process, so the cost of a point read is mostly the
-//! driver's plumbing. SQLx hands every statement to a worker thread over a
-//! channel and waits for the answer; this adapter runs it on the calling
-//! task. A primary-key lookup drops from about a hundred microseconds to a
-//! few.
+//! SQLite runs inside the process, so the cost of a point read is mostly
+//! the driver's plumbing. This adapter runs every statement on the calling
+//! task instead of handing it to a worker thread over a channel, so a
+//! primary-key lookup takes a few microseconds.
 //!
 //! # Connections
 //!
@@ -16,18 +15,17 @@
 //!   [`acquire_timeout`](NativeSqliteOptions::acquire_timeout).
 //! - **Writer**: one connection serves every write, transaction and
 //!   transactional schema change. Writers queue for it in FIFO order behind
-//!   the same write gate as [`SqliteBackend`](super::SqliteBackend) instead
+//!   a process-wide write gate instead
 //!   of racing for SQLite's file lock, and give up after the write timeout
 //!   (five seconds,
 //!   [`with_write_timeout`](NativeSqliteBackend::with_write_timeout)).
 //!   A transaction holds the writer and its place in the queue until it
 //!   ends; dropped without commit, it is rolled back before either is
 //!   released. A non-transactional schema connection opens a connection of
-//!   its own and does not queue, as with the SQLx backend.
+//!   its own and does not queue.
 //! - **In-memory databases** (`sqlite::memory:`, `mode=memory`) exist per
-//!   connection, so one connection serves reads and writes alike, as with
-//!   the SQLx backend's pool of one. A read waits while a transaction holds
-//!   it.
+//!   connection, so one connection serves reads and writes alike. A read
+//!   waits while a transaction holds it.
 //!
 //! Readers see the last committed state. With a rollback journal (SQLite's
 //! default) a writer that commits needs every reader out of the file, so
@@ -98,23 +96,24 @@
 //! be combined with a different `vfs=` in the URL, and is ignored for
 //! in-memory databases.
 //!
-//! # Parity with the SQLx backend
+//! # Statement semantics
 //!
-//! Values bind and decode identically (by storage class), errors classify
-//! the same way, multi-statement SQL runs every statement with parameters
+//! Values bind and decode by storage class, as the former SQLx backend
+//! did, constraint errors classify as such, multi-statement SQL runs every
+//! statement with parameters
 //! numbered across them, and schema transactions turn foreign keys off and
 //! check for new violations before commit. Each connection keeps a cache of
 //! prepared statements
 //! ([`statement_cache`](NativeSqliteOptions::statement_cache)), so repeated
 //! SQL skips parsing and planning.
 //!
-//! Group commit ([`GroupCommit`](super::GroupCommit)) is not available on
-//! this backend yet. Writes already funnel through the single writer
-//! connection behind the write gate, which is where a committer task would
-//! sit, so it can be added without changing this API.
+//! Group commit ([`NativeSqliteBackend::group_commit`]) batches concurrent
+//! autocommit writes on the writer connection.
 
+mod describe;
 mod error;
 mod exec;
+mod group;
 mod open;
 mod pool;
 #[cfg(test)]
@@ -122,12 +121,14 @@ mod tests;
 mod tx;
 
 use super::gate::{self, WriteGate};
+use super::group_commit::{Committer, GroupCommit};
 use crate::sql::{Sqlite, compile, compile_write};
 use async_trait::async_trait;
 use exec::{dispatch, dispatch_into, execute_rows, fetch_rows};
 use exec::{script, write_fn};
 use open::Target;
 use pool::{Lease, Pool};
+use siderite_orm::typed::{Describe, Introspect};
 use siderite_orm::{Backend, BackendCapabilities, BackendError};
 use siderite_orm::{ExecResult, Executor, Feature, RowSink, WritePlan};
 use siderite_orm::{IsolationLevel, OrmError, QueryPlan, QueryResult};
@@ -222,10 +223,8 @@ impl Synchronous {
 
 /// Connection setup and dispatch for [`NativeSqliteBackend`].
 ///
-/// The defaults match
-/// [`SqliteBackend::connect`](super::SqliteBackend::connect): foreign
-/// keys on, a five second busy timeout, and SQLite's own journal mode and
-/// `synchronous` setting.
+/// The defaults: foreign keys on, a five second busy timeout, and
+/// SQLite's own journal mode and `synchronous` setting.
 #[derive(Debug, Clone)]
 pub struct NativeSqliteOptions {
     /// Reader connections for a file database; at least one. In-memory
@@ -290,6 +289,7 @@ impl Default for NativeSqliteOptions {
 pub struct NativeSqliteBackend {
     shared: Arc<Shared>,
     gate: WriteGate,
+    committer: Option<Committer>,
 }
 
 /// State shared by a backend, its clones and its transactions.
@@ -305,9 +305,7 @@ struct Shared {
 impl NativeSqliteBackend {
     /// Connect to `url` with [`NativeSqliteOptions::default`].
     ///
-    /// Accepts the URLs
-    /// [`SqliteBackend::connect`](super::SqliteBackend::connect) accepts:
-    /// `sqlite::memory:`, `sqlite://app.db`, `sqlite:app.db`, with `mode`
+    /// Accepts `sqlite::memory:`, `sqlite://app.db`, `sqlite:app.db`, with `mode`
     /// (`ro`, `rw`, `rwc`, `memory`), `cache`, `immutable` and `vfs` query
     /// parameters.
     ///
@@ -391,7 +389,28 @@ impl NativeSqliteBackend {
                 writes: options.writes,
             }),
             gate: WriteGate::new(gate::DEFAULT_WAIT),
+            committer: None,
         })
+    }
+
+    /// Opt in to group commit: concurrent [`execute`](Executor::execute)
+    /// calls outside a transaction share one transaction and one commit
+    /// sync on the writer connection, each isolated by a savepoint and
+    /// acknowledged only after the commit. See [`GroupCommit`] for what
+    /// changes compared with one transaction per write. Raw statements,
+    /// scripts and transactions are unaffected.
+    ///
+    /// Call [`with_write_timeout`](Self::with_write_timeout) first; the
+    /// committer keeps the timeout it started with.
+    ///
+    /// # Panics
+    /// Outside a Tokio runtime, which runs the committer task.
+    #[must_use]
+    pub fn group_commit(mut self, config: GroupCommit) -> Self {
+        let shared = Arc::clone(&self.shared);
+        let committer = group::spawn(shared, self.gate.clone(), config);
+        self.committer = Some(committer);
+        self
     }
 
     /// How long a write waits for the writer connection before failing with
@@ -416,11 +435,18 @@ impl NativeSqliteBackend {
 
     /// The writer connection, after queueing for the write gate.
     async fn writer(&self) -> Result<Lease, OrmError> {
-        let permit = self.gate.acquire().await?;
-        let (pool, mode) = (&self.shared.writer, self.shared.writes);
+        self.shared.writer(&self.gate).await
+    }
+}
+
+impl Shared {
+    /// The writer connection, after queueing for `gate`.
+    async fn writer(&self, gate: &WriteGate) -> Result<Lease, OrmError> {
+        let permit = gate.acquire().await?;
+        let (pool, mode) = (&self.writer, self.writes);
         let lease = match pool.try_lease(mode) {
             Some(lease) => lease?,
-            None => pool.lease(mode, self.shared.acquire_timeout).await?,
+            None => pool.lease(mode, self.acquire_timeout).await?,
         };
         Ok(lease.with_gate(permit))
     }
@@ -476,7 +502,11 @@ impl Executor for NativeSqliteBackend {
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
         let compiled = compile_write(plan, &Sqlite)?;
-        let run = write_fn(!plan.returning().is_empty());
+        let returning = !plan.returning().is_empty();
+        if let Some(committer) = &self.committer {
+            return committer.submit(compiled, returning).await;
+        }
+        let run = write_fn(returning);
         let lease = self.writer().await?;
         dispatch(
             self.shared.writes,
@@ -488,9 +518,21 @@ impl Executor for NativeSqliteBackend {
         .await
     }
 
-    /// Runs on a reader connection without queueing for the writer, as the
-    /// SQLx backend's `fetch_raw` bypasses its write queue: a write sent
-    /// here competes for SQLite's file lock through the busy handler.
+    /// Rows straight from the driver when reads run inline; on a reader
+    /// connection, as [`fetch_raw`](Executor::fetch_raw).
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink, // fed straight from the driver when inline
+    ) -> Res {
+        let lease = self.reader().await?;
+        dispatch_into(self.shared.reads, lease, sql, params, sink).await
+    }
+
+    /// Runs on a reader connection without queueing for the writer: a
+    /// write sent here competes for SQLite's file lock through the busy
+    /// handler.
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Rows {
         let lease = self.reader().await?;
         dispatch(self.shared.reads, lease, sql, params, fetch_rows).await
@@ -504,6 +546,19 @@ impl Executor for NativeSqliteBackend {
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
         let lease = self.writer().await?;
         dispatch(self.shared.writes, lease, sql, Vec::new(), script).await
+    }
+}
+
+#[async_trait]
+impl Introspect for NativeSqliteBackend {
+    async fn describe(&self, sql: &str) -> Result<Describe, OrmError> {
+        let lease = self.reader().await?;
+        describe::describe(lease.conn()?, sql)
+    }
+
+    async fn schema_fingerprint(&self) -> Result<String, OrmError> {
+        let lease = self.reader().await?;
+        describe::schema_fingerprint(lease.conn()?)
     }
 }
 
@@ -528,15 +583,14 @@ impl Backend for NativeSqliteBackend {
         let lease = if transactional {
             self.writer().await?
         } else if shared.target.in_memory() {
-            // The one connection; other writes wait for it, as with a SQLx
-            // pool of one.
+            // The one connection; other writes wait for it.
             shared
                 .writer
                 .lease(shared.writes, shared.acquire_timeout)
                 .await?
         } else {
-            // Its own connection, closed afterwards: like the SQLx backend,
-            // a non-transactional schema connection leaves writes open.
+            // Its own connection, closed afterwards: a non-transactional
+            // schema connection leaves writes open.
             Lease::dedicated(Arc::clone(&shared.target), shared.writes).await?
         };
         let tx = NativeTransaction::begin_schema(lease, transactional, shared);

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT id, title, due FROM todos WHERE title = ?",
+  "schema_fingerprint": "sha256:719a74057e6b35710d98d357e44a9cdebaf8b34d7fe23bb1519e91c5a539b7ff",
+  "describe": {
+    "params": [
+      "unknown"
+    ],
+    "columns": [
+      {
+        "name": "id",
+        "kind": "int",
+        "nullable": false
+      },
+      {
+        "name": "title",
+        "kind": "text",
+        "nullable": false
+      },
+      {
+        "name": "due",
+        "kind": "timestamp",
+        "nullable": true
+      }
+    ]
+  }
+}

@@ -15,9 +15,9 @@ workspace = true
 [dependencies]
 siderite-orm.workspace = true
 async-trait.workspace = true
-sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
 mongodb = { workspace = true, optional = true }
 redis = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
@@ -26,12 +26,42 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
-# 0.32 shares libsqlite3-sys 0.30 with sqlx's `sqlite` feature, so there is
-# one SQLite build (`links = "sqlite3"` allows no other).
+# 0.43 uses libsqlite3-sys 0.40 (SQLite 3.54.1).
 [dependencies.rusqlite]
-version = "0.32"
+version = "0.43"
 optional = true
-features = ["bundled"]
+# `column_decltype` and `column_metadata`: column types and NOT NULL for
+# the SQL macros' `describe`.
+features = ["bundled", "column_decltype", "column_metadata"]
+
+[dependencies.bytes]
+version = "1"
+optional = true
+
+[dependencies.tokio-postgres]
+version = "0.7.18"
+optional = true
+default-features = false
+features = [
+    "runtime", "with-chrono-0_4", "with-uuid-1", "with-serde_json-1",
+]
+
+# TLS for native PostgreSQL (always built in, like native MySQL's).
+[dependencies.rustls]
+version = "0.23"
+optional = true
+default-features = false
+features = ["ring", "std", "tls12"]
+
+[dependencies.tokio-rustls]
+version = "0.26"
+optional = true
+default-features = false
+features = ["ring", "tls12"]
+
+[dependencies.webpki-roots]
+version = "1"
+optional = true
 
 [dependencies.mysql_async]
 version = "=0.37.1"
@@ -39,23 +69,32 @@ optional = true
 default-features = false
 features = ["minimal-rust", "rustls-tls", "ring", "tls12"]
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [features]
-default = ["sqlite"]
+default = ["sqlite-native"]
+# Redis over TLS. Native PostgreSQL and MySQL always build Rustls.
 tls = [
-    "sqlx/tls-rustls-ring-webpki",
     "redis?/tokio-rustls-comp",
     "redis?/tls-rustls-webpki-roots",
 ]
-sqlite = ["sqlx/sqlite"]
-# Implies `sqlite`: it reuses that backend's write gate, schema-change and
-# URL handling, and SQLite is linked once either way.
-sqlite-native = ["sqlite", "dep:rusqlite"]
-postgres = ["sqlx/postgres"]
-mysql = ["sqlx/mysql"]
-mysql-native = [
-    "mysql", "dep:mysql_async", "dep:chrono", "dep:rust_decimal",
-    "dep:serde_json",
+# Native SQLite (rusqlite).
+sqlite-native = ["dep:rusqlite"]
+# Native PostgreSQL (tokio-postgres).
+postgres-native = [
+    "dep:tokio-postgres", "dep:bytes", "dep:chrono", "dep:rust_decimal",
+    "rust_decimal/db-tokio-postgres", "dep:serde_json", "dep:uuid",
+    "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots",
 ]
+# Native MySQL (mysql_async).
+mysql-native = [
+    "dep:mysql_async", "dep:chrono", "dep:rust_decimal", "dep:serde_json",
+]
+# Former SQLx-backend features: aliases of the native drivers.
+sqlite = ["sqlite-native"]
+postgres = ["postgres-native"]
+mysql = ["mysql-native"]
 mongodb = ["dep:mongodb", "dep:chrono", "dep:rust_decimal", "dep:serde_json", "dep:uuid"]
 redis = ["dep:redis", "dep:serde", "dep:serde_json"]
 

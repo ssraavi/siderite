@@ -57,7 +57,7 @@ siderite-testkit ──► core
    `Backend` trait and the capability model; each backend implements them.
 4. **HTTP traits are siderite’s own.** `FromRequestParts`, `FromRequest`,
    `IntoResponse`, and `Handler` carry `describe` hooks.
-5. **Axum and SQLx are internal.** Public types are siderite newtypes
+5. **Axum and the database drivers are internal.** Public types are siderite newtypes
    (`Json`, `Path`, `Query`, `State`, `MethodRouter`, …).
 
 ## See also

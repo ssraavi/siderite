@@ -4,21 +4,18 @@
 //! with the documented service URL to run them; missing configuration fails.
 //! Each test owns a disposable schema/database or a unique Redis namespace.
 //! Shared application data and Redis FLUSH commands are not used.
-#![cfg(feature = "mysql")]
+#![cfg(feature = "mysql-native")]
 #![allow(clippy::unwrap_used)]
 
 mod common;
 
 use chrono::{DateTime, NaiveTime, TimeDelta, Utc};
 use common::{Author, Book, Event, Note, Tag, Team, seed, titles};
-use siderite_backends::mysql::MySqlBackend;
 use siderite_orm::functions::{case, concat, length, upper};
 use siderite_orm::{ArrayAgg, BackendCapabilityError, BackendError, Count};
 use siderite_orm::{Db, Expr, IsolationLevel, Model, ModelOps, OrmError};
 use siderite_orm::{QueryError, QuerySet, Relation, RowNumber, StdDev};
 use siderite_orm::{StringAgg, Sum, Value, Variance, params};
-use sqlx::MySqlPool;
-use sqlx::mysql::MySqlPoolOptions;
 
 const SCHEMA: &str = "
     CREATE TABLE teams (

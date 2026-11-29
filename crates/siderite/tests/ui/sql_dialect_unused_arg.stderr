@@ -1,0 +1,5 @@
+error: unused argument `extra`: no `:extra` placeholder in SQL
+ --> tests/ui/sql_dialect_unused_arg.rs:3:40
+  |
+3 |     let _ = siderite::sql!("SELECT 1", extra = 1_i64);
+  |                                        ^^^^^

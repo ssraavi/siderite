@@ -2,7 +2,7 @@
 
 use siderite::cache::{MemoryCache, RouteCache};
 use siderite::prelude::*;
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::sqlite::native::NativeSqliteBackend;
 use std::time::Duration;
 
 const SCHEMA: &str = "
@@ -82,7 +82,7 @@ pub struct PatchTodo {
 /// # Errors
 /// Connection or DDL failures, mapped to an internal API error.
 pub async fn open_db(url: &str) -> Result<Db, ApiError> {
-    let backend = SqliteBackend::connect(url)
+    let backend = NativeSqliteBackend::connect(url)
         .await
         .map_err(ApiError::internal)?;
     let db = Db::new(backend);

@@ -7,14 +7,16 @@ publish = false
 
 [dependencies]
 siderite-web.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite", "postgres", "mysql", "mongodb"] }
+siderite-backends = { workspace = true, features = [
+    "sqlite-native", "postgres-native", "mysql-native", "mongodb",
+] }
 siderite-cli.workspace = true
-sqlx.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 mongodb.workspace = true
 
 [features]
-mysql-native = ["siderite-backends/mysql-native"]
-sqlite-native = ["siderite-backends/sqlite-native"]
+# Former driver switches; the native drivers are always built now.
+mysql-native = []
+sqlite-native = []

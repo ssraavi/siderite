@@ -12,7 +12,7 @@ use siderite::orm::{
 };
 use siderite::prelude::*;
 use siderite::validation::{ValidationContext, parse_value, schema_for};
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::sqlite::native::NativeSqliteBackend;
 use std::net::IpAddr;
 
 // ---------------------------------------------------------------------
@@ -287,7 +287,11 @@ fn field_constants_are_typed_column_handles() {
 // ---------------------------------------------------------------------
 
 async fn db() -> Db {
-    let db = Db::new(SqliteBackend::connect("sqlite::memory:").await.unwrap());
+    let db = Db::new(
+        NativeSqliteBackend::connect("sqlite::memory:")
+            .await
+            .unwrap(),
+    );
     db.execute_script(
         "CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(100) NOT NULL);
          CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,

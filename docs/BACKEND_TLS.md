@@ -1,23 +1,23 @@
 # Database transport verification
 
-Enable `tls` on `siderite-backends` for SQLx PostgreSQL/MySQL and Redis
-Rustls transport. Redis cache users enable `redis,tls` on `siderite-cache`.
-The base SQLx/Redis features do not compile TLS support. Enabling transport
-support does not choose a verifying mode or authenticate an arbitrary peer.
+Native PostgreSQL and MySQL always build Rustls. Enable `tls` on
+`siderite-backends` for Redis Rustls transport; Redis cache users enable
+`redis,tls` on `siderite-cache`. Building transport support does not choose
+a verifying mode or authenticate an arbitrary peer.
 
 | Adapter | Verified configuration |
 |---|---|
-| SQLx PostgreSQL | URL `sslmode=verify-full`; `sslrootcert` for a private CA |
-| SQLx MySQL | URL `ssl-mode=VERIFY_IDENTITY`; `ssl-ca` for a private CA |
-| Native MySQL | `connect_options(Opts, limits)` with `SslOpts` and roots |
+| PostgreSQL | URL `sslmode=verify-full`; `sslrootcert` for a private CA |
+| MySQL | `connect_options(Opts, limits)` with `SslOpts` and roots |
 | Redis | `rediss://`; configured Client roots via `RedisStore::connect_with` |
 | MongoDB | Driver Rustls is already enabled; `tls=true` plus CA/hostname policy |
 | SQLite | Local file security; no network TLS transport |
 
-SQLx's preferred modes may fall back to unencrypted transport and do not
-provide the identity verification above. URL-encode certificate paths and
-credentials; keep URLs out of logs. External SQLx pools retain their own
-TLS/session policy. A hostname must match the certificate SAN.
+PostgreSQL's `prefer` (the default) and `require` encrypt without verifying
+the peer, and `prefer` falls back to plaintext; `verify-ca` checks the
+chain and `verify-full` the host name too. URL-encode certificate paths and
+credentials; keep URLs out of logs. A hostname must match the certificate
+SAN.
 
 Native MySQL already compiles Rustls. Its URL `require_ssl=true` enables
 default verification using built-in roots; private roots need native typed
@@ -51,8 +51,8 @@ policy.
 
 `python3 scripts/test_tls.py` creates its own CA and localhost-only server
 certificate, starts four uniquely named loopback-only disposable services,
-and runs the explicit ignored TLS contract. It checks PostgreSQL, SQLx and
-native MySQL, Redis and MongoDB against valid TLS, an untrusted root and a
+and runs the explicit ignored TLS contract. It checks PostgreSQL, MySQL,
+Redis and MongoDB against valid TLS, an untrusted root and a
 mismatched hostname. MySQL, Redis and MongoDB fixtures reject plaintext.
 The script removes only
 its own containers and temporary keys, including failure paths. It requires

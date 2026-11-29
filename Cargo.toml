@@ -8,7 +8,6 @@ members = [
     "examples/todo_mongo",
     "examples/polyglot",
     "benchmarks/siderite_todo",
-    "benchmarks/mysql_driver_probe",
 ]
 
 [workspace.package]
@@ -25,6 +24,7 @@ categories = ["web-programming::http-server", "database"]
 siderite-web = { path = "crates/siderite", version = "0.1.0" }
 siderite-core = { path = "crates/siderite-core", version = "0.1.0" }
 siderite-macros = { path = "crates/siderite-macros", version = "0.1.0" }
+siderite-sql-macros = { path = "crates/siderite-sql-macros", version = "0.1.0" }
 siderite-validation = { path = "crates/siderite-validation", version = "0.1.0" }
 siderite-orm = { path = "crates/siderite-orm", version = "0.1.0" }
 siderite-backends = { path = "crates/siderite-backends", version = "0.1.0" }
@@ -74,7 +74,6 @@ serde_path_to_error = "0.1"
 serde_urlencoded = "0.7"
 mongodb = { version = "3.9", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
 redis = { version = "1.7", default-features = false, features = ["aio", "tokio-comp", "connection-manager", "script"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "macros", "chrono", "uuid", "rust_decimal", "json"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }
@@ -84,10 +83,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
-# Set by siderite-bench's build script, which compiles the shared SQLite
-# test files of siderite-web and siderite-migrations again to run them on
-# the native backend too (see crates/siderite-bench/build.rs).
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(siderite_native_sqlite)"] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

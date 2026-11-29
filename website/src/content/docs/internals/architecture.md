@@ -22,7 +22,7 @@ This page is the “why”.
   (`App::database` / `App::databases`). A `DatabaseRouter` picks the alias
   per model. See [Database routing](/siderite/guides/data/database-routing/).
 - Handlers receive a `Db` handle through dependency injection. It is a
-  cheap clone of the pool handle, never a raw SQLx pool.
+  cheap clone of the pool handle, never a raw driver pool.
 - Transactions are **scoped closures**:
   `db.transaction(|tx| async move { … }).await`. The closure receives a
   `Db` bound to the open transaction. Commit happens on `Ok`, rollback on

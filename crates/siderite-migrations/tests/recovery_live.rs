@@ -57,9 +57,9 @@ async fn recovery_child() -> Result {
     let marker = std::env::var("SIDERITE_RECOVERY_CHILD_MARKER")?;
     let atomic = std::env::var("SIDERITE_RECOVERY_CHILD_ATOMIC")? == "true";
     let db = if url.starts_with("postgres") {
-        Db::new(siderite_backends::postgres::PgBackend::connect(&url).await?)
+        Db::from_arc(common::backend::connect_postgres(&url).await?)
     } else {
-        Db::new(siderite_backends::mysql::MySqlBackend::connect(&url).await?)
+        Db::from_arc(common::backend::connect_mysql(&url).await?)
     };
     let graph = graph(atomic)?;
     let mut registry = Registry::new();

@@ -17,6 +17,7 @@ proc-macro2.workspace = true
 quote.workspace = true
 syn.workspace = true
 regex.workspace = true
+serde_json.workspace = true
 
 [lib]
 proc-macro = true

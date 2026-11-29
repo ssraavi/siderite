@@ -99,11 +99,11 @@ async fn boundary_recovery_child() -> Result {
     };
     let hook = Hook::parse(&spec, flag).ok_or("invalid crash spec")?;
     let db = if url.starts_with("postgres") {
-        let inner = siderite_backends::postgres::PgBackend::connect(&url).await?;
-        Db::new(CrashBackend::new(inner, hook))
+        let inner = common::backend::connect_postgres(&url).await?;
+        Db::new(CrashBackend::shared(inner, hook))
     } else {
-        let inner = siderite_backends::mysql::MySqlBackend::connect(&url).await?;
-        Db::new(CrashBackend::new(inner, hook))
+        let inner = common::backend::connect_mysql(&url).await?;
+        Db::new(CrashBackend::shared(inner, hook))
     };
     let graph = shape.graph()?;
     let migrator = Migrator::new(&db, &graph);
