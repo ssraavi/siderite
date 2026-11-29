@@ -8,7 +8,7 @@
 //! else is nullable, and of unknown type for expressions.
 
 use super::error;
-use crate::describe::has_outer_join;
+use crate::sql_text::has_outer_join;
 use rusqlite::Connection;
 use siderite_orm::OrmError;
 use siderite_orm::typed::{ColumnInfo, Describe, Kind};

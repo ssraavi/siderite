@@ -3,9 +3,10 @@
 use crate::cache::{self, Described};
 use crate::columns::{self, Field};
 use crate::input::{Query, QueryAs};
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use siderite_orm::typed::Kind;
+use std::collections::HashSet;
 
 /// The row shape a macro produces.
 enum Shape<'a> {
@@ -18,7 +19,8 @@ enum Shape<'a> {
 }
 
 pub fn query(input: TokenStream) -> TokenStream {
-    finish(syn::parse2::<Query>(input).and_then(|q| expand(&q, &Shape::Record)))
+    let query = syn::parse2::<Query>(input);
+    finish(query.and_then(|q| expand(&q, &Shape::Record)))
 }
 
 pub fn query_as(input: TokenStream) -> TokenStream {
@@ -29,7 +31,8 @@ pub fn query_as(input: TokenStream) -> TokenStream {
 }
 
 pub fn query_scalar(input: TokenStream) -> TokenStream {
-    finish(syn::parse2::<Query>(input).and_then(|q| expand(&q, &Shape::Scalar)))
+    let query = syn::parse2::<Query>(input);
+    finish(query.and_then(|q| expand(&q, &Shape::Scalar)))
 }
 
 fn finish(result: syn::Result<TokenStream>) -> TokenStream {
@@ -91,7 +94,7 @@ fn expand(query: &Query, shape: &Shape<'_>) -> syn::Result<TokenStream> {
 fn decoder(
     shape: &Shape<'_>,
     fields: &[Field],
-    span: proc_macro2::Span,
+    span: Span,
 ) -> syn::Result<(TokenStream, TokenStream, TokenStream)> {
     match shape {
         Shape::Record => {
@@ -117,7 +120,9 @@ fn decoder(
                 #[allow(non_snake_case)]
                 struct Record { #(#decls),* }
             };
-            let decode = quote!(::std::result::Result::Ok(Record { #(#inits),* }));
+            let decode = quote!(
+                ::std::result::Result::Ok(Record { #(#inits),* })
+            );
             Ok((items, quote!(Record), decode))
         }
         Shape::Into(path) => {
@@ -130,7 +135,9 @@ fn decoder(
                     let read = columns::reader(field, index);
                     quote!(#ident: #read?)
                 });
-            let decode = quote!(::std::result::Result::Ok(#path { #(#inits),* }));
+            let decode = quote!(
+                ::std::result::Result::Ok(#path { #(#inits),* })
+            );
             Ok((TokenStream::new(), quote!(#path), decode))
         }
         Shape::Scalar => {
@@ -138,7 +145,8 @@ fn decoder(
                 return Err(syn::Error::new(
                     span,
                     format!(
-                        "query_scalar! needs exactly one column, the query has {}",
+                        "query_scalar! needs exactly one column, the query \
+                         has {}",
                         fields.len()
                     ),
                 ));
@@ -153,14 +161,61 @@ fn decoder(
 }
 
 /// Every field's identifier, or the first naming error.
-fn idents(fields: &[Field], span: proc_macro2::Span) -> syn::Result<Vec<syn::Ident>> {
-    fields
-        .iter()
-        .map(|field| {
-            field
-                .ident
-                .clone()
-                .map_err(|reason| syn::Error::new(span, reason))
-        })
-        .collect()
+///
+/// Args:
+///     fields: The result columns.
+///     span: Where to report errors.
+///
+/// Returns:
+///     One identifier per field.
+///
+/// # Errors
+/// A column without a Rust name, or two columns with the same name.
+fn idents(fields: &[Field], span: Span) -> syn::Result<Vec<syn::Ident>> {
+    let mut seen = HashSet::with_capacity(fields.len());
+    let mut idents = Vec::with_capacity(fields.len());
+    for field in fields {
+        let ident = field
+            .ident
+            .clone()
+            .map_err(|reason| syn::Error::new(span, reason))?;
+        if !seen.insert(ident.to_string()) {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "column `{ident}` appears more than once; give each \
+                     an alias (`AS name`)"
+                ),
+            ));
+        }
+        idents.push(ident);
+    }
+    Ok(idents)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Field, Span, idents};
+
+    fn field(name: &str) -> Field {
+        Field {
+            ident: Ok(syn::Ident::new(name, Span::call_site())),
+            column: name.to_owned(),
+            ty: None,
+            raw: false,
+        }
+    }
+
+    #[test]
+    fn duplicate_columns_need_aliases() {
+        let span = Span::call_site();
+        let unique = idents(&[field("id"), field("name")], span);
+        assert_eq!(unique.map(|idents| idents.len()).ok(), Some(2));
+        let duplicate = idents(&[field("id"), field("id")], span);
+        let message = duplicate.err().map(|e| e.to_string());
+        assert!(
+            message.is_some_and(|m| m.contains("`id` appears more than once")),
+            "duplicate columns must be reported"
+        );
+    }
 }

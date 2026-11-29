@@ -4,9 +4,7 @@
 //! straight from a table is `NOT NULL` when `pg_attribute.attnotnull` says
 //! so and no outer join can null it; expressions are nullable.
 
-use super::error;
-use crate::describe::has_outer_join;
-use siderite_orm::OrmError;
+use crate::sql_text::has_outer_join;
 use siderite_orm::typed::{ColumnInfo, Describe, Kind};
 use std::collections::HashSet;
 use tokio_postgres::Client;
@@ -22,8 +20,11 @@ const NOT_NULL: &str = "SELECT t.r::int8, t.n::int2 \
 ///
 /// # Errors
 /// The server's error for invalid SQL.
-pub(super) async fn describe(client: &Client, sql: &str) -> Result<Describe, OrmError> {
-    let statement = client.prepare(sql).await.map_err(|e| error::orm(&e))?;
+pub(super) async fn describe(
+    client: &Client,
+    sql: &str,
+) -> Result<Describe, tokio_postgres::Error> {
+    let statement = client.prepare(sql).await?;
     let origins: Vec<(u32, i16)> = statement
         .columns()
         .iter()
@@ -35,8 +36,7 @@ pub(super) async fn describe(client: &Client, sql: &str) -> Result<Describe, Orm
         let (tables, numbers): (Vec<u32>, Vec<i16>) = origins.into_iter().unzip();
         client
             .query(NOT_NULL, &[&tables, &numbers])
-            .await
-            .map_err(|e| error::orm(&e))?
+            .await?
             .iter()
             .map(|row| {
                 let table: i64 = row.get(0);

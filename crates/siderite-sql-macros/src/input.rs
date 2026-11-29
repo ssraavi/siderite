@@ -28,7 +28,8 @@ impl Parse for Query {
         let alias = if input.peek(syn::Ident) && input.peek2(Token![=]) {
             let key: syn::Ident = input.parse()?;
             if key != "db" {
-                return Err(syn::Error::new(key.span(), "expected `db = \"alias\"`"));
+                let message = "expected `db = \"alias\"`";
+                return Err(syn::Error::new(key.span(), message));
             }
             input.parse::<Token![=]>()?;
             let alias: LitStr = input.parse()?;

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use siderite_orm::typed::Describe;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Format version of cache entries.
 const VERSION: u32 = 1;
@@ -52,9 +53,16 @@ pub fn describe(alias: &str, sql: &str) -> Result<Described, String> {
     if let (Some(url), false) = (url, offline()) {
         let (db, describe) = live(&url, sql)?;
         if prepare() {
-            write(&file, alias, &db, sql, &describe)?;
-            return Ok(Described {
+            let entry = Entry {
+                version: VERSION,
+                alias: alias.to_owned(),
+                db,
+                sql: sql.to_owned(),
                 describe,
+            };
+            write(&file, &entry)?;
+            return Ok(Described {
+                describe: entry.describe,
                 file: Some(file),
             });
         }
@@ -70,8 +78,8 @@ pub fn describe(alias: &str, sql: &str) -> Result<Described, String> {
             suffix(alias)
         )
     })?;
-    let entry: Entry =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    let invalid = |e: serde_json::Error| format!("{}: {e}", file.display());
+    let entry: Entry = serde_json::from_str(&text).map_err(invalid)?;
     if entry.version != VERSION || entry.sql != sql {
         return Err(format!(
             "stale offline entry {}; run `siderite sql prepare`",
@@ -141,20 +149,43 @@ fn cache_dir() -> Result<PathBuf, String> {
     Ok(root.join(".siderite"))
 }
 
-fn write(file: &Path, alias: &str, db: &str, sql: &str, describe: &Describe) -> Result<(), String> {
-    let entry = Entry {
-        version: VERSION,
-        alias: alias.to_owned(),
-        db: db.to_owned(),
-        sql: sql.to_owned(),
-        describe: describe.clone(),
-    };
-    let mut text = serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?;
+/// Write `entry` to `file` atomically, leaving an unchanged file alone.
+///
+/// The text goes to a hidden temporary file beside `file` and is renamed
+/// over it, so a build that compiles the same statement in parallel never
+/// reads a partial entry.
+///
+/// Args:
+///     file: The entry's cache file.
+///     entry: What to store.
+///
+/// Returns:
+///     Nothing on success.
+///
+/// # Errors
+/// A message naming the file that could not be written.
+fn write(file: &Path, entry: &Entry) -> Result<(), String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let failed = |e: std::io::Error| format!("{}: {e}", file.display());
+    let text = serde_json::to_string_pretty(entry);
+    let mut text = text.map_err(|e| e.to_string())?;
     text.push('\n');
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if std::fs::read_to_string(file).is_ok_and(|old| old == text) {
+        return Ok(());
     }
-    std::fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
+    let dir = file.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    let name = file.file_name().map_or_else(
+        || "entry".into(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let count = NEXT.fetch_add(1, Ordering::Relaxed);
+    let temp = dir.join(format!(".{name}.{}.{count}.tmp", std::process::id()));
+    std::fs::write(&temp, text).map_err(failed)?;
+    std::fs::rename(&temp, file).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        failed(e)
+    })
 }
 
 /// Describe against the live database.
@@ -176,8 +207,8 @@ fn live(_url: &str, _sql: &str) -> Result<(String, Describe), String> {
 #[cfg(feature = "live")]
 mod live {
     use siderite_backends::any;
-    use siderite_orm::BackendKind;
     use siderite_orm::typed::{Describe, Introspect};
+    use siderite_orm::{BackendKind, OrmError};
     use std::collections::HashMap;
     use std::sync::{Arc, LazyLock, Mutex};
     use tokio::runtime::Runtime;
@@ -185,7 +216,8 @@ mod live {
     type Cached = (String, Arc<dyn Introspect>);
 
     /// One runtime and one connection per URL for the whole compiler
-    /// process, shared by every expansion.
+    /// process (rustc or rust-analyzer's proc-macro server), shared by
+    /// every expansion. A connection whose describe fails is dropped.
     static RUNTIME: LazyLock<Result<Runtime, String>> = LazyLock::new(|| {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -195,7 +227,10 @@ mod live {
     static BACKENDS: LazyLock<Mutex<HashMap<String, Cached>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
 
-    pub(super) fn describe(url: &str, sql: &str) -> Result<(String, Describe), String> {
+    /// The database kind and the statement's description.
+    type Described = (String, Describe);
+
+    pub(super) fn describe(url: &str, sql: &str) -> Result<Described, String> {
         let runtime = RUNTIME.as_ref().map_err(Clone::clone)?;
         let known = BACKENDS
             .lock()
@@ -215,10 +250,30 @@ mod live {
                 cached
             }
         };
-        let described = runtime
-            .block_on(backend.describe(sql))
-            .map_err(|e| format!("the database rejected the query: {e}"))?;
+        let described = runtime.block_on(backend.describe(sql));
+        if described.is_err() {
+            // The connection may be the problem (a restarted server, a
+            // dropped socket): the next expansion opens a fresh one.
+            evict(url, &backend);
+        }
+        let described = described.map_err(rejected)?;
         Ok((db, described))
+    }
+
+    /// The message for a statement the database would not describe.
+    fn rejected(failure: OrmError) -> String {
+        format!("the database rejected the query: {failure}")
+    }
+
+    /// Forget the cached connection to `url` if it is still `backend`.
+    fn evict(url: &str, backend: &Arc<dyn Introspect>) {
+        if let Ok(mut backends) = BACKENDS.lock()
+            && backends
+                .get(url)
+                .is_some_and(|(_, cached)| Arc::ptr_eq(cached, backend))
+        {
+            backends.remove(url);
+        }
     }
 
     fn name(kind: BackendKind) -> &'static str {

@@ -1,11 +1,10 @@
-//! Native SQLite adapter (feature `sqlite-native`), calling SQLite in process
-//! through rusqlite instead of SQLx's per-connection worker thread.
+//! Native SQLite adapter (feature `sqlite-native`), calling SQLite in
+//! process through rusqlite.
 //!
-//! SQLite runs inside the process, so the cost of a point read is mostly the
-//! driver's plumbing. SQLx hands every statement to a worker thread over a
-//! channel and waits for the answer; this adapter runs it on the calling
-//! task. A primary-key lookup drops from about a hundred microseconds to a
-//! few.
+//! SQLite runs inside the process, so the cost of a point read is mostly
+//! the driver's plumbing. This adapter runs every statement on the calling
+//! task instead of handing it to a worker thread over a channel, so a
+//! primary-key lookup takes a few microseconds.
 //!
 //! # Connections
 //!
@@ -16,18 +15,17 @@
 //!   [`acquire_timeout`](NativeSqliteOptions::acquire_timeout).
 //! - **Writer**: one connection serves every write, transaction and
 //!   transactional schema change. Writers queue for it in FIFO order behind
-//!   the same write gate as [`SqliteBackend`](super::SqliteBackend) instead
+//!   a process-wide write gate instead
 //!   of racing for SQLite's file lock, and give up after the write timeout
 //!   (five seconds,
 //!   [`with_write_timeout`](NativeSqliteBackend::with_write_timeout)).
 //!   A transaction holds the writer and its place in the queue until it
 //!   ends; dropped without commit, it is rolled back before either is
 //!   released. A non-transactional schema connection opens a connection of
-//!   its own and does not queue, as with the SQLx backend.
+//!   its own and does not queue.
 //! - **In-memory databases** (`sqlite::memory:`, `mode=memory`) exist per
-//!   connection, so one connection serves reads and writes alike, as with
-//!   the SQLx backend's pool of one. A read waits while a transaction holds
-//!   it.
+//!   connection, so one connection serves reads and writes alike. A read
+//!   waits while a transaction holds it.
 //!
 //! Readers see the last committed state. With a rollback journal (SQLite's
 //! default) a writer that commits needs every reader out of the file, so
@@ -225,10 +223,8 @@ impl Synchronous {
 
 /// Connection setup and dispatch for [`NativeSqliteBackend`].
 ///
-/// The defaults match
-/// [`SqliteBackend::connect`](super::SqliteBackend::connect): foreign
-/// keys on, a five second busy timeout, and SQLite's own journal mode and
-/// `synchronous` setting.
+/// The defaults: foreign keys on, a five second busy timeout, and
+/// SQLite's own journal mode and `synchronous` setting.
 #[derive(Debug, Clone)]
 pub struct NativeSqliteOptions {
     /// Reader connections for a file database; at least one. In-memory
@@ -309,9 +305,7 @@ struct Shared {
 impl NativeSqliteBackend {
     /// Connect to `url` with [`NativeSqliteOptions::default`].
     ///
-    /// Accepts the URLs
-    /// [`SqliteBackend::connect`](super::SqliteBackend::connect) accepts:
-    /// `sqlite::memory:`, `sqlite://app.db`, `sqlite:app.db`, with `mode`
+    /// Accepts `sqlite::memory:`, `sqlite://app.db`, `sqlite:app.db`, with `mode`
     /// (`ro`, `rw`, `rwc`, `memory`), `cache`, `immutable` and `vfs` query
     /// parameters.
     ///
@@ -536,9 +530,9 @@ impl Executor for NativeSqliteBackend {
         dispatch_into(self.shared.reads, lease, sql, params, sink).await
     }
 
-    /// Runs on a reader connection without queueing for the writer, as the
-    /// SQLx backend's `fetch_raw` bypasses its write queue: a write sent
-    /// here competes for SQLite's file lock through the busy handler.
+    /// Runs on a reader connection without queueing for the writer: a
+    /// write sent here competes for SQLite's file lock through the busy
+    /// handler.
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Rows {
         let lease = self.reader().await?;
         dispatch(self.shared.reads, lease, sql, params, fetch_rows).await
@@ -584,15 +578,14 @@ impl Backend for NativeSqliteBackend {
         let lease = if transactional {
             self.writer().await?
         } else if shared.target.in_memory() {
-            // The one connection; other writes wait for it, as with a SQLx
-            // pool of one.
+            // The one connection; other writes wait for it.
             shared
                 .writer
                 .lease(shared.writes, shared.acquire_timeout)
                 .await?
         } else {
-            // Its own connection, closed afterwards: like the SQLx backend,
-            // a non-transactional schema connection leaves writes open.
+            // Its own connection, closed afterwards: a non-transactional
+            // schema connection leaves writes open.
             Lease::dedicated(Arc::clone(&shared.target), shared.writes).await?
         };
         let tx = NativeTransaction::begin_schema(lease, transactional, shared);

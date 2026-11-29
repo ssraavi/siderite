@@ -53,7 +53,8 @@ fn field(column: &ColumnInfo, span: Span) -> syn::Result<Field> {
         Some("_") => None,
         Some(ty) => {
             let parsed: syn::Type = syn::parse_str(ty).map_err(|e| {
-                syn::Error::new(span, format!("column `{name}`: invalid type: {e}"))
+                let message = format!("column `{name}`: invalid type: {e}");
+                syn::Error::new(span, message)
             })?;
             Some(wrap(quote!(#parsed), nullable))
         }

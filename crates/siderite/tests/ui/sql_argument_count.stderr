@@ -1,5 +1,5 @@
 error: the query expects 1 argument(s), 0 given
- --> tests/ui/sql_argument_count.rs:3:50
+ --> tests/ui/sql_argument_count.rs:5:9
   |
-3 |     let _ = siderite::query!(db = "sqlite_test", "SELECT id FROM todos WHERE id = ?");
-  |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+5 |         "SELECT id FROM todos WHERE id = ?"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

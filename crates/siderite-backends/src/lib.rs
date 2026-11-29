@@ -20,8 +20,6 @@
 
 pub mod any;
 
-#[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]
-mod describe;
 #[cfg(feature = "mongodb")]
 pub mod mongodb;
 #[cfg(feature = "mysql-native")]
@@ -37,6 +35,12 @@ pub mod redis;
 ))]
 mod results;
 pub mod sql;
+#[cfg(any(
+    feature = "sqlite-native",
+    feature = "postgres-native",
+    feature = "mysql-native"
+))]
+mod sql_text;
 #[cfg(feature = "sqlite-native")]
 pub mod sqlite;
 #[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]

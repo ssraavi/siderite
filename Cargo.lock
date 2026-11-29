@@ -3310,6 +3310,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-rustls",
+ "tracing",
  "uuid",
  "webpki-roots",
 ]

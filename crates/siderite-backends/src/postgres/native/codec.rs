@@ -171,14 +171,18 @@ fn get<'r, T: FromSql<'r>>(
         .map_err(|e| e.to_string())
 }
 
-/// A one-dimensional array as a JSON array.
+/// A one-dimensional array as a JSON array; `NULL` elements become
+/// JSON `null`.
 fn array<'r, T>(row: &'r tokio_postgres::Row, index: usize) -> Result<Value, String>
 where
     T: FromSql<'r>,
     Json: From<T>,
 {
-    get::<Vec<T>>(row, index, |items| {
-        Value::Json(Json::Array(items.into_iter().map(Json::from).collect()))
+    get::<Vec<Option<T>>>(row, index, |items| {
+        let items = items
+            .into_iter()
+            .map(|item| item.map_or(Json::Null, Json::from));
+        Value::Json(Json::Array(items.collect()))
     })
 }
 

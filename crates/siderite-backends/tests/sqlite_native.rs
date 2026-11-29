@@ -1,9 +1,8 @@
-//! The native SQLite backend: the behaviour its connection layout promises (concurrent WAL reads,
-//! queued writers, rollback on drop, the single in-memory connection, where
-//! statements run, and single-process mode). The connection-layout tests
-//! run in every locking mode the host has; single-process mode, and the
-//! tests of it, are Unix-only. Parity with the SQLx backend is in
-//! `sqlite_parity.rs`.
+//! The native SQLite backend: the behaviour its connection layout
+//! promises (concurrent WAL reads, queued writers, rollback on drop, the
+//! single in-memory connection, where statements run, and single-process
+//! mode). The connection-layout tests run in every locking mode the host
+//! has; single-process mode, and the tests of it, are Unix-only.
 #![cfg(feature = "sqlite-native")]
 
 use siderite_backends::sqlite::GroupCommit;

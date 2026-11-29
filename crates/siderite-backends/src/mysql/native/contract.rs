@@ -57,6 +57,17 @@ async fn exercise(backend: &NativeMySqlBackend, admin: &Admin) -> Check {
     assert_eq!(third.id()?, original);
     drop(third);
 
+    // A plain raw read keeps the connection; session changes retire it.
+    backend.fetch_raw("SELECT 1 AS value", vec![]).await?;
+    let kept = backend.checkout().await?;
+    assert_eq!(kept.id()?, original, "plain raw reads keep the session");
+    drop(kept);
+    backend.fetch_raw("SELECT @n := 1 AS value", vec![]).await?;
+    let fresh = backend.checkout().await?;
+    assert_ne!(fresh.id()?, original, "session changes retire the socket");
+    let original = fresh.id()?;
+    drop(fresh);
+
     backend
         .execute_script(
             "SET @siderite_session = 42; SET time_zone = '+02:00';

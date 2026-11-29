@@ -1,16 +1,18 @@
-//! Native MySQL adapter (feature `mysql-native`), through mysql_async and
-//! without SQLx.
+//! Native MySQL adapter (feature `mysql-native`), through mysql_async.
 //!
 //! Completed ORM statements retain clean prepared-statement sessions.
 //! Interrupted exchanges and unfinished transactions retire their socket.
-//! Raw SQL/scripts and schema connections are retired after use because
-//! their session state and locks cannot be safely inferred. Writes are never
-//! retried after a connection error or an ambiguous commit outcome.
+//! Raw SQL other than a plain read (a lone `SELECT`, `WITH`, `TABLE` or
+//! `VALUES` without `INTO`, assignments, writes or named locks), scripts
+//! and schema connections are retired after use because their session
+//! state and locks cannot be safely inferred; they also clear the table
+//! metadata cache. Writes are never retried after a connection error or
+//! an ambiguous commit outcome.
 //!
 //! It passes the live MySQL, transaction-scope, TLS and migration
-//! crash/lock/recovery suites, survives a server restart (the call in
-//! flight fails; later calls reconnect), and is faster than the SQLx
-//! adapter on every `drivers` benchmark. `any::connect` prefers it.
+//! crash/lock/recovery suites and survives a server restart (the call in
+//! flight fails; later calls reconnect). `any::connect` uses it for
+//! `mysql://` and `mariadb://` URLs.
 
 mod codec;
 #[cfg(test)]
@@ -25,6 +27,7 @@ use super::returning::{Prepared, prepare, synthesize, synthesized_result};
 use super::returning::{table_of, write_returning};
 use crate::results::affected_result;
 use crate::sql::{CompiledQuery, MySql, compile, compile_write};
+use crate::sql_text::is_plain_read;
 use async_trait::async_trait;
 use lease::Lease;
 use mysql_async::{Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts};
@@ -261,10 +264,15 @@ macro_rules! executor {
             }
 
             async fn fetch_raw(&self, sql: &str, params: Args) -> ReadResult {
-                self.tables.clear();
+                // A plain read keeps its connection and the metadata
+                // cache; anything else may have changed either.
+                let plain = is_plain_read(sql);
+                if !plain {
+                    self.tables.clear();
+                }
                 let mut access = self.checkout().await?;
                 let conn = access.lease();
-                conn.retire = true;
+                conn.retire |= !plain;
                 conn.fetch(sql, params).await
             }
 

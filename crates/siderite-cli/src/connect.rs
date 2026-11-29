@@ -36,7 +36,10 @@ pub async fn connect_url(url: &str) -> Result<Db, MigrationError> {
                 "PostgreSQL URLs require siderite-cli built with \
                  `--features postgres`"
             }
-            BackendKind::MySql => "MySQL URLs require siderite-cli built with `--features mysql`",
+            BackendKind::MySql => {
+                "MySQL URLs require siderite-cli built with \
+                 `--features mysql`"
+            }
             _ => "this database URL scheme is not built into siderite-cli",
         }),
         other => MigrationError::usage(other.to_string()),

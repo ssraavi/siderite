@@ -363,7 +363,7 @@ impl<'d> Compiler<'d> {
     ///
     /// Spelling `NULL` out (instead of binding an untyped parameter) keeps the
     /// statement text distinct from the same statement with a value, which
-    /// matters for PostgreSQL: SQLx caches prepared statements by text, and a
+    /// matters for PostgreSQL: prepared statements are cached by text, and a
     /// parameter whose type the server inferred from `NULL` would reject a
     /// later binary value of another width.
     fn value(&mut self, v: &Value) {

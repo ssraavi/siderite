@@ -23,7 +23,7 @@
 //! `siderite sql prepare` is used. Live checks need the `sqlite`,
 //! `postgres` or `mysql` feature.
 //!
-//! [`TypedQuery`]: https://docs.rs/siderite-orm/latest/siderite_orm/typed/struct.TypedQuery.html
+//! [`TypedQuery`]: siderite_orm::typed::TypedQuery
 #![forbid(unsafe_code)]
 
 mod cache;

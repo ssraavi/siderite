@@ -44,12 +44,12 @@ impl Opener {
                     .connect(connector.clone())
                     .await
                     .map_err(refused)?;
-                tokio::spawn(connection);
+                tokio::spawn(drive(connection));
                 client
             }
             None => {
                 let (client, connection) = self.config.connect(NoTls).await.map_err(refused)?;
-                tokio::spawn(connection);
+                tokio::spawn(drive(connection));
                 client
             }
         };
@@ -156,30 +156,23 @@ impl Lease {
         sql: &str,
         params: &[Value],
     ) -> Result<Vec<tokio_postgres::Row>, OrmError> {
-        let finished = self.retire;
-        self.retire = true;
+        let finished = self.begin();
         let rows = self.session()?.query(sql, params).await;
-        self.retire = finished;
-        rows
+        self.settle(finished, rows)
     }
 
     /// Run `sql` and return the number of rows it changed.
     pub(super) async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, OrmError> {
-        let finished = self.retire;
-        self.retire = true;
+        let finished = self.begin();
         let changed = self.session()?.execute(sql, params).await;
-        self.retire = finished;
-        changed
+        self.settle(finished, changed)
     }
 
     /// Run a parameterless script through the simple query protocol.
     pub(super) async fn script(&mut self, sql: &str) -> Result<(), OrmError> {
-        let finished = self.retire;
-        self.retire = true;
-        let session = self.session()?;
-        let done = session.client.batch_execute(sql).await;
-        self.retire = finished;
-        done.map_err(|e| error::orm(&e))
+        let finished = self.begin();
+        let done = self.session()?.client.batch_execute(sql).await;
+        self.settle(finished, done)
     }
 
     /// Describe `sql` for the SQL macros without running it.
@@ -190,11 +183,42 @@ impl Lease {
         &mut self,
         sql: &str,
     ) -> Result<siderite_orm::typed::Describe, OrmError> {
-        let finished = self.retire;
-        self.retire = true;
-        let described = super::describe::describe(&self.session()?.client, sql).await;
-        self.retire = finished;
-        described
+        let finished = self.begin();
+        let client = &self.session()?.client;
+        let described = super::describe::describe(client, sql).await;
+        self.settle(finished, described)
+    }
+
+    /// Mark an operation in flight, so a cancelled one retires the lease.
+    ///
+    /// Returns:
+    ///     The retire flag from before the operation.
+    fn begin(&mut self) -> bool {
+        std::mem::replace(&mut self.retire, true)
+    }
+
+    /// End the operation [`begin`](Self::begin) started.
+    ///
+    /// A server-reported error leaves the session usable. Any other
+    /// failure (I/O, protocol, a closed connection) retires the lease even
+    /// before the driver marks its client closed.
+    ///
+    /// Args:
+    ///     finished: The retire flag `begin` returned.
+    ///     result: The driver's outcome.
+    ///
+    /// Returns:
+    ///     `result` with its error classified.
+    fn settle<T>(
+        &mut self,
+        finished: bool,
+        result: Result<T, tokio_postgres::Error>,
+    ) -> Result<T, OrmError> {
+        let broken = result
+            .as_ref()
+            .is_err_and(|failure| failure.as_db_error().is_none());
+        self.retire = finished || broken;
+        result.map_err(|failure| error::orm(&failure))
     }
 
     /// Mark the lease inside, or outside, an SQL transaction.
@@ -233,12 +257,25 @@ impl Drop for Lease {
     }
 }
 
+/// Run a connection's I/O task, reporting how it ended.
+///
+/// Args:
+///     connection: The driver's connection future.
+async fn drive<F>(connection: F)
+where
+    F: std::future::Future<Output = Result<(), tokio_postgres::Error>>,
+{
+    if let Err(failure) = connection.await {
+        tracing::warn!(error = %failure, "postgres connection closed");
+    }
+}
+
 impl Session {
     async fn query(
         &mut self,
         sql: &str,
         params: &[Value],
-    ) -> Result<Vec<tokio_postgres::Row>, OrmError> {
+    ) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
         let refs: Vec<Param<'_>> = params.iter().map(Param).collect();
         let args: Vec<&(dyn ToSql + Sync)> =
             refs.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
@@ -248,16 +285,13 @@ impl Session {
             Err(e) if self.retry(&e) => {
                 self.statements.forget(sql, &types);
                 let statement = self.statement(sql, &types).await?;
-                self.client
-                    .query(&statement, &args)
-                    .await
-                    .map_err(|e| error::orm(&e))
+                self.client.query(&statement, &args).await
             }
-            done => done.map_err(|e| error::orm(&e)),
+            done => done,
         }
     }
 
-    async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, OrmError> {
+    async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, tokio_postgres::Error> {
         let refs: Vec<Param<'_>> = params.iter().map(Param).collect();
         let args: Vec<&(dyn ToSql + Sync)> =
             refs.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
@@ -267,12 +301,9 @@ impl Session {
             Err(e) if self.retry(&e) => {
                 self.statements.forget(sql, &types);
                 let statement = self.statement(sql, &types).await?;
-                self.client
-                    .execute(&statement, &args)
-                    .await
-                    .map_err(|e| error::orm(&e))
+                self.client.execute(&statement, &args).await
             }
-            done => done.map_err(|e| error::orm(&e)),
+            done => done,
         }
     }
 
@@ -284,15 +315,15 @@ impl Session {
 
     /// The prepared statement for `sql` with parameter `types`, from the
     /// cache or prepared now.
-    async fn statement(&mut self, sql: &str, types: &[Type]) -> Result<Statement, OrmError> {
+    async fn statement(
+        &mut self,
+        sql: &str,
+        types: &[Type],
+    ) -> Result<Statement, tokio_postgres::Error> {
         if let Some(statement) = self.statements.get(sql, types) {
             return Ok(statement);
         }
-        let statement = self
-            .client
-            .prepare_typed(sql, types)
-            .await
-            .map_err(|e| error::orm(&e))?;
+        let statement = self.client.prepare_typed(sql, types).await?;
         self.statements.insert(sql, types, statement.clone());
         Ok(statement)
     }

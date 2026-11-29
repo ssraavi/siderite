@@ -6,7 +6,7 @@
 //!
 //! # Storage
 //!
-//! | [`Value`] | Column type | Notes |
+//! | [`Value`](siderite_orm::Value) | Column type | Notes |
 //! |---|---|---|
 //! | `Bool` | `TINYINT(1)` | read back as `Bool` (a bare `TINYINT` reads as `Int`) |
 //! | `Int` | `BIGINT` / `INT` / ... | unsigned columns above `i64::MAX` fail to decode |
@@ -51,12 +51,12 @@
 //! Everything else (defaults, generated columns, `DECIMAL`, temporal, `JSON`,
 //! binary and `CHAR` columns) is read back as described above.
 //!
-//! The columns of a table and whether it has an `INSERT` trigger are looked up
-//! once per table in `information_schema` and cached;
-//! [`execute_script`](Executor::execute_script) clears the cache. A table or
-//! trigger changed by other means (another process, `execute_raw`) while the
-//! backend is in use is not noticed until then. A table without a primary key
-//! cannot use the emulation.
+//! The columns of a table and whether it has an `INSERT` trigger are
+//! looked up once per table in `information_schema` and cached;
+//! [`execute_script`](siderite_orm::Executor::execute_script) clears the
+//! cache. A table or trigger changed by other means (another process,
+//! `execute_raw`) while the backend is in use is not noticed until then.
+//! A table without a primary key cannot use the emulation.
 //!
 //! # Session setup
 //!

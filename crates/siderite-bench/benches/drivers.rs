@@ -100,8 +100,8 @@ async fn prepare(db: &Db, schema: &str) {
 /// Returns:
 ///     The file path and its `rwc` URL.
 fn sqlite_file(tag: &str) -> (PathBuf, String) {
-    let path =
-        std::env::temp_dir().join(format!("siderite-drivers-{tag}-{}.db", std::process::id()));
+    let name = format!("siderite-drivers-{tag}-{}.db", std::process::id());
+    let path = std::env::temp_dir().join(name);
     for suffix in ["", "-wal", "-shm"] {
         let mut file = path.clone().into_os_string();
         file.push(suffix);
@@ -160,9 +160,8 @@ fn targets(runtime: &Runtime) -> Vec<Target> {
         all
     });
     for target in &targets {
-        let got = runtime
-            .block_on(Widget::objects(&target.db).get(Widget::id.eq(LOOKUP_ID)))
-            .unwrap();
+        let lookup = Widget::objects(&target.db).get(Widget::id.eq(LOOKUP_ID));
+        let got = runtime.block_on(lookup).unwrap();
         assert_eq!(got.name, format!("widget-{LOOKUP_ID}"), "{}", target.name);
     }
     targets
@@ -216,9 +215,11 @@ fn bench_drivers(c: &mut Criterion) {
         Widget::objects(&db).bulk_create(rows).await.unwrap()
     });
     paired(c, &runtime, &targets, "transaction", |db| async move {
-        db.transaction(|tx| async move { Widget::objects(&tx).create(widget(0)).await })
-            .await
-            .unwrap()
+        let create = |tx: Db| async move {
+            // One insert per transaction.
+            Widget::objects(&tx).create(widget(0)).await
+        };
+        db.transaction(create).await.unwrap()
     });
 }
 

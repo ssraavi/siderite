@@ -105,7 +105,12 @@ pub struct TypedQuery<R> {
 impl<R: Send + 'static> TypedQuery<R> {
     /// A query running `sql` with `params`, decoding rows with `decode`.
     #[doc(hidden)]
-    pub fn new(sql: &'static str, params: Vec<Value>, decode: Decoder<R>) -> Self {
+    pub fn new(
+        // Static, so the backend can cache its prepared statement.
+        sql: &'static str,
+        params: Vec<Value>,
+        decode: Decoder<R>,
+    ) -> Self {
         Self {
             sql,
             params,
@@ -182,7 +187,12 @@ impl<R: Send> RowSink for Collect<R> {
 /// # Errors
 /// [`QueryError::Decode`] naming the column.
 #[doc(hidden)]
-pub fn read<T: DbType>(cells: &mut dyn Cells, index: usize, name: &str) -> Result<T, QueryError> {
+pub fn read<T: DbType>(
+    // The current row.
+    cells: &mut dyn Cells,
+    index: usize,
+    name: &str,
+) -> Result<T, QueryError> {
     let mut value = Value::Null;
     if !cells.take(index, &mut value)? {
         return Err(QueryError::Decode {
@@ -201,7 +211,12 @@ pub fn read<T: DbType>(cells: &mut dyn Cells, index: usize, name: &str) -> Resul
 /// # Errors
 /// [`QueryError::Decode`] when the backend cannot decode the cell.
 #[doc(hidden)]
-pub fn read_value(cells: &mut dyn Cells, index: usize, _name: &str) -> Result<Value, QueryError> {
+pub fn read_value(
+    // The current row.
+    cells: &mut dyn Cells,
+    index: usize,
+    _name: &str,
+) -> Result<Value, QueryError> {
     let mut value = Value::Null;
     cells.take(index, &mut value)?;
     Ok(value)
@@ -237,6 +252,12 @@ impl<T: DbType> Param<T> for Option<&T> {
     }
 }
 
+impl<T: DbType> Param<T> for &Option<T> {
+    fn bind(&self) -> Value {
+        self.as_ref().map_or(Value::Null, DbType::to_value)
+    }
+}
+
 impl Param<String> for &str {
     fn bind(&self) -> Value {
         Value::Text((*self).to_owned())
@@ -255,23 +276,49 @@ impl Param<Vec<u8>> for &[u8] {
     }
 }
 
-/// Integer widths accepted for an `i64` parameter.
+impl Param<Vec<u8>> for Option<&[u8]> {
+    fn bind(&self) -> Value {
+        self.map_or(Value::Null, |bytes| Value::Bytes(bytes.to_vec()))
+    }
+}
+
+/// Narrower numbers accepted for an `i64` or `f64` parameter, owned,
+/// borrowed or optional.
 macro_rules! widen {
-    ($($t:ty),*) => {$(
-        impl Param<i64> for $t {
+    ($wide:ty => $variant:ident: $($t:ty),*) => {$(
+        impl Param<$wide> for $t {
             fn bind(&self) -> Value {
-                Value::Int(i64::from(*self))
+                Value::$variant(<$wide>::from(*self))
+            }
+        }
+
+        impl Param<$wide> for &$t {
+            fn bind(&self) -> Value {
+                Value::$variant(<$wide>::from(**self))
+            }
+        }
+
+        impl Param<$wide> for Option<$t> {
+            fn bind(&self) -> Value {
+                self.map_or(Value::Null, |n| Value::$variant(n.into()))
+            }
+        }
+
+        impl Param<$wide> for Option<&$t> {
+            fn bind(&self) -> Value {
+                self.map_or(Value::Null, |n| Value::$variant((*n).into()))
+            }
+        }
+
+        impl Param<$wide> for &Option<$t> {
+            fn bind(&self) -> Value {
+                self.map_or(Value::Null, |n| Value::$variant(n.into()))
             }
         }
     )*};
 }
-widen!(i8, i16, i32, u8, u16, u32);
-
-impl Param<f64> for f32 {
-    fn bind(&self) -> Value {
-        Value::Float(f64::from(*self))
-    }
-}
+widen!(i64 => Int: i8, i16, i32, u8, u16, u32);
+widen!(f64 => Float: f32);
 
 /// Bind `value` for a parameter declared as `T`; a mismatched Rust type is
 /// a compile error at the argument.
@@ -285,4 +332,31 @@ pub fn param<T, P: Param<T> + ?Sized>(value: &P) -> Value {
 #[doc(hidden)]
 pub fn any_param<T: Clone + Into<Value>>(value: &T) -> Value {
     value.clone().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Value, param};
+
+    #[test]
+    fn params_accept_borrowed_optional_and_narrow_values() {
+        let id = Some(7_i64);
+        let none: Option<i64> = None;
+        assert_eq!(param::<i64, _>(&(&id)), Value::Int(7));
+        assert_eq!(param::<i64, _>(&(&none)), Value::Null);
+        let small = 3_i32;
+        assert_eq!(param::<i64, _>(&(&small)), Value::Int(3));
+        assert_eq!(param::<i64, _>(&Some(small)), Value::Int(3));
+        assert_eq!(param::<i64, _>(&Some(&small)), Value::Int(3));
+        assert_eq!(param::<i64, _>(&(&Some(small))), Value::Int(3));
+        assert_eq!(param::<f64, _>(&Some(1.5_f32)), Value::Float(1.5));
+        assert_eq!(param::<f64, _>(&(&1.5_f32)), Value::Float(1.5));
+        let bytes: &[u8] = b"ab";
+        assert_eq!(
+            param::<Vec<u8>, _>(&Some(bytes)),
+            Value::Bytes(b"ab".to_vec())
+        );
+        let name = Some(String::from("n"));
+        assert_eq!(param::<String, _>(&(&name)), Value::Text("n".into()));
+    }
 }

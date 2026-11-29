@@ -1,9 +1,9 @@
 //! Where and how to open connections: the database URL, open flags and the
 //! per-connection setup.
 //!
-//! URLs follow SQLx's SQLite URL rules, so the native backend accepts and
-//! rejects exactly what `SqliteBackend::connect` does (feature `sqlite`),
-//! with the same error messages, without depending on SQLx.
+//! URLs follow the SQLite URL rules SQLx defined (the backend replaced an
+//! SQLx-based one), so existing URLs keep working with the same error
+//! messages; the scheme is also accepted in any letter case.
 
 use super::NativeSqliteOptions;
 use crate::url_query::{percent_decode, query_pairs};
@@ -256,16 +256,31 @@ fn setup(options: &NativeSqliteOptions) -> String {
     sql
 }
 
-/// The database part and the query string of a SQLite URL, as SQLx splits
-/// them.
+/// The database part and the query string of a SQLite URL.
+///
+/// One `sqlite://` or `sqlite:` prefix is removed, in any letter case, as
+/// [`any::connect`](crate::any::connect) matches schemes.
+///
+/// Args:
+///     url: SQLite URL, or a bare path.
+///
+/// Returns:
+///     The database part and the query string, if any.
 fn split(url: &str) -> (&str, Option<&str>) {
-    let rest = url
-        .trim_start_matches("sqlite://")
-        .trim_start_matches("sqlite:");
+    let rest = strip_scheme(url, "sqlite://")
+        .or_else(|| strip_scheme(url, "sqlite:"))
+        .unwrap_or(url);
     match rest.split_once('?') {
         Some((database, query)) => (database, Some(query)),
         None => (rest, None),
     }
+}
+
+/// `url` without `prefix`, compared ASCII case-insensitively.
+fn strip_scheme<'u>(url: &'u str, prefix: &str) -> Option<&'u str> {
+    let head = url.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &url[prefix.len()..])
 }
 
 /// `file` as SQLite opens it: as is, or as a `file:` URI carrying
@@ -312,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_the_sqlx_url_forms() -> Result<(), BackendError> {
+    fn accepts_the_url_forms() -> Result<(), BackendError> {
         for url in [
             "sqlite::memory:",
             "sqlite://:memory:",
@@ -320,6 +335,9 @@ mod tests {
         ] {
             assert!(target(url)?.in_memory(), "{url}");
         }
+        assert_eq!(target("SQLITE://a.db")?.path, "a.db");
+        assert_eq!(target("Sqlite:a.db")?.path, "a.db");
+        assert_eq!(target("sqlite:sqlite:a.db")?.path, "sqlite:a.db");
         let file = target("sqlite://data/app.db?mode=rwc")?;
         assert!(!file.in_memory());
         assert_eq!(file.path, "data/app.db");

@@ -1,14 +1,13 @@
-//! Pick a SQL backend at runtime from a database URL: the counterpart of
-//! SQLx's `AnyPool`.
+//! Pick a SQL backend at runtime from a database URL.
 //!
-//! The URL scheme selects the backend, and the fastest driver the build has
-//! serves it:
+//! The URL scheme (matched in any letter case) selects the backend; the
+//! build must enable its feature:
 //!
-//! | Scheme | Backend |
-//! |---|---|
-//! | `sqlite:` | `NativeSqliteBackend` (`sqlite-native`), else `SqliteBackend` (`sqlite`) |
-//! | `postgres://`, `postgresql://` | `NativePgBackend` (`postgres-native`), else `PgBackend` (`postgres`) |
-//! | `mysql://`, `mariadb://` | `NativeMySqlBackend` (`mysql-native`), else `MySqlBackend` (`mysql`) |
+//! | Scheme | Backend | Feature |
+//! |---|---|---|
+//! | `sqlite:` | `NativeSqliteBackend` | `sqlite-native` |
+//! | `postgres://`, `postgresql://` | `NativePgBackend` | `postgres-native` |
+//! | `mysql://`, `mariadb://` | `NativeMySqlBackend` | `mysql-native` |
 //!
 //! Every backend still compiles plans for its own dialect, so a
 //! [`QuerySet`](siderite_orm::QuerySet) runs unchanged on any of them. Raw

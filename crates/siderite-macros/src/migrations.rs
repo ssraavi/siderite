@@ -4,9 +4,9 @@
 //! `Cargo.toml`. Each `*.json` file is embedded with `include_str!`, so
 //! editing it rebuilds the crate, and checked here: it must be a JSON object
 //! with a string `id`, ids must be unique, and every `dependencies` entry
-//! must name an embedded migration (or one a squash `replaces`). The full graph check (cycles, heads,
-//! squashes) and checksums run when the files are loaded, as for a
-//! directory.
+//! must name an embedded migration (or one a squash `replaces`). The full
+//! graph check (cycles, heads, squashes) and checksums run when the files
+//! are loaded, as for a directory.
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -30,9 +30,10 @@ struct File {
 
 fn embed(dir: &LitStr) -> syn::Result<TokenStream> {
     let span = dir.span();
+    let unset = || syn::Error::new(span, "CARGO_MANIFEST_DIR is not set");
     let root = std::env::var_os("CARGO_MANIFEST_DIR")
         .map(PathBuf::from)
-        .ok_or_else(|| syn::Error::new(span, "CARGO_MANIFEST_DIR is not set"))?;
+        .ok_or_else(unset)?;
     let files = list(&root.join(dir.value()), span)?;
     check(&files, span)?;
     let entries = files.iter().map(|file| {
@@ -67,10 +68,12 @@ fn list(dir: &Path, span: Span) -> syn::Result<Vec<File>> {
     for entry in entries {
         let path = entry.map_err(|e| error(e.to_string()))?.path();
         if path.extension().is_some_and(|ext| ext == "json") {
+            let shown = path.display();
+            let not_utf8 = || error(format!("{shown} is not UTF-8"));
             let name = path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .ok_or_else(|| error(format!("{} is not UTF-8", path.display())))?
+                .ok_or_else(not_utf8)?
                 .to_owned();
             files.push(File { name, path });
         }
@@ -81,13 +84,15 @@ fn list(dir: &Path, span: Span) -> syn::Result<Vec<File>> {
 
 /// Check each file's shape and that dependencies resolve.
 fn check(files: &[File], span: Span) -> syn::Result<()> {
-    let error =
-        |name: &str, reason: &str| syn::Error::new(span, format!("migration {name}: {reason}"));
+    let error = |name: &str, reason: &str| {
+        let message = format!("migration {name}: {reason}");
+        syn::Error::new(span, message)
+    };
     let mut ids = BTreeSet::new();
     let mut needed = Vec::new();
     for file in files {
-        let text =
-            std::fs::read_to_string(&file.path).map_err(|e| error(&file.name, &e.to_string()))?;
+        let unreadable = |e: std::io::Error| error(&file.name, &e.to_string());
+        let text = std::fs::read_to_string(&file.path).map_err(unreadable)?;
         let json: serde_json::Value = serde_json::from_str(&text)
             .map_err(|e| error(&file.name, &format!("invalid JSON: {e}")))?;
         let id = json
@@ -189,7 +194,8 @@ mod tests {
             ),
         ];
         for (content, reason) in cases {
-            let dir = Dir::new(&[("0001_a.json", FIRST), ("0002_b.json", content)]);
+            let files = [("0001_a.json", FIRST), ("0002_b.json", content)];
+            let dir = Dir::new(&files);
             let error = dir.checked().err().unwrap_or_default();
             assert!(error.contains(reason), "{content}: {error}");
         }
@@ -199,7 +205,8 @@ mod tests {
     fn squashes_stand_in_for_what_they_replace() {
         let squash = r#"{"id": "0001_squashed", "replaces": ["0001_a"]}"#;
         let later = r#"{"id": "0002_b", "dependencies": ["0001_a"]}"#;
-        let dir = Dir::new(&[("0001_squashed.json", squash), ("0002_b.json", later)]);
+        let files = [("0001_squashed.json", squash), ("0002_b.json", later)];
+        let dir = Dir::new(&files);
         assert!(dir.checked().is_ok());
     }
 }

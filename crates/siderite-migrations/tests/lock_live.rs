@@ -204,10 +204,11 @@ impl Holder {
 
     /// Release explicitly and report whether this session still owned it.
     async fn release(&mut self) -> Res<bool> {
-        let sql = match self.engine {
-            Engine::Pg => format!("SELECT pg_advisory_unlock({PG_KEY}) AS released"),
-            Engine::My => format!("SELECT RELEASE_LOCK('{MYSQL_LOCK}') AS released"),
+        let call = match self.engine {
+            Engine::Pg => format!("pg_advisory_unlock({PG_KEY})"),
+            Engine::My => format!("RELEASE_LOCK('{MYSQL_LOCK}')"),
         };
+        let sql = format!("SELECT {call} AS released");
         let rows = self.session.fetch_raw(&sql, Vec::new()).await?.rows;
         Ok(match rows.first().and_then(|row| row.get("released")) {
             Some(Value::Bool(released)) => *released,

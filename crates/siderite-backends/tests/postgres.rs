@@ -101,8 +101,9 @@ async fn instance_operations_and_timestamps() {
     assert_eq!(copy.body, "edited");
     assert_eq!(note.delete(db).await.unwrap(), 1);
 
-    // SQLx caches prepared statements by SQL text: a NULL first, a value later,
-    // must not reuse a statement whose parameter type was inferred from NULL.
+    // Prepared statements are cached per connection: a NULL first, a value
+    // later, must not reuse a statement whose parameter type was inferred
+    // from NULL.
     let mut without_age = Author::new("first", None);
     without_age.save(db).await.unwrap();
     let mut with_age = Author::new("second", Some(3));
@@ -476,5 +477,27 @@ async fn cursor_pages_follow_the_contract_and_join_cleanly() {
     let rest = rest.await.unwrap();
     let all = joined().all().await.unwrap();
     assert_eq!([first.items, rest.items].concat(), all);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit DATABASE_URL and an isolated live service"]
+async fn arrays_keep_null_elements() {
+    let Some(t) = TestDb::open().await else {
+        return;
+    };
+    let sql = "SELECT ARRAY[1, NULL, 3]::int4[] AS ints, \
+               ARRAY['a', NULL]::text[] AS texts";
+    let rows = t.db.raw_sql(sql, vec![]).await.unwrap();
+    let row = &rows.rows[0];
+    let json = |name: &str| row.get(name).cloned();
+    assert_eq!(
+        json("ints"),
+        Some(Value::Json(serde_json::json!([1, null, 3])))
+    );
+    assert_eq!(
+        json("texts"),
+        Some(Value::Json(serde_json::json!(["a", null])))
+    );
     t.cleanup().await;
 }

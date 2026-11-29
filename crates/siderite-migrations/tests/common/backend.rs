@@ -10,12 +10,16 @@ use std::sync::Arc;
 /// The SQLite backend under test.
 pub type TestSqlite = sqlite::native::NativeSqliteBackend;
 
+/// A connected backend, or its connection error.
+#[allow(dead_code, reason = "each test binary uses part of this file")]
+pub type Connected = Result<Arc<dyn Backend>, BackendError>;
+
 /// The PostgreSQL backend on `url`.
 ///
 /// # Errors
 /// The backend's connection error.
 #[allow(dead_code, reason = "each test binary uses part of this file")]
-pub async fn connect_postgres(url: &str) -> Result<Arc<dyn Backend>, BackendError> {
+pub async fn connect_postgres(url: &str) -> Connected {
     use siderite_backends::postgres::native::NativePgBackend;
     Ok(Arc::new(NativePgBackend::connect(url).await?))
 }
@@ -25,7 +29,7 @@ pub async fn connect_postgres(url: &str) -> Result<Arc<dyn Backend>, BackendErro
 /// # Errors
 /// The backend's connection error.
 #[allow(dead_code, reason = "each test binary uses part of this file")]
-pub async fn connect_mysql(url: &str) -> Result<Arc<dyn Backend>, BackendError> {
+pub async fn connect_mysql(url: &str) -> Connected {
     use siderite_backends::mysql::native::NativeMySqlBackend;
     Ok(Arc::new(NativeMySqlBackend::connect(url).await?))
 }

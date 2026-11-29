@@ -33,7 +33,8 @@ pub use executor::LockHolder;
 pub use executor::{
     HISTORY_TABLE, MigrationIntent, Migrator, RecoveryEntry, RecoveryReport, Report,
 };
-pub use loader::{EmbeddedFile, MigrationGraph, load_dir, load_embedded, write_migration};
+pub use loader::{EmbeddedFile, MigrationGraph};
+pub use loader::{load_dir, load_embedded, write_migration};
 pub use migration::Migration;
 pub use operation::Operation;
 pub use registry::MigrationRegistry;

@@ -167,6 +167,21 @@
   must use the `Readiness` extractor.
 
 ### Fixed
+- **Backends:** native MySQL keeps its connection and table metadata
+  cache after a plain raw read (a lone `SELECT`/`WITH`/`TABLE`/`VALUES`
+  without `INTO`, assignments, writes or named locks), so `raw_sql` and
+  the SQL macros no longer reconnect on every query. Native PostgreSQL
+  retires a connection after any transport or protocol failure instead of
+  returning it to the pool, logs connection task errors, and decodes
+  arrays with `NULL` elements (as JSON `null`). SQLite URLs accept the
+  scheme in any letter case (`SQLITE://a.db`), as `any::connect` does.
+- **SQL macros:** parameters accept `&Option<T>`, `Option<&[u8]>` and
+  borrowed or optional narrower numbers (`&i32`, `Option<f32>`, ...);
+  duplicate result column names get a diagnostic asking for aliases;
+  offline cache entries are written atomically; outer-join detection
+  ignores literals and comments; a cached live connection whose describe
+  fails is reopened. `siderite sql prepare` honours `--manifest-path` and
+  `--help`.
 - **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9
   (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but
   remains in the public ORM API and SQLx 0.8; see

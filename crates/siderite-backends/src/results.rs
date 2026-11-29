@@ -1,4 +1,4 @@
-//! Write-result shaping shared by every SQL backend, SQLx-based or native.
+//! Write-result shaping shared by every native SQL backend.
 
 use siderite_orm::ExecResult;
 #[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]

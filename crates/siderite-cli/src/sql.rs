@@ -13,10 +13,27 @@
 //! and leaves `.siderite/` untouched, for CI.
 
 use crate::error::CliError;
+use crate::target::ProjectArgs;
 use crate::workspace::{self, Workspace};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The command line `siderite sql` accepts.
+const USAGE: &str = "usage: siderite [--manifest-path PATH] sql prepare \
+                     [--check] [-- CARGO_ARGS]";
+
+/// `siderite sql prepare --help`.
+const HELP: &str = "Refresh the query! offline cache (.siderite/).
+
+Describes every query!, query_as! and query_scalar! statement against the
+configured database (DATABASE_URL, SIDERITE_DATABASE_URL[_ALIAS]) and
+rewrites the cache entries. Arguments after `--` go to `cargo check`.
+
+Options:
+  --check               Compare with a fresh cache instead; exit 1 on drift
+  --manifest-path PATH  Workspace or package manifest to prepare
+  -h, --help            Show this help";
 
 /// The packages whose dependencies make them use the SQL macros.
 const MACRO_USERS: [&str; 2] = ["siderite-web", "siderite-sql-macros"];
@@ -24,26 +41,45 @@ const MACRO_USERS: [&str; 2] = ["siderite-web", "siderite-sql-macros"];
 /// Run `siderite sql ...`.
 ///
 /// Args:
-///     raw: Arguments after `siderite`.
+///     raw: Arguments after `siderite`, project flags removed.
 ///     cwd: Working directory.
+///     project: `--manifest-path` (`--package` and `--bin` do not apply).
 ///
 /// Returns:
 ///     The exit code.
 ///
 /// # Errors
 /// Usage errors, or a failure to run Cargo.
-pub fn run(raw: &[String], cwd: &Path) -> Result<u8, CliError> {
+pub fn run(
+    // Arguments after `siderite`.
+    raw: &[String],
+    cwd: &Path,
+    project: &ProjectArgs,
+) -> Result<u8, CliError> {
     let args: Vec<&str> = raw.iter().skip(1).map(String::as_str).collect();
     let (check, forwarded) = match args.as_slice() {
-        ["prepare", rest @ ..] => split_flags(rest)?,
-        _ => {
-            return Err(CliError::usage(
-                "usage: siderite sql prepare [--check] [-- CARGO_ARGS]",
-            ));
+        ["prepare", rest @ ..] => match split_flags(rest)? {
+            Flags::Help => {
+                println!("{HELP}");
+                return Ok(0);
+            }
+            Flags::Run { check, forwarded } => (check, forwarded),
+        },
+        [] | ["--help" | "-h"] => {
+            println!("{USAGE}\n\n{HELP}");
+            return Ok(0);
         }
+        _ => return Err(CliError::usage(USAGE)),
     };
+    if project.package.is_some() || project.bin.is_some() {
+        return Err(CliError::usage(
+            "--package and --bin do not apply to `sql prepare`; it covers \
+             the whole workspace (use --manifest-path to pick one)",
+        ));
+    }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let workspace = workspace::load(&cargo, cwd, None)?;
+    let manifest = project.manifest_path.as_deref();
+    let workspace = workspace::load(&cargo, cwd, manifest)?;
     let root = workspace.root.clone().unwrap_or_else(|| cwd.to_path_buf());
     let cache = std::env::var_os("SIDERITE_OFFLINE_DIR")
         .map_or_else(|| root.join(".siderite"), PathBuf::from);
@@ -79,22 +115,47 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "y" } else { "ies" }
 }
 
-/// `--check`, and the Cargo arguments after `--`.
-fn split_flags(rest: &[&str]) -> Result<(bool, Vec<String>), CliError> {
+/// What `sql prepare`'s own flags ask for.
+#[derive(Debug, PartialEq, Eq)]
+enum Flags {
+    /// `--help` or `-h` before any `--`.
+    Help,
+    /// Prepare (or `--check`), forwarding the arguments after `--`.
+    Run {
+        /// `--check` was given.
+        check: bool,
+        /// Arguments for `cargo check`.
+        forwarded: Vec<String>,
+    },
+}
+
+/// Parse `sql prepare`'s flags.
+///
+/// Args:
+///     rest: Arguments after `prepare`.
+///
+/// Returns:
+///     Help, or the run settings.
+///
+/// # Errors
+/// An unknown flag before `--`.
+fn split_flags(rest: &[&str]) -> Result<Flags, CliError> {
     let mut check = false;
     let mut iter = rest.iter();
     for arg in iter.by_ref() {
         match *arg {
             "--check" => check = true,
+            "--help" | "-h" => return Ok(Flags::Help),
             "--" => break,
             other => {
                 return Err(CliError::usage(format!(
-                    "unknown argument `{other}` for `sql prepare`"
+                    "unknown argument `{other}` for `sql prepare`\n{USAGE}"
                 )));
             }
         }
     }
-    Ok((check, iter.map(|arg| (*arg).to_owned()).collect()))
+    let forwarded = iter.map(|arg| (*arg).to_owned()).collect();
+    Ok(Flags::Run { check, forwarded })
 }
 
 /// Workspace packages that depend on the macros, directly or through the
@@ -137,15 +198,21 @@ fn prepare(
 
 /// Remove the cache entries of `dir`, creating it if needed.
 fn clear(dir: &Path) -> Result<(), CliError> {
-    let io = |e: std::io::Error| CliError::Io(format!("{}: {e}", dir.display()));
-    std::fs::create_dir_all(dir).map_err(io)?;
+    let io = io_error(dir);
+    std::fs::create_dir_all(dir).map_err(&io)?;
     for name in entries(dir)?.keys() {
-        std::fs::remove_file(dir.join(name)).map_err(io)?;
+        std::fs::remove_file(dir.join(name)).map_err(&io)?;
     }
     Ok(())
 }
 
-fn cargo_run(cargo: &str, root: &Path, args: &[&str], dir: &Path) -> Result<(), CliError> {
+fn cargo_run(
+    // The Cargo executable.
+    cargo: &str,
+    root: &Path,
+    args: &[&str],
+    dir: &Path,
+) -> Result<(), CliError> {
     let status = Command::new(cargo)
         .args(args)
         .current_dir(root)
@@ -161,20 +228,28 @@ fn cargo_run(cargo: &str, root: &Path, args: &[&str], dir: &Path) -> Result<(), 
     }
 }
 
+/// Cache entries by file name, with their contents.
+type Entries = BTreeMap<String, String>;
+
+/// An I/O error naming `dir`.
+fn io_error(dir: &Path) -> impl Fn(std::io::Error) -> CliError + '_ {
+    move |e| CliError::Io(format!("{}: {e}", dir.display()))
+}
+
 /// The `query-*.json` entries of `dir` and their contents.
-fn entries(dir: &Path) -> Result<BTreeMap<String, String>, CliError> {
-    let io = |e: std::io::Error| CliError::Io(format!("{}: {e}", dir.display()));
+fn entries(dir: &Path) -> Result<Entries, CliError> {
+    let io = io_error(dir);
     let mut found = BTreeMap::new();
     let Ok(listing) = std::fs::read_dir(dir) else {
         return Ok(found);
     };
     for entry in listing {
-        let path = entry.map_err(io)?.path();
+        let path = entry.map_err(&io)?.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
         if name.starts_with("query-") && name.ends_with(".json") {
-            let text = std::fs::read_to_string(&path).map_err(io)?;
+            let text = std::fs::read_to_string(&path).map_err(&io)?;
             found.insert(name.to_owned(), text);
         }
     }
@@ -182,12 +257,14 @@ fn entries(dir: &Path) -> Result<BTreeMap<String, String>, CliError> {
 }
 
 /// What differs between the committed cache and a fresh one.
-fn compare(committed: &BTreeMap<String, String>, fresh: &BTreeMap<String, String>) -> Vec<String> {
+fn compare(committed: &Entries, fresh: &Entries) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, text) in fresh {
         match committed.get(name) {
             None => problems.push(format!("missing: {name}")),
-            Some(old) if old != text => problems.push(format!("changed: {name}")),
+            Some(old) if old != text => {
+                problems.push(format!("changed: {name}"));
+            }
             Some(_) => {}
         }
     }
@@ -227,11 +304,18 @@ mod tests {
 
     #[test]
     fn flags_and_forwarded_arguments() -> Result<(), CliError> {
-        assert_eq!(split_flags(&["--check"])?, (true, Vec::new()));
+        let run = |check, forwarded: &[&str]| Flags::Run {
+            check,
+            forwarded: forwarded.iter().map(|a| (*a).to_owned()).collect(),
+        };
+        assert_eq!(split_flags(&["--check"])?, run(true, &[]));
         assert_eq!(
             split_flags(&["--", "--features", "x"])?,
-            (false, vec!["--features".to_owned(), "x".to_owned()])
+            run(false, &["--features", "x"])
         );
+        assert_eq!(split_flags(&["--help"])?, Flags::Help);
+        assert_eq!(split_flags(&["--check", "-h"])?, Flags::Help);
+        assert_eq!(split_flags(&["--", "--help"])?, run(false, &["--help"]));
         assert!(split_flags(&["--bogus"]).is_err());
         Ok(())
     }

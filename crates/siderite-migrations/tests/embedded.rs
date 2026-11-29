@@ -1,8 +1,7 @@
 //! Embedded migrations load exactly as the same files on disk.
 
-use siderite_migrations::{
-    EmbeddedFile, MigrationError, MigrationGraph, embed_migrations, load_dir, load_embedded,
-};
+use siderite_migrations::{EmbeddedFile, MigrationError, MigrationGraph};
+use siderite_migrations::{embed_migrations, load_dir, load_embedded};
 use std::path::Path;
 
 const EMBEDDED: &[EmbeddedFile] = embed_migrations!("tests/fixtures/embedded");
@@ -11,7 +10,8 @@ const EMBEDDED: &[EmbeddedFile] = embed_migrations!("tests/fixtures/embedded");
 fn embedded_files_match_the_directory() -> Result<(), MigrationError> {
     let names: Vec<&str> = EMBEDDED.iter().map(|file| file.name).collect();
     assert_eq!(names, ["0001_initial.json", "0002_noop.json"]);
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/embedded");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.join("tests/fixtures/embedded");
     let from_disk = load_dir(&dir)?;
     let embedded = load_embedded(EMBEDDED)?;
     assert_eq!(embedded, from_disk);

@@ -81,12 +81,13 @@ async fn query_as_fills_a_struct_and_reads_timestamps() {
 
 #[tokio::test]
 async fn query_scalar_and_overrides() {
+    use siderite::query_scalar;
     let db = seeded().await;
-    let count = siderite::query_scalar!(db = "sqlite_test", "SELECT COUNT(*) FROM todos")
+    let n = query_scalar!(db = "sqlite_test", "SELECT COUNT(*) FROM todos")
         .fetch_one(&db)
         .await
         .unwrap();
-    assert_eq!(count, 2_i64);
+    assert_eq!(n, 2_i64);
     // The outer join makes the `NOT NULL` `label` nullable.
     let labels = siderite::query_scalar!(
         db = "sqlite_test",

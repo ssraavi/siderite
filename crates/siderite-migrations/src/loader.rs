@@ -45,9 +45,10 @@ pub struct EmbeddedFile {
     pub source: &'static str,
 }
 
-/// Load migrations embedded with [`embed_migrations!`](crate::embed_migrations),
-/// exactly as [`load_dir`] loads the same files from disk: in file-name
-/// order, with each checksum recomputed from its content.
+/// Load migrations embedded with
+/// [`embed_migrations!`](crate::embed_migrations), exactly as [`load_dir`]
+/// loads the same files from disk: in file-name order, with each checksum
+/// recomputed from its content.
 ///
 /// Args:
 ///     files: The embedded files.
@@ -57,7 +58,10 @@ pub struct EmbeddedFile {
 ///
 /// # Errors
 /// JSON, or a checksum body that cannot be encoded.
-pub fn load_embedded(files: &[EmbeddedFile]) -> Result<Vec<Migration>, MigrationError> {
+pub fn load_embedded(
+    // In any order; sorted by name here.
+    files: &[EmbeddedFile],
+) -> Result<Vec<Migration>, MigrationError> {
     let mut files = files.to_vec();
     files.sort_by_key(|file| file.name);
     files.iter().map(|file| parse(file.source)).collect()

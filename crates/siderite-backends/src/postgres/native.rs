@@ -1,7 +1,8 @@
 //! Native PostgreSQL adapter (feature `postgres-native`), through
-//! tokio-postgres and without SQLx.
+//! tokio-postgres.
 //!
-//! It binds and decodes values as the former SQLx backend did, classifies
+//! It binds and decodes values as the former SQLx-based backend did (so
+//! stored data and error handling carry over), classifies
 //! constraint errors, and pins sessions to UTC. In detail:
 //!
 //! - **Statements** are prepared once per connection and kept in a
