@@ -57,9 +57,9 @@ sqlite = [
 sqlite-native = ["dep:rusqlite"]
 postgres = ["dep:sqlx", "sqlx/postgres"]
 mysql = ["dep:sqlx", "sqlx/mysql"]
+# Independent of `mysql`: no SQLx.
 mysql-native = [
-    "mysql", "dep:mysql_async", "dep:chrono", "dep:rust_decimal",
-    "dep:serde_json",
+    "dep:mysql_async", "dep:chrono", "dep:rust_decimal", "dep:serde_json",
 ]
 mongodb = ["dep:mongodb", "dep:chrono", "dep:rust_decimal", "dep:serde_json", "dep:uuid"]
 redis = ["dep:redis", "dep:serde", "dep:serde_json"]

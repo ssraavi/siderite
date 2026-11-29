@@ -59,7 +59,7 @@ async fn recovery_child() -> Result {
     let db = if url.starts_with("postgres") {
         Db::new(siderite_backends::postgres::PgBackend::connect(&url).await?)
     } else {
-        Db::new(siderite_backends::mysql::MySqlBackend::connect(&url).await?)
+        Db::from_arc(common::backend::connect_mysql(&url).await?)
     };
     let graph = graph(atomic)?;
     let mut registry = Registry::new();

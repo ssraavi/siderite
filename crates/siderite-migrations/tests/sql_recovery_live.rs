@@ -51,7 +51,7 @@ async fn sql_recovery_child() -> Result {
     let db = if url.starts_with("postgres") {
         Db::new(siderite_backends::postgres::PgBackend::connect(&url).await?)
     } else {
-        Db::new(siderite_backends::mysql::MySqlBackend::connect(&url).await?)
+        Db::from_arc(common::backend::connect_mysql(&url).await?)
     };
     let graph = graph(db.capabilities().kind)?;
     Migrator::new(&db, &graph).migrate(None, false).await?;

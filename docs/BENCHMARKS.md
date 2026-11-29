@@ -78,5 +78,10 @@ measurement 3 s. Mean time per operation (Criterion's middle estimate).
 | `bulk_insert_100` | 723 µs | 477 µs | 2.38 ms | 2.58 ms | 1.26 ms |
 | `transaction` | 328 µs | 279 µs | 1.01 ms | 900 µs | 559 µs |
 
-Native MySQL is slower only on `bulk_insert_100`; that is the open item
-for its default switch (see `docs/plans/NATIVE_DRIVERS.md`).
+In this first run native MySQL was slower only on `bulk_insert_100`.
+
+After native MySQL began sharing one column header per result set
+(2026-11-29, same machine and settings), MySQL means were: `get_by_pk`
+156 µs (SQLx) / 109 µs (native), `fetch_100` 234 / 172 µs, `insert_one`
+679 / 610 µs, `bulk_insert_100` 2.33 / 2.25 ms, `transaction` 972 /
+937 µs. Native MySQL now leads on every workload.

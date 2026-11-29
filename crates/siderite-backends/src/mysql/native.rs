@@ -1,4 +1,5 @@
-//! Opt-in native MySQL adapter (feature `mysql-native`).
+//! Native MySQL adapter (feature `mysql-native`), through mysql_async and
+//! without SQLx.
 //!
 //! Completed ORM statements retain clean prepared-statement sessions.
 //! Interrupted exchanges and unfinished transactions retire their socket.
@@ -6,12 +7,14 @@
 //! their session state and locks cannot be safely inferred. Writes are never
 //! retried after a connection error or an ambiguous commit outcome.
 //!
-//! This is an experimental adapter. Adoption still requires live recovery,
-//! TLS, migration and matched end-to-end performance evidence. The existing
-//! SQLx adapter remains the compatibility default.
+//! It passes the live MySQL, transaction-scope, TLS and migration
+//! crash/lock/recovery suites, survives a server restart (the call in
+//! flight fails; later calls reconnect), and is faster than the SQLx
+//! adapter on every `drivers` benchmark. `any::connect` prefers it.
 
 mod codec;
-#[cfg(test)]
+// Live contract checks; their fixtures still use SQLx.
+#[cfg(all(test, feature = "mysql"))]
 mod contract;
 mod lease;
 #[cfg(test)]

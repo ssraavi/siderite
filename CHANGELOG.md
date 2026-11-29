@@ -57,6 +57,12 @@
   journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
+- **MySQL:** `mysql-native` no longer implies `mysql` and builds no SQLx.
+  Native MySQL decodes a result set with one shared column header (a
+  100-row fetch drops from about 195 µs to 172 µs), is faster than the SQLx
+  adapter on every `drivers` workload, and passes the live MySQL, TLS and
+  migration crash/lock/recovery suites (CI now runs the migration suites on
+  it too). `any::connect` and the CLI's `mysql` feature use it.
 - **SQLite:** native SQLite is the default. `siderite-backends` now
   defaults to `sqlite-native` (`NativeSqliteBackend`); the SQLx-based
   `SqliteBackend` needs the `sqlite` feature. The CLI, the testkit's

@@ -383,7 +383,13 @@ impl Ctx {
             };
             self.admin.exec(&sql).await?;
         }
-        let url = with_credentials(&self.url, &name, "pw");
+        let mut url = with_credentials(&self.url, &name, "pw");
+        if self.engine == Engine::My {
+            // A new `caching_sha2_password` user's first login needs TLS
+            // or RSA password encryption, which SQLx 0.9 builds without.
+            url.push_str(if url.contains('?') { "&" } else { "?" });
+            url.push_str("ssl-mode=REQUIRED");
+        }
         let pools = Admin::connect(self.engine, &url).await?;
         let db = match (&pools.pg, &pools.my) {
             (Some(p), _) => Db::new(PgBackend::from_pool(p.clone())),
@@ -602,7 +608,7 @@ impl Tap {
     async fn new(ctx: &Ctx, armed: bool) -> Res<Self> {
         let inner: Arc<dyn Backend> = match ctx.engine {
             Engine::Pg => Arc::new(PgBackend::connect(&ctx.url).await?),
-            Engine::My => Arc::new(MySqlBackend::connect(&ctx.url).await?),
+            Engine::My => common::backend::connect_mysql(&ctx.url).await?,
         };
         Ok(Self {
             inner,

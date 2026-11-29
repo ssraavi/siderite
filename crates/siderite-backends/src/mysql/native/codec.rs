@@ -5,6 +5,7 @@ use mysql_async::consts::ColumnType;
 use mysql_async::{Column, Value as Wire};
 use rust_decimal::Decimal;
 use siderite_orm::{QueryError, Row, Value};
+use std::sync::Arc;
 
 /// Bind an owned value without changing canonical storage.
 ///
@@ -56,29 +57,46 @@ fn date(date: NaiveDate, time: NaiveTime) -> Result<Wire, QueryError> {
     ))
 }
 
-/// Move native row cells into canonical values using column metadata.
+/// Move the cells of a fully received result set into canonical rows.
+///
+/// The column names are copied once for the whole set, not once per row.
 ///
 /// Args:
-///     row: Fully received native row.
+///     rows: Native rows of one statement.
 ///
 /// Returns:
-///     Decoded row, or an explicit unsupported/invalid value error.
-pub(super) fn decode(mut row: mysql_async::Row) -> Result<Row, QueryError> {
-    let columns = row.columns();
+///     Decoded rows sharing one header, or an explicit unsupported/invalid
+///     value error naming its column.
+pub(super) fn decode_rows(rows: Vec<mysql_async::Row>) -> Result<Vec<Row>, QueryError> {
+    let Some(first) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    let columns = first.columns();
+    let names: Arc<[String]> = columns
+        .iter()
+        .map(|column| column.name_str().into_owned())
+        .collect();
+    rows.into_iter()
+        .map(|row| decode(row, &columns, &names))
+        .collect()
+}
+
+/// Decode one row against its result set's columns and header.
+fn decode(
+    mut row: mysql_async::Row,
+    columns: &[Column],
+    names: &Arc<[String]>,
+) -> Result<Row, QueryError> {
     let mut values = Vec::with_capacity(columns.len());
     for (index, column) in columns.iter().enumerate() {
-        let name = column.name_str().into_owned();
+        let name = || names[index].as_str();
         let cell = row
             .take::<Wire, _>(index)
-            .ok_or_else(|| QueryError::Decode {
-                column: name.clone(),
-                reason: "missing native result cell".into(),
-            })?;
+            .ok_or_else(|| decode_error(name(), "missing native result cell".into()))?;
         let decoded = decode_cell(column, cell);
-        let value = decoded.map_err(|reason| decode_error(&name, reason))?;
-        values.push((name, value));
+        values.push(decoded.map_err(|reason| decode_error(name(), reason))?);
     }
-    Ok(Row::new(values))
+    Ok(Row::with_columns(Arc::clone(names), values))
 }
 
 fn decode_cell(column: &Column, cell: Wire) -> Result<Value, String> {

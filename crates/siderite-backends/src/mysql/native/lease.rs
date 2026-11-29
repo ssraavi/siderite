@@ -21,7 +21,7 @@ pub(super) struct Lease {
 }
 
 impl Lease {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mysql"))]
     pub(super) fn id(&self) -> Result<u32, QueryError> {
         self.conn
             .as_ref()
@@ -118,11 +118,7 @@ impl MySqlIo for Lease {
         // Decoding happens after the entire protocol response drains. A
         // decode error must not strand a result set or break rollback.
         flight.finish(&result);
-        let rows = result
-            .map_err(error)?
-            .into_iter()
-            .map(codec::decode)
-            .collect::<Result<_, _>>()?;
+        let rows = codec::decode_rows(result.map_err(error)?)?;
         Ok(QueryResult { rows })
     }
 

@@ -101,11 +101,11 @@ fails with "database is locked" after its busy timeout, and connecting
 fails the same way if another process already has the file open. Off by
 default; Unix and read-write file databases only.
 
-### Experimental native MySQL
+### Native MySQL
 
-Enable `mysql-native` on `siderite-backends` to opt into
-`mysql::native::{NativeMySqlBackend, NativeMySqlOptions}`. The existing
-SQLx `MySqlBackend` remains available and is the compatibility default.
+Enable `mysql-native` on `siderite-backends` for
+`mysql::native::{NativeMySqlBackend, NativeMySqlOptions}`. It does not
+build SQLx; the SQLx `MySqlBackend` (feature `mysql`) remains available.
 
 ```rust
 use siderite_backends::mysql::native::NativeMySqlBackend;

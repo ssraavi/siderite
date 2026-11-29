@@ -102,8 +102,8 @@ async fn boundary_recovery_child() -> Result {
         let inner = siderite_backends::postgres::PgBackend::connect(&url).await?;
         Db::new(CrashBackend::new(inner, hook))
     } else {
-        let inner = siderite_backends::mysql::MySqlBackend::connect(&url).await?;
-        Db::new(CrashBackend::new(inner, hook))
+        let inner = common::backend::connect_mysql(&url).await?;
+        Db::new(CrashBackend::shared(inner, hook))
     };
     let graph = shape.graph()?;
     let migrator = Migrator::new(&db, &graph);

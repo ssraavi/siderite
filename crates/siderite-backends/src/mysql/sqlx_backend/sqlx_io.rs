@@ -1,7 +1,7 @@
 //! SQLx-specific MySQL binding, execution and decoding.
 
 use super::db_error;
-use super::io::{MySqlIo, WriteDone};
+use crate::mysql::io::{MySqlIo, WriteDone};
 use crate::shared::{decode_rows, sql_text};
 use siderite_orm::{OrmError, QueryResult, Value};
 use sqlx::mysql::{MySqlArguments, MySqlRow, MySqlValueRef};

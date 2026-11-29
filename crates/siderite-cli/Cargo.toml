@@ -46,7 +46,8 @@ default = []
 postgres = ["siderite-backends/postgres"]
 # `siderite mcp`: a read-only Model Context Protocol server on stdio.
 mcp = ["dep:rmcp"]
-mysql = ["siderite-backends/mysql"]
+# Native MySQL (mysql_async): no SQLx.
+mysql = ["siderite-backends/mysql-native"]
 
 [[bin]]
 name = "siderite"

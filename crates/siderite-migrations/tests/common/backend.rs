@@ -1,4 +1,4 @@
-//! Which SQLite backend the SQLite tests run against.
+//! Which SQLite and MySQL backends the tests run against.
 //!
 //! Tests build their backend with `TestSqlite::connect(url)`: SQLx's
 //! `SqliteBackend` here. siderite-bench compiles the SQLite suites again
@@ -9,6 +9,8 @@
 //! this file alone with `#[path]`.
 
 use siderite_backends::sqlite;
+use siderite_orm::{Backend, BackendError};
+use std::sync::Arc;
 
 /// The SQLite backend under test: `SqliteBackend` (SQLx).
 #[cfg(not(siderite_native_sqlite))]
@@ -17,3 +19,23 @@ pub type TestSqlite = sqlite::SqliteBackend;
 /// The SQLite backend under test: `NativeSqliteBackend`.
 #[cfg(siderite_native_sqlite)]
 pub type TestSqlite = sqlite::native::NativeSqliteBackend;
+
+/// The variable that runs the MySQL tests on the native driver, as for the
+/// `siderite-backends` suites.
+#[allow(dead_code, reason = "each test binary uses part of this file")]
+pub const NATIVE_MYSQL_VAR: &str = "SIDERITE_TEST_NATIVE_MYSQL";
+
+/// The MySQL backend under test on `url`: `NativeMySqlBackend` when
+/// [`NATIVE_MYSQL_VAR`] is `1`, SQLx's `MySqlBackend` otherwise.
+///
+/// # Errors
+/// The backend's connection error.
+#[allow(dead_code, reason = "each test binary uses part of this file")]
+pub async fn connect_mysql(url: &str) -> Result<Arc<dyn Backend>, BackendError> {
+    use siderite_backends::mysql;
+    if std::env::var(NATIVE_MYSQL_VAR).as_deref() == Ok("1") {
+        let native = mysql::native::NativeMySqlBackend::connect(url).await?;
+        return Ok(Arc::new(native));
+    }
+    Ok(Arc::new(mysql::MySqlBackend::connect(url).await?))
+}

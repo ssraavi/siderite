@@ -164,10 +164,11 @@ Bulk operations chunk rows to `max_params` (SQLite 32766, PostgreSQL/MySQL
 - DDL commits implicitly. `TEXT` cannot be a primary key: use
   `VARCHAR(191)`. See [Migrations](/siderite/guides/data/migrations/).
 
-### Experimental native MySQL
+### Native MySQL
 
-Enable the `mysql-native` feature on `siderite-backends` and explicitly use
-`mysql::native::NativeMySqlBackend`. SQLx `MySqlBackend` remains the default.
+Enable the `mysql-native` feature on `siderite-backends` and use
+`mysql::native::NativeMySqlBackend`; it does not build SQLx, and
+`any::connect` prefers it over the SQLx `MySqlBackend` (feature `mysql`).
 The adapter shares its canonical values and trigger-aware RETURNING engine.
 
 ```rust
@@ -189,9 +190,10 @@ session until completion. Cancellation and unfinished transactions retire
 their sockets, and interrupted handles cannot commit. Writes are never
 automatically retried after a transport error or ambiguous commit.
 
-Native URL settings use the pinned driver's syntax. TLS, server restart,
-complete migration recovery and matched performance evidence remain release
-gates. This adapter is experimental and has not replaced the default driver.
+Native URL settings use the pinned driver's syntax. The adapter passes the
+live MySQL, TLS and migration crash/lock/recovery suites, survives a server
+restart (the call in flight fails; later calls reconnect), and is faster
+than the SQLx adapter on every `drivers` benchmark.
 
 ## MongoDB
 

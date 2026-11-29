@@ -3,7 +3,7 @@
 mod compiler;
 mod dialect;
 
-#[cfg(feature = "mysql")]
+#[cfg(any(feature = "mysql", feature = "mysql-native"))]
 pub(crate) use compiler::compile_write_bare;
 pub use compiler::{CompiledQuery, compile, compile_write};
 pub use dialect::{Dialect, MySql, Postgres, Sqlite};

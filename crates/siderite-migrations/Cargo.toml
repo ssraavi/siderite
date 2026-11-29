@@ -31,4 +31,5 @@ uuid.workspace = true
 # not have it. siderite-bench reruns the SQLite suites on the native backend.
 [dev-dependencies.siderite-backends]
 workspace = true
-features = ["sqlite", "mysql", "postgres"]
+# `tls`: limited MySQL roles in lock_live.rs log in over TLS.
+features = ["sqlite", "mysql", "mysql-native", "postgres", "tls"]

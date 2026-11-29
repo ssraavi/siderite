@@ -21,7 +21,7 @@ pub mod any;
 pub mod connection_init;
 #[cfg(feature = "mongodb")]
 pub mod mongodb;
-#[cfg(feature = "mysql")]
+#[cfg(any(feature = "mysql", feature = "mysql-native"))]
 pub mod mysql;
 #[cfg(feature = "postgres")]
 pub mod postgres;
@@ -31,7 +31,8 @@ pub mod redis;
     feature = "sqlite",
     feature = "sqlite-native",
     feature = "postgres",
-    feature = "mysql"
+    feature = "mysql",
+    feature = "mysql-native"
 ))]
 mod results;
 #[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]

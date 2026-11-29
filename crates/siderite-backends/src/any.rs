@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `sqlite:` | `NativeSqliteBackend` (`sqlite-native`), else `SqliteBackend` (`sqlite`) |
 //! | `postgres://`, `postgresql://` | `PgBackend` (`postgres`) |
-//! | `mysql://`, `mariadb://` | `MySqlBackend` (`mysql`) |
+//! | `mysql://`, `mariadb://` | `NativeMySqlBackend` (`mysql-native`), else `MySqlBackend` (`mysql`) |
 //!
 //! Every backend still compiles plans for its own dialect, so a
 //! [`QuerySet`](siderite_orm::QuerySet) runs unchanged on any of them. Raw
@@ -174,20 +174,26 @@ async fn postgres(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Err(disabled(BackendKind::Postgres, "postgres"))
 }
 
-#[cfg(feature = "mysql")]
+#[cfg(feature = "mysql-native")]
+async fn mysql(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
+    use crate::mysql::native::NativeMySqlBackend;
+    Ok(Arc::new(NativeMySqlBackend::connect(url).await?))
+}
+
+#[cfg(all(feature = "mysql", not(feature = "mysql-native")))]
 async fn mysql(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     Ok(Arc::new(crate::mysql::MySqlBackend::connect(url).await?))
 }
 
-#[cfg(not(feature = "mysql"))]
+#[cfg(not(any(feature = "mysql", feature = "mysql-native")))]
 async fn mysql(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
-    Err(disabled(BackendKind::MySql, "mysql"))
+    Err(disabled(BackendKind::MySql, "mysql-native"))
 }
 
 #[cfg(not(all(
     any(feature = "sqlite", feature = "sqlite-native"),
     feature = "postgres",
-    feature = "mysql"
+    any(feature = "mysql", feature = "mysql-native")
 )))]
 fn disabled(kind: BackendKind, feature: &'static str) -> AnyError {
     AnyError::Disabled { kind, feature }
