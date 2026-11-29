@@ -16,7 +16,10 @@ description: Release checklist and crate publish order.
 5. Move the `[Unreleased]` section of `CHANGELOG.md` under the new version
    and bump `workspace.package.version` plus the `version` of every internal
    dependency in the root `Cargo.toml`.
-6. Tag `vX.Y.Z` and publish in the order below.
+6. Push the tag `vX.Y.Z` (or dispatch `.github/workflows/release.yml`
+   from `master` with **release** checked). The workflow re-runs CI,
+   publishes prebuilt CLI archives, creates the GitHub release, and
+   publishes the crates to crates.io in the order below after approval.
 
 ## Publish order
 
@@ -28,19 +31,20 @@ Each crate depends only on crates listed before it (normal dependencies):
 4. `siderite-openapi`
 5. `siderite-orm`
 6. `siderite-backends`
-7. `siderite-core`
-8. `siderite-migrations`
-9. `siderite-cache`
-10. `siderite-sessions`
-11. `siderite-cli`
-12. `siderite-testkit`
-13. `siderite`
+7. `siderite-sql-macros`
+8. `siderite-core`
+9. `siderite-migrations`
+10. `siderite-cache`
+11. `siderite-sessions`
+12. `siderite-cli`
+13. `siderite-testkit`
+14. `siderite-web`
 
 `siderite-bench` and the examples are `publish = false`.
 
-Several crates use `siderite-testkit` as a dev-dependency while the testkit
-depends on them. Cargo does not build dev-dependencies when it verifies a
-package.
+Several crates use `siderite-testkit` (and `siderite-cli` uses `siderite-web`)
+as a path-only dev-dependency while those crates depend on them. Cargo strips
+path-only dev-dependencies from published manifests when packaging.
 
 ## See also
 

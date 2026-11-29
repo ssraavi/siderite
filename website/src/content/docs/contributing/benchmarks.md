@@ -12,7 +12,7 @@ cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
 ```
 
 Run a single group by name, for example `cargo bench -p siderite-bench -- routing`.
-The groups are `routing`, `extract`, and `orm`. Criterion writes HTML
+The groups are `routing`, `extract`, `orm`, and `drivers`. Criterion writes HTML
 reports with SVG charts to `target/criterion/report/index.html`.
 
 Numbers are machine-specific. Compare runs only on the same machine, and
@@ -22,7 +22,8 @@ treat the README’s table as a snapshot, not a guarantee.
 |---|---|
 | `routing` | dispatch through siderite’s `RouterService` versus a raw axum `Router` |
 | `extract` | validating `Json<T>` versus raw `axum::Json`; `Dump` versus `serde_json::to_vec` |
-| `orm` | QuerySet → QueryPlan, SQL compilation (SQLite and PostgreSQL), fetch of 100 SQLite rows with the same fetch through raw SQLx as the driver-only control, and model decoding without a driver (borrowed versus moved) |
+| `orm` | QuerySet → QueryPlan, SQL compilation (SQLite and PostgreSQL), fetching 100 SQLite rows on `NativeSqliteBackend`, primary-key lookup (`get_by_pk`) versus synchronous `rusqlite`, and model decoding without a driver (`borrowed`, `moved`, `planned`) |
+| `drivers` | the same ORM workloads on `NativeSqliteBackend`, plus `NativePgBackend` and `NativeMySqlBackend` when `DATABASE_URL` and `MYSQL_URL` are set |
 
 ## HTTP benchmarks versus FastAPI
 
@@ -52,7 +53,7 @@ Direct streaming response serialization without intermediate JSON tree construct
 
 A minimal Todo API (`id`, `title`, `done`) with `GET /todos` (latest 20),
 `GET /todos/{id}`, and `POST /todos` → 201, implemented once with the
-siderite ORM (`SqliteBackend`, `PgBackend`, `MySqlBackend`, `MongoBackend`, matching pool of 10) and
+siderite ORM (`NativeSqliteBackend`, `NativePgBackend`, `NativeMySqlBackend`, `MongoBackend`, matching pool of 10) and
 once with FastAPI (`sqlite3`, `asyncpg`, `aiomysql`, `motor`, matching pool of 10). Tables are
 truncated and reseeded with 100 rows before each phase.
 
@@ -81,9 +82,9 @@ truncated and reseeded with 100 rows before each phase.
 ### Optimization Highlights
 
 - **SQLite write gate:** Siderite's `WriteGate` serializes write requests across pool connections in-process via a FIFO queue. This avoids SQLite file lock races where losing connections sleep in SQLite's busy handler (exponential backoff up to 100 ms), dropping p99 tail latency from ~150 ms to **5.4 ms**.
-- **SQLite group commit:** The opt-in `SqliteBackend::group_commit` batches concurrent autocommit writes into a single transaction and commit sync, driving insert throughput to **8,589 req/s** (**5.89x** speedup).
+- **SQLite group commit:** The opt-in `NativeSqliteBackend::group_commit` batches concurrent autocommit writes into a single transaction and commit sync, driving insert throughput to **8,589 req/s** (**5.89x** speedup).
 - **SQLite WAL mode:** In write-ahead log mode, readers and writers operate concurrently without blocking, reaching **14,508 req/s** (**3.29x** speedup) at **1.9 ms** p99.
-- **Native SQLite backend & direct row decoding:** The opt-in native driver (`--sqlite-driver native`, `--features sqlite-native`) uses dedicated reader connections and an asynchronous `WriteGate`. Combined with direct row-to-model decoding (`QuerySet::all` row sink) that skips intermediary `Row` and `Vec<Value>` allocations, 20-row listing throughput reaches **20,359 req/s** (**25.89x** speedup over FastAPI) with **1.8 ms** p99 latency.
+- **Native SQLite backend & direct row decoding:** `NativeSqliteBackend` (`sqlite-native`, now the default SQLite backend) uses dedicated reader connections and an asynchronous `WriteGate`. Combined with direct row-to-model decoding (`QuerySet::all` row sink) that skips intermediary `Row` and `Vec<Value>` allocations, 20-row listing throughput reached **20,359 req/s** (**25.89x** speedup over FastAPI) with **1.8 ms** p99 latency in the snapshot above.
 
 ## See also
 

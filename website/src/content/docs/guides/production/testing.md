@@ -62,7 +62,7 @@ let db = TestDatabase::sqlite_memory()
 
 | Method | Does |
 |---|---|
-| `sqlite_memory()` | a fresh in-memory SQLite database (feature `sqlite`, on by default) |
+| `sqlite_memory()` | a fresh in-memory SQLite database (feature `sqlite-native`, on by default) |
 | `from_db(db)` | wraps any `Db`, for PostgreSQL or MySQL tests |
 | `with_models(&[..])` | creates tables, indexes, constraints, and join tables |
 | `with_migrations(dir)` | applies every migration file in `dir` |

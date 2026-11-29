@@ -4,7 +4,7 @@ description: Clone, format, clippy, test, rustdoc, and the library-code rules.
 ---
 
 ```bash
-git clone https://github.com/jraavis/siderite
+git clone https://github.com/ssraavi/siderite
 cd siderite
 cargo fmt --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
