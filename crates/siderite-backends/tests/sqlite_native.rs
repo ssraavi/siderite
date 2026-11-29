@@ -6,11 +6,12 @@
 //! `sqlite_parity.rs`.
 #![cfg(feature = "sqlite-native")]
 
+use siderite_backends::sqlite::GroupCommit;
 use siderite_backends::sqlite::native::{
     Dispatch, JournalMode, NativeSqliteBackend, NativeSqliteOptions,
 };
-use siderite_orm::{Backend, BackendError, Executor, OrmError};
-use siderite_orm::{QueryError, Value};
+use siderite_orm::{Backend, BackendError, Executor, InsertPlan, OrmError};
+use siderite_orm::{QueryError, Value, WritePlan};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -136,6 +137,55 @@ async fn reads_beside_a_write(base: NativeSqliteOptions) -> Check {
 }
 
 /// Every locking mode with every dispatch.
+/// Group commit batches concurrent writes on the writer connection with
+/// either write dispatch, and every acknowledged row is committed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn group_commit_runs_with_either_write_dispatch() -> Check {
+    for writes in [Dispatch::Inline, Dispatch::Blocking] {
+        let file = TempDb::new();
+        let options = NativeSqliteOptions { writes, ..wal() };
+        let db = file.db(options).await?.group_commit(GroupCommit {
+            max_batch: 8,
+            queue: 4,
+        });
+        db.execute_script("CREATE TABLE items (n INTEGER UNIQUE)")
+            .await?;
+        let tasks: Vec<_> = (0..40)
+            .chain([3])
+            .map(|n| {
+                let db = db.clone();
+                tokio::spawn(async move { db.execute(&insert_item(n)).await })
+            })
+            .collect();
+        let mut failed = 0;
+        for task in tasks {
+            let done = task
+                .await
+                .map_err(|e| BackendError::Database(format!("insert panicked: {e}")))?;
+            match done {
+                Ok(result) => assert_eq!(result.rows_affected, 1),
+                Err(OrmError::Backend(BackendError::Constraint(_))) => {
+                    failed += 1;
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        assert_eq!(failed, 1, "{writes:?}");
+        assert_eq!(count(&db, "items").await?, Value::Int(40), "{writes:?}");
+    }
+    Ok(())
+}
+
+/// An insert of `n` into `items`.
+fn insert_item(n: i64) -> WritePlan {
+    WritePlan::Insert(InsertPlan {
+        table: "items".into(),
+        columns: vec!["n".into()],
+        rows: vec![vec![Value::Int(n)]],
+        returning: Vec::new(),
+    })
+}
+
 fn modes_and_dispatch() -> Vec<(NativeSqliteOptions, Dispatch)> {
     let dispatch = [Dispatch::Inline, Dispatch::Blocking];
     modes()

@@ -13,7 +13,7 @@ cargo run -p todo_sqlite
 ```
 
 `DATABASE_URL` defaults to `sqlite://todo.db?mode=rwc`. `open_db` connects
-with `SqliteBackend` and runs a small `CREATE TABLE IF NOT EXISTS` script
+with `NativeSqliteBackend` and runs a small `CREATE TABLE IF NOT EXISTS` script
 (this example does not use JSON migrations).
 
 ## Models

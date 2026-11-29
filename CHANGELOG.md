@@ -18,11 +18,9 @@
   `siderite-backends` still run on the SQLx backend by default, even with
   every feature on, and run on the native one with
   `SIDERITE_TEST_SQLITE=native`; `siderite-bench` reruns the SQLite suites
-  of `siderite-web` and `siderite-migrations` on it, since those published
-  crates cannot require the feature. CI runs both, and lints the
-  `sqlite-native` feature on its own. No group commit yet. The SQLx backend
-  remains the default, and the foreign-key bookkeeping of schema changes
-  and value binding are now shared between the two.
+  of `siderite-migrations` on it. CI runs both, and lints the
+  `sqlite-native` feature on its own. The foreign-key bookkeeping of
+  schema changes and value binding are shared between the two.
 - **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens
   the database through SQLite's `unix-excl` VFS: one exclusive lock for the
   whole process and the WAL index in heap memory, so a read transaction no
@@ -50,6 +48,14 @@
   journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
+- **SQLite:** native SQLite is the default. `siderite-backends` now
+  defaults to `sqlite-native` (`NativeSqliteBackend`); the SQLx-based
+  `SqliteBackend` needs the `sqlite` feature. The CLI, the testkit's
+  `sqlite` feature and the `todo_sqlite` example use the native backend.
+  Breaking: code naming `SqliteBackend` must enable `sqlite`.
+- **SQLite:** `NativeSqliteBackend::group_commit` batches concurrent
+  autocommit writes on the writer connection, with the same semantics as
+  `SqliteBackend::group_commit`; the queue is shared code.
 - **SQLite:** `sqlite-native` no longer implies `sqlite`. A build with
   only `sqlite-native` (and `default-features = false`) compiles no SQLx:
   the native backend validates SQLite URLs itself, with SQLx's accepted

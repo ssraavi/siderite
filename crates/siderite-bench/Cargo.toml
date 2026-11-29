@@ -40,10 +40,6 @@ uuid.workspace = true
 # with `cfg(siderite_native_sqlite)` (see build.rs) so that they also run on
 # `NativeSqliteBackend`. `cargo test --workspace` runs them.
 [[test]]
-name = "orm_row_plan_native"
-path = "../siderite/tests/orm_row_plan.rs"
-
-[[test]]
 name = "migrations_recovery_native"
 path = "../siderite-migrations/tests/recovery.rs"
 

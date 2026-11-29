@@ -108,13 +108,12 @@
 //! ([`statement_cache`](NativeSqliteOptions::statement_cache)), so repeated
 //! SQL skips parsing and planning.
 //!
-//! Group commit ([`GroupCommit`](super::GroupCommit)) is not available on
-//! this backend yet. Writes already funnel through the single writer
-//! connection behind the write gate, which is where a committer task would
-//! sit, so it can be added without changing this API.
+//! Group commit ([`NativeSqliteBackend::group_commit`]) batches concurrent
+//! autocommit writes on the writer connection, as on the SQLx backend.
 
 mod error;
 mod exec;
+mod group;
 mod open;
 mod pool;
 #[cfg(test)]
@@ -122,6 +121,7 @@ mod tests;
 mod tx;
 
 use super::gate::{self, WriteGate};
+use super::group_commit::{Committer, GroupCommit};
 use crate::sql::{Sqlite, compile, compile_write};
 use async_trait::async_trait;
 use exec::{dispatch, dispatch_into, execute_rows, fetch_rows};
@@ -290,6 +290,7 @@ impl Default for NativeSqliteOptions {
 pub struct NativeSqliteBackend {
     shared: Arc<Shared>,
     gate: WriteGate,
+    committer: Option<Committer>,
 }
 
 /// State shared by a backend, its clones and its transactions.
@@ -391,7 +392,28 @@ impl NativeSqliteBackend {
                 writes: options.writes,
             }),
             gate: WriteGate::new(gate::DEFAULT_WAIT),
+            committer: None,
         })
+    }
+
+    /// Opt in to group commit: concurrent [`execute`](Executor::execute)
+    /// calls outside a transaction share one transaction and one commit
+    /// sync on the writer connection, each isolated by a savepoint and
+    /// acknowledged only after the commit. See [`GroupCommit`] for what
+    /// changes compared with one transaction per write. Raw statements,
+    /// scripts and transactions are unaffected.
+    ///
+    /// Call [`with_write_timeout`](Self::with_write_timeout) first; the
+    /// committer keeps the timeout it started with.
+    ///
+    /// # Panics
+    /// Outside a Tokio runtime, which runs the committer task.
+    #[must_use]
+    pub fn group_commit(mut self, config: GroupCommit) -> Self {
+        let shared = Arc::clone(&self.shared);
+        let committer = group::spawn(shared, self.gate.clone(), config);
+        self.committer = Some(committer);
+        self
     }
 
     /// How long a write waits for the writer connection before failing with
@@ -416,11 +438,18 @@ impl NativeSqliteBackend {
 
     /// The writer connection, after queueing for the write gate.
     async fn writer(&self) -> Result<Lease, OrmError> {
-        let permit = self.gate.acquire().await?;
-        let (pool, mode) = (&self.shared.writer, self.shared.writes);
+        self.shared.writer(&self.gate).await
+    }
+}
+
+impl Shared {
+    /// The writer connection, after queueing for `gate`.
+    async fn writer(&self, gate: &WriteGate) -> Result<Lease, OrmError> {
+        let permit = gate.acquire().await?;
+        let (pool, mode) = (&self.writer, self.writes);
         let lease = match pool.try_lease(mode) {
             Some(lease) => lease?,
-            None => pool.lease(mode, self.shared.acquire_timeout).await?,
+            None => pool.lease(mode, self.acquire_timeout).await?,
         };
         Ok(lease.with_gate(permit))
     }
@@ -476,7 +505,11 @@ impl Executor for NativeSqliteBackend {
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
         let compiled = compile_write(plan, &Sqlite)?;
-        let run = write_fn(!plan.returning().is_empty());
+        let returning = !plan.returning().is_empty();
+        if let Some(committer) = &self.committer {
+            return committer.submit(compiled, returning).await;
+        }
+        let run = write_fn(returning);
         let lease = self.writer().await?;
         dispatch(
             self.shared.writes,

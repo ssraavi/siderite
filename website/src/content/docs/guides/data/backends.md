@@ -15,8 +15,8 @@ page covers how to connect, dialect notes, and Redis.
 
 | Backend | Feature | Execution | Notes |
 |---|---|---|---|
-| SQLite | default | `SqliteBackend` | Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
-| SQLite (native) | `sqlite-native` | `NativeSqliteBackend` | Opt-in; same capabilities as `SqliteBackend`; no group commit |
+| SQLite (native) | `sqlite-native` (default) | `NativeSqliteBackend` | Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
+| SQLite (SQLx) | `sqlite` | `SqliteBackend` | Opt-in; same capabilities as `NativeSqliteBackend` |
 | PostgreSQL | `postgres` | `PgBackend` | Live suite against `postgres:17` |
 | MySQL 8 | `mysql` | `MySqlBackend` | 8.0.31+; live suite against `mysql:8.4` |
 | MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |
@@ -25,23 +25,24 @@ page covers how to connect, dialect notes, and Redis.
 DynamoDB is a design note only; it is not planned for v1.
 
 ```rust
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::sqlite::native::NativeSqliteBackend;
 use siderite::orm::Db;
 
-let db = Db::new(SqliteBackend::connect("sqlite::memory:").await?);
+let db = Db::new(NativeSqliteBackend::connect("sqlite::memory:").await?);
 ```
 
 ### Native SQLite
 
-Enable the `sqlite-native` feature on `siderite-backends` and explicitly
-use `sqlite::native::NativeSqliteBackend`. It does not need SQLx: with
-`default-features = false` and only `sqlite-native`, SQLx is not built. SQLx
-`SqliteBackend` remains the default; nothing switches by URL. The native
-backend calls SQLite in process through rusqlite: reads run on the calling
+`sqlite-native` is the default feature of `siderite-backends`, and it does
+not build SQLx. The SQLx-based `SqliteBackend` is opt-in (feature `sqlite`);
+nothing switches by URL. The native backend calls SQLite in process
+through rusqlite: reads run on the calling
 task over a set of reader connections (`readers`, default 10), writes queue
 for one writer connection on Tokio's blocking pool. It accepts the same
 URLs, binds and decodes values identically and runs the same SQLite test
-suites and migrations. Group commit is not available on it yet.
+suites and migrations. `group_commit(GroupCommit::default())` batches
+concurrent autocommit writes on the writer connection, as on
+`SqliteBackend`.
 
 ```rust
 use siderite_backends::sqlite::native::{

@@ -100,8 +100,7 @@ SQLite, PostgreSQL, MySQL and MongoDB. Those automated harnesses live in
 ## Native SQLite test targets
 
 `cargo test -p siderite-bench` also runs the SQLite suites of
-`siderite-web` (`orm_row_plan_native`) and `siderite-migrations`
-(`migrations_recovery_native`, `migrations_roundtrip_native`), compiled
-again with `cfg(siderite_native_sqlite)` from `build.rs` so they run on
-`NativeSqliteBackend` as well. Those published crates cannot enable
-`sqlite-native` on `siderite-backends` themselves.
+`siderite-migrations` (`migrations_recovery_native`,
+`migrations_roundtrip_native`), compiled again with
+`cfg(siderite_native_sqlite)` from `build.rs` so they run on
+`NativeSqliteBackend` as well as on the SQLx backend.

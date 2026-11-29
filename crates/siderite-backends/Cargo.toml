@@ -42,7 +42,8 @@ default-features = false
 features = ["minimal-rust", "rustls-tls", "ring", "tls12"]
 
 [features]
-default = ["sqlite"]
+# Native SQLite (rusqlite); `sqlite` adds the SQLx-based backend.
+default = ["sqlite-native"]
 tls = [
     "sqlx?/tls-rustls-ring-webpki",
     "redis?/tokio-rustls-comp",

@@ -34,7 +34,8 @@ rust_decimal.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
-siderite-backends.workspace = true
+# `sqlite` for the SQLx parity rows of orm_row_plan.rs.
+siderite-backends = { workspace = true, features = ["sqlite"] }
 siderite-testkit.workspace = true
 jsonschema.workspace = true
 serde.workspace = true

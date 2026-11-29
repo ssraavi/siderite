@@ -13,6 +13,7 @@
 //! of schema changes.
 
 mod gate;
+mod group_commit;
 #[cfg(feature = "sqlite-native")]
 pub mod native;
 mod param;
@@ -20,5 +21,6 @@ mod schema;
 #[cfg(feature = "sqlite")]
 mod sqlx_backend;
 
+pub use group_commit::GroupCommit;
 #[cfg(feature = "sqlite")]
-pub use sqlx_backend::{GroupCommit, SqliteBackend};
+pub use sqlx_backend::SqliteBackend;

@@ -1,12 +1,15 @@
 //! Concurrent writers on a pooled SQLite file queue for one write slot.
 //!
-//! The write-queue tests run against the SQLx backend and, with the
-//! `sqlite-native` feature, the native one; group commit is SQLx-only.
-#![cfg(feature = "sqlite")]
+//! The write-queue and group-commit tests run against each SQLite backend
+//! the build has: the SQLx one (`sqlite`) and the native one
+//! (`sqlite-native`).
+#![cfg(any(feature = "sqlite", feature = "sqlite-native"))]
 
+use siderite_backends::sqlite::GroupCommit;
+#[cfg(feature = "sqlite")]
+use siderite_backends::sqlite::SqliteBackend;
 #[cfg(feature = "sqlite-native")]
 use siderite_backends::sqlite::native::NativeSqliteBackend;
-use siderite_backends::sqlite::{GroupCommit, SqliteBackend};
 use siderite_orm::{Backend, BackendError, Db, Executor, InsertPlan, OrmError, Value, WritePlan};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -39,8 +42,10 @@ impl Drop for TempDb {
 trait Queued: Backend + Clone + Sized {
     async fn connect(url: &str) -> Result<Self, BackendError>;
     fn with_write_timeout(self, wait: Duration) -> Self;
+    fn group_commit(self, config: GroupCommit) -> Self;
 }
 
+#[cfg(feature = "sqlite")]
 impl Queued for SqliteBackend {
     async fn connect(url: &str) -> Result<Self, BackendError> {
         SqliteBackend::connect(url).await
@@ -48,6 +53,10 @@ impl Queued for SqliteBackend {
 
     fn with_write_timeout(self, wait: Duration) -> Self {
         SqliteBackend::with_write_timeout(self, wait)
+    }
+
+    fn group_commit(self, config: GroupCommit) -> Self {
+        SqliteBackend::group_commit(self, config)
     }
 }
 
@@ -59,6 +68,10 @@ impl Queued for NativeSqliteBackend {
 
     fn with_write_timeout(self, wait: Duration) -> Self {
         NativeSqliteBackend::with_write_timeout(self, wait)
+    }
+
+    fn group_commit(self, config: GroupCommit) -> Self {
+        NativeSqliteBackend::group_commit(self, config)
     }
 }
 
@@ -109,9 +122,27 @@ macro_rules! queue_tests {
         async fn schema_changes_release_the_write_slot() -> Check {
             schema_changes::<$backend>().await
         }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn group_commit_isolates_failures_and_returns_each_row()
+        -> Check {
+            group_isolates_failures::<$backend>().await
+        }
+
+        #[tokio::test]
+        async fn group_commit_runs_a_lone_write_and_leaves_raw_writes_alone()
+        -> Check {
+            group_lone_and_raw_writes::<$backend>().await
+        }
+
+        #[tokio::test]
+        async fn group_commit_waits_for_an_open_transaction() -> Check {
+            group_waits_for_transaction::<$backend>().await
+        }
     };
 }
 
+#[cfg(feature = "sqlite")]
 mod sqlx_queue {
     queue_tests!(SqliteBackend);
 }
@@ -232,19 +263,16 @@ fn insert(n: i64) -> WritePlan {
     })
 }
 
-async fn grouped(file: &TempDb) -> Result<SqliteBackend, OrmError> {
-    Ok(open::<SqliteBackend>(file)
-        .await?
-        .group_commit(GroupCommit {
-            max_batch: 16,
-            queue: 8,
-        }))
+async fn grouped<B: Queued>(file: &TempDb) -> Result<B, OrmError> {
+    Ok(open::<B>(file).await?.group_commit(GroupCommit {
+        max_batch: 16,
+        queue: 8,
+    }))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn group_commit_isolates_failures_and_returns_each_row() -> Result<(), OrmError> {
+async fn group_isolates_failures<B: Queued + 'static>() -> Check {
     let file = TempDb::new();
-    let backend = grouped(&file).await?;
+    let backend = grouped::<B>(&file).await?;
     // 0..100 plus duplicates of 7 and 42: exactly two writes must fail.
     let values: Vec<i64> = (0..100).chain([7, 42]).collect();
     let tasks: Vec<_> = values
@@ -257,7 +285,7 @@ async fn group_commit_isolates_failures_and_returns_each_row() -> Result<(), Orm
     let mut failed = 0;
     let mut ids = std::collections::HashSet::new();
     for task in tasks {
-        let (n, result) = task.await.expect("insert task panicked");
+        let (n, result) = task.await.map_err(panicked)?;
         match result {
             Ok(done) => {
                 assert_eq!(done.rows_affected, 1);
@@ -279,15 +307,14 @@ async fn group_commit_isolates_failures_and_returns_each_row() -> Result<(), Orm
     assert_eq!(ids.len(), 100);
     assert_eq!(count(&backend).await?, Some(Value::Int(100)));
     // Every acknowledged row is visible to a separate connection.
-    let observer = SqliteBackend::connect(&file.url()).await?;
+    let observer = B::connect(&file.url()).await?;
     assert_eq!(count(&observer).await?, Some(Value::Int(100)));
     Ok(())
 }
 
-#[tokio::test]
-async fn group_commit_runs_a_lone_write_and_leaves_raw_writes_alone() -> Result<(), OrmError> {
+async fn group_lone_and_raw_writes<B: Queued>() -> Check {
     let file = TempDb::new();
-    let backend = grouped(&file).await?;
+    let backend = grouped::<B>(&file).await?;
     let done = backend.execute(&insert(1)).await?;
     assert_eq!(done.returning[0].get("n"), Some(&Value::Int(1)));
     backend
@@ -300,18 +327,16 @@ async fn group_commit_runs_a_lone_write_and_leaves_raw_writes_alone() -> Result<
     Ok(())
 }
 
-#[tokio::test]
-async fn group_commit_waits_for_an_open_transaction() -> Result<(), OrmError> {
+async fn group_waits_for_transaction<B: Queued>() -> Check {
     let file = TempDb::new();
-    let backend = open::<SqliteBackend>(&file)
+    let backend = open::<B>(&file)
         .await?
         .with_write_timeout(Duration::from_millis(200))
         .group_commit(GroupCommit::default());
     let tx = backend.begin(None).await?;
-    let err = backend
-        .execute(&insert(1))
-        .await
-        .expect_err("the transaction holds the write slot");
+    let Err(err) = backend.execute(&insert(1)).await else {
+        panic!("the transaction holds the write slot");
+    };
     assert!(err.to_string().contains("database is locked"), "{err}");
     tx.commit().await?;
     backend.execute(&insert(2)).await?;

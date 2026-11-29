@@ -4,7 +4,7 @@
 //! `postgres`) or `mysql://` (feature `mysql`). Error messages name the
 //! scheme only, never the URL, which may hold a password.
 
-use siderite_backends::sqlite::SqliteBackend;
+use siderite_backends::sqlite::native::NativeSqliteBackend;
 use siderite_migrations::MigrationError;
 use siderite_orm::{BackendKind, Db, OrmError};
 
@@ -51,7 +51,9 @@ pub(crate) fn sqlite_path(url: &str) -> Option<&str> {
 pub async fn connect_url(url: &str) -> Result<Db, MigrationError> {
     match backend_kind(url) {
         Some(BackendKind::Sqlite) => {
-            let backend = SqliteBackend::connect(url).await.map_err(OrmError::from)?;
+            let backend = NativeSqliteBackend::connect(url)
+                .await
+                .map_err(OrmError::from)?;
             Ok(Db::new(backend))
         }
         Some(BackendKind::Postgres) => connect_postgres(url).await,

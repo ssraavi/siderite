@@ -22,10 +22,9 @@ use std::time::Duration;
 mod group;
 
 use super::gate::{self, WriteGate, WritePermit};
+use super::group_commit::{Committer, GroupCommit};
 use super::param::Stored;
 use super::schema::{self, FOREIGN_KEY_CHECK, FOREIGN_KEYS, FkViolation};
-use group::Committer;
-pub use group::GroupCommit;
 
 /// SQLite adapter executing compiled plans on a connection pool.
 ///
@@ -121,7 +120,7 @@ impl SqliteBackend {
     /// Outside a Tokio runtime, which runs the committer task.
     #[must_use]
     pub fn group_commit(mut self, config: GroupCommit) -> Self {
-        let committer = Committer::spawn(self.pool.clone(), self.gate.clone(), config);
+        let committer = group::spawn(self.pool.clone(), self.gate.clone(), config);
         self.committer = Some(committer);
         self
     }
