@@ -25,6 +25,7 @@ categories = ["web-programming::http-server", "database"]
 siderite-web = { path = "crates/siderite", version = "0.1.0" }
 siderite-core = { path = "crates/siderite-core", version = "0.1.0" }
 siderite-macros = { path = "crates/siderite-macros", version = "0.1.0" }
+siderite-sql-macros = { path = "crates/siderite-sql-macros", version = "0.1.0" }
 siderite-validation = { path = "crates/siderite-validation", version = "0.1.0" }
 siderite-orm = { path = "crates/siderite-orm", version = "0.1.0" }
 siderite-backends = { path = "crates/siderite-backends", version = "0.1.0" }

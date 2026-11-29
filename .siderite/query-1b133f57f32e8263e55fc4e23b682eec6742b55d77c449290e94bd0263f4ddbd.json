@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT max(title) AS \"top!: String\" FROM todos",
+  "describe": {
+    "params": [],
+    "columns": [
+      {
+        "name": "top!: String",
+        "kind": "unknown",
+        "nullable": true
+      }
+    ]
+  }
+}

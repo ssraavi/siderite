@@ -330,6 +330,15 @@ impl Executor for NativeTransaction {
             .await
     }
 
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink, // fed straight from the driver when inline
+    ) -> Res {
+        self.run_into(sql, params, sink).await
+    }
+
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Rows {
         self.run(self.reads, sql, params, fetch_rows).await
     }

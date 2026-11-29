@@ -116,6 +116,9 @@ async fn dispatch(raw: &[String], cwd: &std::path::Path) -> Result<u8, CliError>
     if command == "config" {
         return crate::config::run(raw, cwd, &project);
     }
+    if command == "sql" {
+        return crate::sql::run(raw, cwd);
+    }
     if command == "docs" {
         return crate::docs::run(raw, cwd);
     }

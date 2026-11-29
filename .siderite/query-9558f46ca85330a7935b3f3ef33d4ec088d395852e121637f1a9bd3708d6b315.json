@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT id, title, due FROM todos WHERE title = ?",
+  "describe": {
+    "params": [
+      "unknown"
+    ],
+    "columns": [
+      {
+        "name": "id",
+        "kind": "int",
+        "nullable": false
+      },
+      {
+        "name": "title",
+        "kind": "text",
+        "nullable": false
+      },
+      {
+        "name": "due",
+        "kind": "timestamp",
+        "nullable": true
+      }
+    ]
+  }
+}

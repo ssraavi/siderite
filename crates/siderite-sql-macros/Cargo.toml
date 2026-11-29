@@ -1,0 +1,36 @@
+[package]
+name = "siderite-sql-macros"
+description = "Compile-time checked SQL for siderite: query!, query_as! and query_scalar!"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+siderite-orm.workspace = true
+# Live `describe` against `DATABASE_URL`; without these features only the
+# offline cache (`.siderite/`) is read.
+siderite-backends = { workspace = true, optional = true, default-features = false }
+tokio = { workspace = true, optional = true, features = ["rt"] }
+
+[features]
+default = []
+sqlite = ["live", "siderite-backends/sqlite-native"]
+postgres = ["live", "siderite-backends/postgres-native"]
+mysql = ["live", "siderite-backends/mysql-native"]
+live = ["dep:siderite-backends", "dep:tokio"]

@@ -3,6 +3,21 @@
 ## [Unreleased]
 
 ### Added
+- **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
+  (crate `siderite-sql-macros`) check raw SQL against the database at build
+  time and decode rows by column index with the reported types: `Option<T>`
+  unless the database proves a column `NOT NULL`, argument types checked
+  where the database reports them, and overrides in column aliases
+  (`"id!"`, `"note?"`, `"at: Timestamp"`). `db = "alias"` selects
+  `SIDERITE_DATABASE_URL_<ALIAS>`. Without a database the macros read the
+  offline cache in `.siderite/`, which `siderite sql prepare [--check]`
+  refreshes or verifies (CI checks it). Live checks need the `sql-sqlite`,
+  `sql-postgres` or `sql-mysql` feature of `siderite`.
+- **ORM:** `typed::{Introspect, Describe}` report a statement's parameter
+  and column types without running it; the native SQLite, PostgreSQL and
+  MySQL backends implement it (`any::introspector` picks one by URL).
+  `Executor::fetch_raw_each` and `Db::raw_sql_each` stream raw-SQL rows to
+  a `RowSink`, straight from the driver on the native backends.
 - **PostgreSQL:** `postgres-native` adds `postgres::native::NativePgBackend`
   on tokio-postgres, without SQLx: a bounded pool, a per-connection LRU
   cache of prepared statements keyed by SQL and parameter types (stale

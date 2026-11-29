@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "UPDATE todos SET done = 1 WHERE done = ?",
+  "describe": {
+    "params": [
+      "unknown"
+    ],
+    "columns": []
+  }
+}

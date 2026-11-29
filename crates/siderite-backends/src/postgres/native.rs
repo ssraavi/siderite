@@ -26,6 +26,7 @@
 //! [`Row`](siderite_orm::Row)s.
 
 mod codec;
+mod describe;
 mod error;
 mod pool;
 mod tls;
@@ -35,6 +36,7 @@ use crate::sql::{CompiledQuery, Postgres, compile, compile_write};
 use async_trait::async_trait;
 use codec::DriverCells;
 use pool::{Lease, Opener, Pool};
+use siderite_orm::typed::{Describe, Introspect};
 use siderite_orm::{
     Backend, BackendCapabilities, BackendError, ExecResult, Executor, Feature, IsolationLevel,
     OrmError, QueryError, QueryPlan, QueryResult, RowSink, Transaction, Value, WritePlan,
@@ -158,7 +160,13 @@ impl Executor for NativePgBackend {
         sink: &mut dyn RowSink,
     ) -> Result<(), OrmError> {
         let compiled = compile(plan, &Postgres)?;
-        each(&mut self.pool.lease().await?, &compiled, sink).await
+        each(
+            &mut self.pool.lease().await?,
+            &compiled.sql,
+            &compiled.params,
+            sink,
+        )
+        .await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -171,12 +179,29 @@ impl Executor for NativePgBackend {
         raw_fetch(&mut self.pool.lease().await?, sql, &params).await
     }
 
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        // Fed straight from the driver rows.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        each(&mut self.pool.lease().await?, sql, &params, sink).await
+    }
+
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Count {
         self.pool.lease().await?.execute(sql, &params).await
     }
 
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
         self.pool.lease().await?.script(sql).await
+    }
+}
+
+#[async_trait]
+impl Introspect for NativePgBackend {
+    async fn describe(&self, sql: &str) -> Result<Describe, OrmError> {
+        self.pool.lease().await?.describe(sql).await
     }
 }
 
@@ -237,10 +262,11 @@ async fn raw_fetch(lease: &mut Lease, sql: &str, params: &[Value]) -> Rows {
 
 async fn each(
     lease: &mut Lease,
-    compiled: &CompiledQuery,
+    sql: &str,
+    params: &[Value],
     sink: &mut dyn RowSink,
 ) -> Result<(), OrmError> {
-    let rows = lease.fetch(&compiled.sql, &compiled.params).await?;
+    let rows = lease.fetch(sql, params).await?;
     let Some(names) = codec::header(&rows) else {
         return Ok(());
     };
@@ -333,7 +359,7 @@ impl Executor for Pinned {
         sink: &mut dyn RowSink,
     ) -> Result<(), OrmError> {
         let compiled = compile(plan, &Postgres)?;
-        with_lease!(self, lease => each(lease, &compiled, sink).await)
+        with_lease!(self, lease => each(lease, &compiled.sql, &compiled.params, sink).await)
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -344,6 +370,16 @@ impl Executor for Pinned {
 
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Rows {
         with_lease!(self, lease => raw_fetch(lease, sql, &params).await)
+    }
+
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        // Fed straight from the driver rows.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        with_lease!(self, lease => each(lease, sql, &params, sink).await)
     }
 
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Count {

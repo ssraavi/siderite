@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT id FROM todos WHERE id = ?",
+  "describe": {
+    "params": [
+      "unknown"
+    ],
+    "columns": [
+      {
+        "name": "id",
+        "kind": "int",
+        "nullable": false
+      }
+    ]
+  }
+}

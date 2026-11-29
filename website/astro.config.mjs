@@ -79,6 +79,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Models', slug: 'guides/data/models' },
 						{ label: 'QuerySets', slug: 'guides/data/querysets' },
+						{ label: 'Checked SQL', slug: 'guides/data/sql-macros' },
 						{ label: 'Relations', slug: 'guides/data/relations' },
 						{ label: 'Transactions', slug: 'guides/data/transactions' },
 						{ label: 'Migrations', slug: 'guides/data/migrations' },

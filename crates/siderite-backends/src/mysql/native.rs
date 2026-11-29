@@ -340,6 +340,13 @@ async fn write(
 }
 
 #[async_trait]
+impl siderite_orm::typed::Introspect for NativeMySqlBackend {
+    async fn describe(&self, sql: &str) -> Result<siderite_orm::typed::Describe, OrmError> {
+        self.checkout().await?.describe(sql).await
+    }
+}
+
+#[async_trait]
 impl Backend for NativeMySqlBackend {
     fn read_parameter_count(&self, plan: &QueryPlan) -> Result<Option<usize>, OrmError> {
         Ok(Some(compile(plan, &MySql)?.params.len()))

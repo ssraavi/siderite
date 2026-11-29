@@ -111,6 +111,7 @@
 //! Group commit ([`NativeSqliteBackend::group_commit`]) batches concurrent
 //! autocommit writes on the writer connection, as on the SQLx backend.
 
+mod describe;
 mod error;
 mod exec;
 mod group;
@@ -128,6 +129,7 @@ use exec::{dispatch, dispatch_into, execute_rows, fetch_rows};
 use exec::{script, write_fn};
 use open::Target;
 use pool::{Lease, Pool};
+use siderite_orm::typed::{Describe, Introspect};
 use siderite_orm::{Backend, BackendCapabilities, BackendError};
 use siderite_orm::{ExecResult, Executor, Feature, RowSink, WritePlan};
 use siderite_orm::{IsolationLevel, OrmError, QueryPlan, QueryResult};
@@ -521,6 +523,18 @@ impl Executor for NativeSqliteBackend {
         .await
     }
 
+    /// Rows straight from the driver when reads run inline; on a reader
+    /// connection, as [`fetch_raw`](Executor::fetch_raw).
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink, // fed straight from the driver when inline
+    ) -> Res {
+        let lease = self.reader().await?;
+        dispatch_into(self.shared.reads, lease, sql, params, sink).await
+    }
+
     /// Runs on a reader connection without queueing for the writer, as the
     /// SQLx backend's `fetch_raw` bypasses its write queue: a write sent
     /// here competes for SQLite's file lock through the busy handler.
@@ -537,6 +551,14 @@ impl Executor for NativeSqliteBackend {
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError> {
         let lease = self.writer().await?;
         dispatch(self.shared.writes, lease, sql, Vec::new(), script).await
+    }
+}
+
+#[async_trait]
+impl Introspect for NativeSqliteBackend {
+    async fn describe(&self, sql: &str) -> Result<Describe, OrmError> {
+        let lease = self.reader().await?;
+        describe::describe(lease.conn()?, sql)
     }
 }
 

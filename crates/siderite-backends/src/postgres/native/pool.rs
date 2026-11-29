@@ -182,6 +182,21 @@ impl Lease {
         done.map_err(|e| error::orm(&e))
     }
 
+    /// Describe `sql` for the SQL macros without running it.
+    ///
+    /// # Errors
+    /// The server's error for invalid SQL.
+    pub(super) async fn describe(
+        &mut self,
+        sql: &str,
+    ) -> Result<siderite_orm::typed::Describe, OrmError> {
+        let finished = self.retire;
+        self.retire = true;
+        let described = super::describe::describe(&self.session()?.client, sql).await;
+        self.retire = finished;
+        described
+    }
+
     /// Mark the lease inside, or outside, an SQL transaction.
     pub(super) fn in_transaction(&mut self, open: bool) {
         if let Some(session) = &mut self.session {

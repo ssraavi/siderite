@@ -21,6 +21,7 @@ pub use siderite_macros::{
     routes, ws,
 };
 pub use siderite_openapi as openapi;
+pub use siderite_sql_macros::{query, query_as, query_scalar};
 
 /// The ORM, plus the column-type crates (`chrono`, `uuid`, `rust_decimal`) its
 /// field types come from.

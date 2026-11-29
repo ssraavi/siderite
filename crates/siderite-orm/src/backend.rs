@@ -192,6 +192,28 @@ pub trait Executor: Send + Sync + 'static {
     /// Run raw SQL returning rows. `params` are bound, never interpolated.
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError>;
 
+    /// Run raw SQL, handing each row to `sink` in backend order.
+    ///
+    /// The SQL macros decode through this. A backend that can hand over
+    /// its driver's rows directly overrides it; the default runs
+    /// [`fetch_raw`](Self::fetch_raw) and passes every row on.
+    ///
+    /// # Errors
+    /// As [`fetch_raw`](Self::fetch_raw), or the first error `sink`
+    /// returns.
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        // Receives every row.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        for mut row in self.fetch_raw(sql, params).await?.rows {
+            sink.push(&mut row)?;
+        }
+        Ok(())
+    }
+
     /// Run raw SQL returning the affected-row count. `params` are bound.
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError>;
 

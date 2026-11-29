@@ -33,7 +33,9 @@ uuid = { workspace = true, optional = true }
 [dependencies.rusqlite]
 version = "0.43"
 optional = true
-features = ["bundled"]
+# `column_decltype` and `column_metadata`: column types and NOT NULL for
+# the SQL macros' `describe`.
+features = ["bundled", "column_decltype", "column_metadata"]
 
 [dependencies.bytes]
 version = "1"

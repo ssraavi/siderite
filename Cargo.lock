@@ -3621,6 +3621,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "siderite-sql-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "siderite-backends",
+ "siderite-orm",
+ "syn 2.0.119",
+ "tokio",
+]
+
+[[package]]
 name = "siderite-testkit"
 version = "0.1.0"
 dependencies = [
@@ -3668,6 +3683,7 @@ dependencies = [
  "siderite-macros",
  "siderite-openapi",
  "siderite-orm",
+ "siderite-sql-macros",
  "siderite-testkit",
  "siderite-validation",
  "tokio",

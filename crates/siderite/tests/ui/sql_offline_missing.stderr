@@ -1,0 +1,5 @@
+error: no database to check this query against and no offline entry $WORKSPACE/.siderite/query-d46cb0a59fb5bd2c3d000e87e79d6ab29ee0254332840fa2340298a8bb97e081.json; set DATABASE_URL (or SIDERITE_DATABASE_URL_NOWHERE) or run `siderite sql prepare`
+ --> tests/ui/sql_offline_missing.rs:3:46
+  |
+3 |     let _ = siderite::query!(db = "nowhere", "SELECT 1 AS one");
+  |                                              ^^^^^^^^^^^^^^^^^

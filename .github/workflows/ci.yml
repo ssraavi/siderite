@@ -144,6 +144,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
       - run: cargo test --workspace --all-features --locked
+      - name: Check the query! offline cache against a fresh SQLite schema
+        run: |
+          python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); \
+            c.executescript(open(sys.argv[2]).read())" \
+            "$RUNNER_TEMP/sql-macros.db" crates/siderite/tests/sql_macros_schema.sql
+          cargo run -q --locked -p siderite-cli --bin siderite -- \
+            sql prepare --check -- --locked --features siderite-web/sql-sqlite
+        env:
+          SIDERITE_DATABASE_URL_SQLITE_TEST: sqlite://${{ runner.temp }}/sql-macros.db
       # siderite-backends' shared SQLite suites run on the SQLx backend
       # above; run them again on the native one. (siderite-bench already
       # reruns the siderite-web and siderite-migrations SQLite suites on it.)

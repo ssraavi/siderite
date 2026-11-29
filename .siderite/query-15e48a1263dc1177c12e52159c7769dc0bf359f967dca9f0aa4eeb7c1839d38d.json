@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT id, title, note, done FROM todos WHERE id >= ? ORDER BY id",
+  "describe": {
+    "params": [
+      "unknown"
+    ],
+    "columns": [
+      {
+        "name": "id",
+        "kind": "int",
+        "nullable": false
+      },
+      {
+        "name": "title",
+        "kind": "text",
+        "nullable": false
+      },
+      {
+        "name": "note",
+        "kind": "text",
+        "nullable": true
+      },
+      {
+        "name": "done",
+        "kind": "bool",
+        "nullable": false
+      }
+    ]
+  }
+}

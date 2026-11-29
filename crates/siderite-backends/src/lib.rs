@@ -19,6 +19,8 @@ pub mod any;
 
 #[cfg(any(feature = "postgres", feature = "mysql"))]
 pub mod connection_init;
+#[cfg(any(feature = "sqlite-native", feature = "postgres-native"))]
+mod describe;
 #[cfg(feature = "mongodb")]
 pub mod mongodb;
 #[cfg(any(feature = "mysql", feature = "mysql-native"))]

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT t.label FROM todos o LEFT JOIN tags t ON t.todo_id = o.id ORDER BY o.id",
+  "describe": {
+    "params": [],
+    "columns": [
+      {
+        "name": "label",
+        "kind": "text",
+        "nullable": true
+      }
+    ]
+  }
+}

@@ -1,9 +1,10 @@
 //! Canonical ORM values on mysql_async's prepared-statement protocol.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
-use mysql_async::consts::ColumnType;
+use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::{Column, Value as Wire};
 use rust_decimal::Decimal;
+use siderite_orm::typed::{ColumnInfo, Describe, Kind};
 use siderite_orm::{QueryError, Row, Value};
 use std::sync::Arc;
 
@@ -97,6 +98,57 @@ fn decode(
         values.push(decoded.map_err(|reason| decode_error(name(), reason))?);
     }
     Ok(Row::with_columns(Arc::clone(names), values))
+}
+
+/// What the SQL macros learn from a prepared statement: no parameter types
+/// (MySQL reports none), and for each column its value family and the
+/// server's `NOT NULL` flag, which already accounts for outer joins and
+/// aggregates.
+pub(super) fn describe(statement: &mysql_async::Statement) -> Describe {
+    let columns = statement
+        .columns()
+        .iter()
+        .map(|column| ColumnInfo {
+            name: column.name_str().into_owned(),
+            kind: kind_of(column),
+            nullable: !column.flags().contains(ColumnFlags::NOT_NULL_FLAG),
+        })
+        .collect();
+    Describe {
+        params: vec![Kind::Unknown; usize::from(statement.num_params())],
+        columns,
+    }
+}
+
+/// The value family a column decodes to, as [`decode_cell`] decodes it.
+fn kind_of(column: &Column) -> Kind {
+    use ColumnType::*;
+    match column.column_type() {
+        MYSQL_TYPE_TINY if column.column_length() == 1 => Kind::Bool,
+        kind if numeric(kind) => Kind::Int,
+        MYSQL_TYPE_FLOAT | MYSQL_TYPE_DOUBLE => Kind::Float,
+        MYSQL_TYPE_DECIMAL | MYSQL_TYPE_NEWDECIMAL => Kind::Decimal,
+        MYSQL_TYPE_JSON => Kind::Json,
+        MYSQL_TYPE_STRING
+        | MYSQL_TYPE_VAR_STRING
+        | MYSQL_TYPE_VARCHAR
+        | MYSQL_TYPE_TINY_BLOB
+        | MYSQL_TYPE_BLOB
+        | MYSQL_TYPE_MEDIUM_BLOB
+        | MYSQL_TYPE_LONG_BLOB
+        | MYSQL_TYPE_ENUM
+        | MYSQL_TYPE_SET => {
+            if column.character_set() == 63 {
+                Kind::Bytes
+            } else {
+                Kind::Text
+            }
+        }
+        MYSQL_TYPE_DATE => Kind::Date,
+        MYSQL_TYPE_DATETIME | MYSQL_TYPE_TIMESTAMP => Kind::Timestamp,
+        MYSQL_TYPE_TIME => Kind::Time,
+        _ => Kind::Unknown,
+    }
 }
 
 fn decode_cell(column: &Column, cell: Wire) -> Result<Value, String> {

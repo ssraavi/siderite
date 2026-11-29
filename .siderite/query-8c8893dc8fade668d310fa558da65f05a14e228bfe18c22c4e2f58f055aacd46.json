@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "SELECT COUNT(*) FROM todos",
+  "describe": {
+    "params": [],
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "kind": "int",
+        "nullable": false
+      }
+    ]
+  }
+}

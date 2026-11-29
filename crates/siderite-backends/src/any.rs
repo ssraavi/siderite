@@ -18,6 +18,7 @@
 //! Error messages name the scheme only, never the URL, which may hold a
 //! password.
 
+use siderite_orm::typed::Introspect;
 use siderite_orm::{Backend, BackendError, BackendKind, Db};
 use std::fmt;
 use std::sync::Arc;
@@ -146,6 +147,74 @@ pub async fn connect_backend(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
 /// As [`connect_backend`].
 pub async fn connect(url: &str) -> Result<Db, AnyError> {
     connect_backend(url).await.map(Db::from_arc)
+}
+
+/// A native backend that can describe statements for the SQL macros, for
+/// the database `url` names.
+///
+/// Args:
+///     url: `sqlite:`, `postgres://` or `mysql://` URL.
+///
+/// Returns:
+///     The kind of database and its introspector.
+///
+/// # Errors
+/// [`AnyError`]: no or unknown scheme, a native backend this build lacks
+/// (only native backends describe), or a connection error.
+pub async fn introspector(url: &str) -> Result<(BackendKind, Arc<dyn Introspect>), AnyError> {
+    let Some(scheme) = url_scheme(url) else {
+        return Err(AnyError::NoScheme);
+    };
+    match backend_kind(url) {
+        Some(kind @ BackendKind::Sqlite) => Ok((kind, sqlite_describer(url).await?)),
+        Some(kind @ BackendKind::Postgres) => Ok((kind, postgres_describer(url).await?)),
+        Some(kind @ BackendKind::MySql) => Ok((kind, mysql_describer(url).await?)),
+        _ => Err(AnyError::Unsupported { scheme }),
+    }
+}
+
+type Describer = Result<Arc<dyn Introspect>, AnyError>;
+
+#[cfg(feature = "sqlite-native")]
+async fn sqlite_describer(url: &str) -> Describer {
+    use crate::sqlite::native::NativeSqliteBackend;
+    Ok(Arc::new(NativeSqliteBackend::connect(url).await?))
+}
+
+#[cfg(not(feature = "sqlite-native"))]
+async fn sqlite_describer(_url: &str) -> Describer {
+    Err(AnyError::Disabled {
+        kind: BackendKind::Sqlite,
+        feature: "sqlite-native",
+    })
+}
+
+#[cfg(feature = "postgres-native")]
+async fn postgres_describer(url: &str) -> Describer {
+    use crate::postgres::native::NativePgBackend;
+    Ok(Arc::new(NativePgBackend::connect(url).await?))
+}
+
+#[cfg(not(feature = "postgres-native"))]
+async fn postgres_describer(_url: &str) -> Describer {
+    Err(AnyError::Disabled {
+        kind: BackendKind::Postgres,
+        feature: "postgres-native",
+    })
+}
+
+#[cfg(feature = "mysql-native")]
+async fn mysql_describer(url: &str) -> Describer {
+    use crate::mysql::native::NativeMySqlBackend;
+    Ok(Arc::new(NativeMySqlBackend::connect(url).await?))
+}
+
+#[cfg(not(feature = "mysql-native"))]
+async fn mysql_describer(_url: &str) -> Describer {
+    Err(AnyError::Disabled {
+        kind: BackendKind::MySql,
+        feature: "mysql-native",
+    })
 }
 
 #[cfg(feature = "sqlite-native")]
