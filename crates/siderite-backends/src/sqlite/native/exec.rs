@@ -20,7 +20,7 @@
 use super::error;
 use super::pool::Lease;
 use super::{Dispatch, Res};
-use crate::shared::{affected_result, returning_result};
+use crate::results::{affected_result, returning_result};
 use crate::sqlite::param::Stored;
 use rusqlite::types::{Null, ValueRef};
 use rusqlite::{Batch, Connection, Statement};

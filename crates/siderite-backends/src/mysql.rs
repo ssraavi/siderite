@@ -65,7 +65,8 @@
 //! the same.
 
 use crate::connection_init::ConnectionInit;
-use crate::shared::{ConnSlot, TxSlot, affected_result, map_error, sql_text, with_conn, with_tx};
+use crate::results::affected_result;
+use crate::shared::{ConnSlot, TxSlot, map_error, sql_text, with_conn, with_tx};
 use crate::sql::{MySql, compile, compile_write};
 use async_trait::async_trait;
 use siderite_orm::{

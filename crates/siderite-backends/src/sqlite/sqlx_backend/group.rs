@@ -19,10 +19,10 @@
 //! surrounding transaction itself (`INSERT OR ROLLBACK`, `RAISE(ROLLBACK)`)
 //! fails the writes queued with it.
 
-use super::gate::WriteGate;
 use super::run_write;
 use crate::shared::map_error;
 use crate::sql::CompiledQuery;
+use crate::sqlite::gate::WriteGate;
 use siderite_orm::{BackendError, ExecResult, OrmError};
 use sqlx::SqlStr;
 use sqlx::sqlite::{SqliteConnection, SqlitePool, SqliteTransactionManager};

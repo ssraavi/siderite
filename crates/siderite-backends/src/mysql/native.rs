@@ -21,7 +21,7 @@ use super::io::MySqlIo;
 use super::metadata::TableCache;
 use super::returning::{Prepared, prepare, synthesize, synthesized_result};
 use super::returning::{table_of, write_returning};
-use crate::shared::affected_result;
+use crate::results::affected_result;
 use crate::sql::{CompiledQuery, MySql, compile, compile_write};
 use async_trait::async_trait;
 use lease::Lease;

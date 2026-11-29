@@ -9,8 +9,9 @@
 //! date-part lookups (`EXTRACT`) agree with the values the ORM writes.
 
 use crate::connection_init::ConnectionInit;
+use crate::results::{affected_result, returning_result};
 use crate::shared::{ConnSlot, TxSlot, with_conn, with_tx};
-use crate::shared::{affected_result, decode_rows, map_error, returning_result, sql_text};
+use crate::shared::{decode_rows, map_error, sql_text};
 use crate::sql::{CompiledQuery, Postgres, compile, compile_write};
 use async_trait::async_trait;
 use siderite_orm::{

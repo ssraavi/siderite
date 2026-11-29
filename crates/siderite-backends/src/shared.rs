@@ -2,7 +2,7 @@
 //! [`postgres`](crate::postgres)): error mapping, write-result shaping and
 //! the open-transaction slot.
 
-use siderite_orm::{BackendError, ExecResult, OrmError, QueryError};
+use siderite_orm::{BackendError, OrmError, QueryError};
 #[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
 use siderite_orm::{Row, Value};
 #[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
@@ -108,23 +108,6 @@ where
                 .map(|values| Row::with_columns(Arc::clone(&names), values))
         })
         .collect()
-}
-
-/// Result of a write that used `RETURNING`: the rows are the outcome.
-#[cfg(any(feature = "sqlite", feature = "postgres"))]
-pub(crate) fn returning_result(rows: Vec<Row>) -> ExecResult {
-    ExecResult {
-        rows_affected: rows.len() as u64,
-        returning: rows,
-    }
-}
-
-/// Result of a write without `RETURNING`.
-pub(crate) fn affected_result(rows_affected: u64) -> ExecResult {
-    ExecResult {
-        rows_affected,
-        returning: Vec::new(),
-    }
 }
 
 /// The transaction of a [`Transaction`](siderite_orm::Transaction) adapter.

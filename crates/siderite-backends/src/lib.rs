@@ -5,7 +5,7 @@
 //!   bound, never interpolated.
 //! * [`sqlite`] (feature `sqlite`, default) executes plans with SQLx;
 //!   `sqlite::native` (feature `sqlite-native`) runs them on SQLite in
-//!   process, without SQLx's worker thread.
+//!   process through rusqlite, without SQLx.
 //! * `postgres` (feature `postgres`) executes plans with SQLx.
 //! * `mysql` (feature `mysql`) executes plans with SQLx.
 //! * `mongodb` (feature `mongodb`) compiles the supported plan subset to
@@ -24,8 +24,15 @@ pub mod mysql;
 pub mod postgres;
 #[cfg(feature = "redis")]
 pub mod redis;
+#[cfg(any(
+    feature = "sqlite",
+    feature = "sqlite-native",
+    feature = "postgres",
+    feature = "mysql"
+))]
+mod results;
 #[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
 mod shared;
 pub mod sql;
-#[cfg(feature = "sqlite")]
+#[cfg(any(feature = "sqlite", feature = "sqlite-native"))]
 pub mod sqlite;

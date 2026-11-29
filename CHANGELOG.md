@@ -50,6 +50,11 @@
   journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
+- **SQLite:** `sqlite-native` no longer implies `sqlite`. A build with
+  only `sqlite-native` (and `default-features = false`) compiles no SQLx:
+  the native backend validates SQLite URLs itself, with SQLx's accepted
+  forms and error messages. `sqlx` is now an optional dependency of
+  `siderite-backends`, enabled by `sqlite`, `postgres` or `mysql`.
 - **Backends:** SQLx 0.9.1 (from 0.8.6).
   - The `rsa` crate (RUSTSEC-2023-0071) is no longer in the dependency
     graph, so its cargo-deny exception is removed. SQLx MySQL therefore no

@@ -33,8 +33,9 @@ let db = Db::new(SqliteBackend::connect("sqlite::memory:").await?);
 
 ### Native SQLite
 
-Enable the `sqlite-native` feature on `siderite-backends` (it implies
-`sqlite`) and explicitly use `sqlite::native::NativeSqliteBackend`. SQLx
+Enable the `sqlite-native` feature on `siderite-backends` and explicitly
+use `sqlite::native::NativeSqliteBackend`. It does not need SQLx: with
+`default-features = false` and only `sqlite-native`, SQLx is not built. SQLx
 `SqliteBackend` remains the default; nothing switches by URL. The native
 backend calls SQLite in process through rusqlite: reads run on the calling
 task over a set of reader connections (`readers`, default 10), writes queue

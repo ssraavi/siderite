@@ -60,8 +60,9 @@ let team = user.fetch_team(&db).await?; // Option<Arc<Team>>
 
 ### Native SQLite
 
-Enable `sqlite-native` on `siderite-backends` (it implies `sqlite`) to opt
-into `sqlite::native::{NativeSqliteBackend, NativeSqliteOptions}`. The SQLx
+Enable `sqlite-native` on `siderite-backends` to opt into
+`sqlite::native::{NativeSqliteBackend, NativeSqliteOptions}`. It is
+independent of `sqlite` and does not build SQLx. The SQLx
 `SqliteBackend` remains the default; an application switches by
 constructing the native backend, not by URL. It accepts the same URLs and
 behaves the same for binding, decoding, errors, multi-statement SQL and

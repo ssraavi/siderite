@@ -15,8 +15,8 @@ workspace = true
 [dependencies]
 siderite-orm.workspace = true
 async-trait.workspace = true
-sqlx.workspace = true
-sqlx-core.workspace = true
+sqlx = { workspace = true, optional = true }
+sqlx-core = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 mongodb = { workspace = true, optional = true }
@@ -43,16 +43,18 @@ features = ["minimal-rust", "rustls-tls", "ring", "tls12"]
 [features]
 default = ["sqlite"]
 tls = [
-    "sqlx/tls-rustls-ring-webpki",
+    "sqlx?/tls-rustls-ring-webpki",
     "redis?/tokio-rustls-comp",
     "redis?/tls-rustls-webpki-roots",
 ]
-sqlite = ["sqlx/sqlite-bundled", "sqlx/sqlite-unlock-notify"]
-# Implies `sqlite`: it reuses that backend's write gate, schema-change and
-# URL handling, and SQLite is linked once either way.
-sqlite-native = ["sqlite", "dep:rusqlite"]
-postgres = ["sqlx/postgres"]
-mysql = ["sqlx/mysql"]
+sqlite = [
+    "dep:sqlx", "dep:sqlx-core", "sqlx/sqlite-bundled",
+    "sqlx/sqlite-unlock-notify",
+]
+# Independent of `sqlite`: no SQLx. With both, SQLite is linked once.
+sqlite-native = ["dep:rusqlite"]
+postgres = ["dep:sqlx", "sqlx/postgres"]
+mysql = ["dep:sqlx", "sqlx/mysql"]
 mysql-native = [
     "mysql", "dep:mysql_async", "dep:chrono", "dep:rust_decimal",
     "dep:serde_json",
