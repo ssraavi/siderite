@@ -37,7 +37,7 @@ siderite-sessions = { path = "crates/siderite-sessions", version = "0.1.0" }
 siderite-cli = { path = "crates/siderite-cli", version = "0.1.0" }
 
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 httpdate = "=1.0.3"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 figment = { version = "0.10", features = ["toml", "env", "test"] }
