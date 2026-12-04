@@ -148,8 +148,8 @@ impl Connector {
     }
 
     fn new(verify: Verify, root: Option<&str>) -> Result<Self, BackendError> {
-        // rustls 0.23.48+ deprecates `ring::default_provider()` for lacking post-quantum KX,
-        // while `ring` remains intentional here so cross/musl builds need no C toolchain.
+        // rustls 0.23.48+ deprecates `ring::default_provider()`, while `ring`
+        // stays intentional so cross/musl builds need no C toolchain.
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let refused = |e: rustls::Error| BackendError::Connection(e.to_string());
