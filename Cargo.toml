@@ -45,7 +45,7 @@ lru = "0.19"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 cookie = { version = "0.18", features = ["percent-encode"] }
-getrandom = "0.3"
+getrandom = "0.4"
 hmac = "0.13"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 jsonschema = { version = "0.58", default-features = false }
