@@ -48,7 +48,7 @@ cookie = { version = "0.18", features = ["percent-encode"] }
 getrandom = "0.4"
 hmac = "0.13"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-jsonschema = { version = "0.58", default-features = false }
+jsonschema = { version = "0.63", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full", "extra-traits"] }
