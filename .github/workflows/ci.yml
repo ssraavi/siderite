@@ -128,35 +128,13 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  # Both suites use the same all-feature test build. Keep the live URLs
+  # out of the offline steps and reuse target/ on the same runner.
   test:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-      - run: cargo test --workspace --all-features --locked
-      - name: Check the query! offline cache against a fresh SQLite schema
-        run: |
-          python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); \
-            c.executescript(open(sys.argv[2]).read())" \
-            "$RUNNER_TEMP/sql-macros.db" crates/siderite/tests/sql_macros_schema.sql
-          cargo run -q --locked -p siderite-cli --bin siderite -- \
-            sql prepare --check -- --locked --features siderite-web/sql-sqlite
-        env:
-          SIDERITE_DATABASE_URL_SQLITE_TEST: sqlite://${{ runner.temp }}/sql-macros.db
-      # trybuild's scratch dir under target/tests breaks rust-cache's cleanup.
-      - if: always()
-        run: rm -rf target/tests
-
-  live:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:17-alpine
@@ -171,19 +149,19 @@ jobs:
       redis:
         image: redis:7-alpine
         ports: ["6379:6379"]
-    env:
-      DATABASE_URL: postgres://siderite:siderite@127.0.0.1:5432/siderite
-      MYSQL_URL: mysql://root:siderite@127.0.0.1:3306/siderite
-      MONGODB_URL: mongodb://127.0.0.1:27017/siderite?directConnection=true
-      REDIS_URL: redis://127.0.0.1:6379/15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
+        id: rust
+      - name: Run offline workspace tests
+        run: cargo test --workspace --all-features --locked
       # Service containers cannot take arguments; MongoDB transactions need a
       # replica set, so start it here.
       - name: Start MongoDB replica set
+        id: mongo
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: |
           docker run -d --name mongo -e GLIBC_TUNABLES=glibc.pthread.rseq=1 \
             --ulimit nofile=65536:65536 -p 127.0.0.1:27017:27017 mongo:8 \
@@ -205,9 +183,31 @@ jobs:
             docker logs mongo
             exit 1
           fi
-      - run: cargo test --workspace --all-features --locked -- --include-ignored --test-threads=1 --skip tls_certificate_contracts --skip recovery_child
+      - name: Run live workspace tests
+        id: live
+        if: ${{ !cancelled() && steps.mongo.outcome == 'success' }}
+        env:
+          DATABASE_URL: postgres://siderite:siderite@127.0.0.1:5432/siderite
+          MYSQL_URL: mysql://root:siderite@127.0.0.1:3306/siderite
+          MONGODB_URL: mongodb://127.0.0.1:27017/siderite?directConnection=true
+          REDIS_URL: redis://127.0.0.1:6379/15
+        run: >-
+          cargo test --workspace --all-features --locked -- --include-ignored
+          --test-threads=1 --skip tls_certificate_contracts --skip recovery_child
       - name: Verify TLS against owned disposable services
+        if: ${{ !cancelled() && steps.live.outcome == 'success' }}
         run: python3 scripts/test_tls.py
+      - name: Check the query! offline cache against a fresh SQLite schema
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: |
+          python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); \
+            c.executescript(open(sys.argv[2]).read())" \
+            "$RUNNER_TEMP/sql-macros.db" crates/siderite/tests/sql_macros_schema.sql
+          cargo run -q --locked -p siderite-cli --bin siderite -- \
+            sql prepare --check -- --locked --features siderite-web/sql-sqlite
+        env:
+          SIDERITE_DATABASE_URL_SQLITE_TEST: sqlite://${{ runner.temp }}/sql-macros.db
+      # trybuild's scratch dir under target/tests breaks rust-cache's cleanup.
       - if: always()
         run: rm -rf target/tests
 
@@ -301,7 +301,6 @@ jobs:
       - backend-features
       - lint
       - test
-      - live
       - journey
       - msrv
       - deny
