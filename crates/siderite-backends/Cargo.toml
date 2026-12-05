@@ -96,6 +96,9 @@ sqlite = ["sqlite-native"]
 postgres = ["postgres-native"]
 mysql = ["mysql-native"]
 mongodb = ["dep:mongodb", "dep:chrono", "dep:rust_decimal", "dep:serde_json", "dep:uuid"]
+# Opt-in OP_MSG reads and retryable writes on a pool of their own; the
+# driver stays in charge of everything else (see the MongoDB module docs).
+mongodb-native = ["mongodb", "tokio/net", "tokio/io-util"]
 redis = ["dep:redis", "dep:serde", "dep:serde_json"]
 
 [dev-dependencies]

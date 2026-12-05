@@ -19,6 +19,7 @@ page covers how to connect, dialect notes, and Redis.
 | PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; live suite against `postgres:17` |
 | MySQL 8 | `mysql-native` | `NativeMySqlBackend` | mysql_async; 8.0.31+; live suite against `mysql:8.4` |
 | MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |
+| MongoDB (native) | `mongodb-native` | `MongoBackend::connect_native` | Opt-in `OP_MSG` reads and retryable writes outside transactions; plain `mongodb://` without TLS or credentials |
 | Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |
 
 DynamoDB is a design note only; it is not planned for v1.
@@ -233,8 +234,11 @@ let db = Db::new(backend);
   is enough). No savepoints, so `bulk_create` inside a transaction is a
   capability error.
 - A table is a collection. The primary key column (default `id`) is stored
-  as `_id`. Missing keys are generated as consecutive `i64` values from
-  `siderite_counters`, **outside** the transaction, so rollbacks leave gaps.
+  as `_id`. Missing keys are generated as `i64` values from
+  `siderite_counters`, **outside** the transaction, in blocks of 64 keys
+  per counter round trip (`MongoBackend::with_key_block_size`). A bulk
+  insert gets consecutive keys; rollbacks and restarts leave gaps, and keys
+  from different processes interleave rather than follow insertion order.
 - Reads compile to aggregation pipelines. Plans are checked and compiled
   entirely before any I/O.
 - Predicates follow SQL three-valued logic: `= NULL` means `IS NULL`.
@@ -245,6 +249,37 @@ let db = Db::new(backend);
   `MongoBackend::create_unique_index`.
 - Joins, subqueries, set operations, window functions, row locking,
   `DISTINCT ON`, and array aggregates are capability errors (HTTP 501).
+
+### Native MongoDB path
+
+Enable the `mongodb-native` feature on `siderite-backends` and connect with
+`MongoBackend::connect_native`. Reads and writes outside transactions then use
+a small `OP_MSG` connection pool of the backend's own; the driver still runs
+transactions, `raw_command` and index creation.
+
+```rust
+use siderite_backends::mongodb::{DataPath, MongoBackend};
+use siderite::orm::Db;
+
+let backend = MongoBackend::connect_native(&mongodb_url, "app").await?;
+assert_eq!(backend.data_path(), DataPath::Native);
+let db = Db::new(backend);
+```
+
+Eligibility is decided at connect: a plain `mongodb://` URL without TLS,
+credentials, `loadBalanced` or a non-primary read preference, and a writable
+MongoDB 5.0+ primary reachable from the seed list. Otherwise the backend
+quietly uses the driver; `native_ineligibility()` says why. The pool has
+`maxPoolSize` connections (default 10, besides the driver's) and waits at
+most `waitQueueTimeoutMS` (default 30 s) for one. After a network error or a
+"not primary" reply it looks for the primary again and retries the read once
+through the driver. Writes send the URL's write concern as the driver does and
+are retryable like the driver's: inserts and key-counter updates carry a
+session id and transaction number and are retried once, natively and with the
+same pair, after a network or "not primary" error, so the server applies them
+at most once (`retryWrites=false` turns this off; multi-document updates and
+deletes are never retried). Duplicate keys are `BackendError::Constraint` with
+the driver's message. SRV, TLS and authentication are planned follow-ups.
 
 ## Redis
 

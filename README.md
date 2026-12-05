@@ -167,9 +167,11 @@ Backends other than SQLite use Cargo features: `postgres`, `mysql`,
 `NativeSqliteBackend` (`sqlite-native`); PostgreSQL and MySQL use
 `NativePgBackend` (`postgres-native`, tokio-postgres) and
 `NativeMySqlBackend` (`mysql-native`, mysql_async). SQLx is not used; the
-old `sqlite`, `postgres` and `mysql` feature names are aliases. Live tests are ignored in ordinary test runs; explicitly
-selected live tests require their service configuration and fail if it is
-missing. Setting a URL alone does not enable ignored tests.
+old `sqlite`, `postgres` and `mysql` feature names are aliases. The
+`mongodb-native` feature adds an opt-in `OP_MSG` read and write path via
+`MongoBackend::connect_native`. The `mongodb` driver remains the default.
+Explicitly selected live tests require their service configuration. Setting a
+URL alone does not enable ignored tests.
 
 | Backend | Feature | Live-test variable |
 |---|---|---|

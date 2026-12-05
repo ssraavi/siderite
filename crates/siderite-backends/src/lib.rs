@@ -3,7 +3,7 @@
 //! * [`sql`] compiles a [`QueryPlan`](siderite_orm::QueryPlan) into
 //!   parameterised SQL for a [`Dialect`](sql::Dialect). Values are **always**
 //!   bound, never interpolated.
-//! * [`sqlite`] (feature `sqlite-native`, default) runs plans on SQLite in
+//! * `sqlite` (feature `sqlite-native`, default) runs plans on SQLite in
 //!   process through rusqlite.
 //! * `postgres` (feature `postgres-native`) runs them through
 //!   tokio-postgres.

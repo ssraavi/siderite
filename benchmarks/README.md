@@ -175,6 +175,30 @@ rows through its own SQLite connection while the server is up. So the
 runner has no flag for it; measure it by starting the app yourself with the
 variable set (the app refuses it on the SQLx driver).
 
+## Native MongoDB path
+
+Build the benchmark with the opt-in data path, then select it explicitly:
+
+```bash
+cargo build --release -p siderite_todo --features mongodb-native
+python3 benchmarks/run_benchmarks.py --suite db --db mongodb \
+  --mongo-driver native --todo-operation reads
+```
+
+`--mongo-driver driver` (the default) sends everything through the
+`mongodb` crate. `native` opens the backend with
+`MongoBackend::connect_native`: reads and writes outside transactions
+(so `POST /todos` too: the key counter's `findAndModify` and the `insert`,
+both retryable with the URL's write concern) go out as `OP_MSG` on a pool
+of its own (`maxPoolSize` connections, which the runner sets to
+`--pool-size`, in addition to the driver's pool). The app reads `SIDERITE_MONGO_DRIVER`
+and exits when native was requested but the deployment does not qualify
+(TLS, credentials, SRV, a non-primary read preference, no reachable
+primary). Labels end in `-siderite-native`. The recorded database settings
+carry `data_path` (`driver` or `native`); it describes Siderite's client,
+so the paired comparison leaves it out of the settings both applications
+must share.
+
 
 The runner records repetition identities in timed trial JSON and emits a
 paired-comparison record for each workload. It reports the geometric mean
@@ -209,6 +233,12 @@ removal rights; the configured application database is not reset. MongoDB
 clients follow the owned URL database while retaining its original
 `authSource`. Failed cleanup reports the generated name for reconciliation.
 Direct `run_todo_suite` calls must supply their own disposable database/file.
+
+MongoDB inserts use the same key strategy in both apps: the FastAPI baseline
+(`fastapi/mongo_keys.py`) reserves 64 keys per `$inc` on `siderite_counters`
+and hands them out from memory, like Siderite's MongoDB backend, instead of
+one `$inc` per insert. Each process reserves its own blocks, so keys stay
+unique and above the seeded count but are not contiguous across processes.
 
 Runtime/load controls: `--concurrency`, `--requests`, `--warmup-requests`
 and `--runtime-workers`. Rust defaults to one scheduler worker; FastAPI

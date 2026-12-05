@@ -19,6 +19,115 @@
   `benchmarks/run_benchmarks.py`, and the `mysql_driver_probe` crate.
 
 ### Added
+- **ORM (MongoDB):** opt-in native read path, feature `mongodb-native` on
+  `siderite-backends` (off by default). `MongoBackend::connect_native(url,
+  database)` / `connect_native_with(.., NativeOptions)` connect the driver
+  as before and, when the deployment qualifies, send reads outside
+  transactions (`find`, `aggregate`, then `getMore` / `killCursors` on the
+  same connection) as `OP_MSG` on a pool of the backend's own: a semaphore
+  plus an idle stack checked out in the calling task, `maxPoolSize`
+  connections (default 10) opened on demand with `TCP_NODELAY` and reused
+  buffers, a bounded wait (`waitQueueTimeoutMS`, default 30 s). Eligibility
+  is decided once at connect: plain `mongodb://` without TLS, credentials,
+  `loadBalanced` or a non-primary read preference, and a writable
+  MongoDB 5.0+ primary found with `hello` from the seed list (honouring
+  `replicaSet`, `connectTimeoutMS`, `directConnection`); otherwise the
+  backend silently uses the driver (`data_path()`,
+  `native_ineligibility()`). Transactions, `raw_command` and indexes
+  always use the driver (writes: see the next entry). Server errors map to the same
+  `BackendError` as on the driver path; network errors and "not primary" /
+  shutdown replies retire the server's connections, rediscover the
+  primary and retry the read once through the driver. A cancelled read
+  never returns a half-read connection to the pool. Benchmark app:
+  `--features mongodb-native` and `SIDERITE_MONGO_DRIVER=native` (runner:
+  `--mongo-driver native`, labels `-siderite-native`); the `mongo` bench
+  adds `orm_native` to `mongo_get_pk` and `mongo_list`. In the benchmark
+  app (MongoDB 8.0 single-node replica set, pool 10, medians of 5
+  interleaved rounds) `GET /todos/1` serves 1.79x / 1.85x the requests
+  per second at 1 / 4 workers (server CPU per request 62 to 34 µs and 95
+  to 38 µs), `GET /todos` (20 todos) 1.52x / 1.56x, and `POST /todos` is
+  unchanged (0.97x, within noise). A primary-key `get` takes about 70 µs
+  against 102 µs on the driver, 4 µs above a hand-rolled `OP_MSG` find.
+- **ORM (MongoDB):** the native path (`mongodb-native`) also runs writes
+  outside transactions: `insert` (documents as a kind-1 sequence, split in
+  order at `maxWriteBatchSize` / `maxMessageSizeBytes` or the new
+  `NativeOptions::max_write_batch_size`), `update` (`multi: true`),
+  `delete` (`limit: 0`) and the key counter's `findAndModify`, with the
+  database's write concern serialized as the driver does (`w=0` stays on
+  the driver). `writeErrors` / `writeConcernError` become the driver's own
+  error values, so they classify and read as on the driver path.
+  Retryable writes follow the driver's rules: `insert` and `findAndModify`
+  carry `lsid` (a native LIFO session pool; sessions near
+  `logicalSessionTimeoutMinutes`, hit by a network error or cancelled
+  mid-write are discarded) and a growing `txnNumber`, unless
+  `retryWrites=false` or the server is a standalone; after a network error
+  or a `RetryableWriteError` / not-primary / shutdown / `ExceededTimeLimit`
+  error (also as `writeConcernError`) the primary is found again (up to
+  `serverSelectionTimeoutMS`) and the command is resent once with the same
+  `lsid` / `txnNumber` (fail-point tests check the server applies it once).
+  A write that may have been sent never moves to the driver. In the
+  benchmark app (same setup, 5 interleaved rounds of 10 s) `POST /todos`
+  serves 1.17x / 1.09x the requests per second of the driver at 1 / 4
+  workers (server CPU per request 80 to 49 µs and 128 to 83 µs); reads are
+  unchanged against the read-only native path (0.97x-1.00x). A `w=1`
+  `create` takes about 120 µs against 151 µs on the driver. On a
+  three-member replica set stepped down under 16 concurrent inserters,
+  neither path failed a write or applied one twice.
+
+### Changed
+- **ORM (MongoDB):** reads decode each result document straight from the
+  raw BSON of the server's reply: `MongoBackend` and its transactions
+  implement `Executor::fetch_each`, so `QuerySet::all`/`get` hand every
+  document to the model decoder in place, without building a `Document`, a
+  `Row` or a `QueryResult`, and each projected cell is decoded only when the
+  model takes it. Every row of a result shares one column header (so the
+  model's column plan is resolved once per result, not once per row), and
+  `fetch` returns `Row`s over that shared header. Values, errors, `_id`
+  renaming, missing fields (`NULL`) and the empty-aggregate row are
+  unchanged. `GET /todos` (20 todos) in the benchmark app serves about 1.27x
+  the requests per second at one worker, at about 22% less server CPU per
+  request; a primary-key `get` is unchanged. Inserts with `RETURNING` no
+  longer copy the inserted documents. `compile::FindQuery::into_command`
+  moves the filter and options out of a compiled `find`.
+- **ORM (MongoDB):** simple reads run as `find` commands instead of
+  aggregation pipelines: a collection source without grouping, aggregates
+  or `DISTINCT`, a projection of plain columns under their own names (or
+  whole documents), ordering by plain columns, any filter, limit and
+  offset. A filter that is exactly one `_id` equality is sent as
+  `{_id: v}` and any ordering next to it is dropped, so a primary-key `get`
+  takes the server's `_id` fast path (about 170 to 125 µs per `get` in the
+  `mongo` bench). A limited `find` returns its whole result in the first
+  reply (limits above 101 also set `batchSize`), so no `getMore` or
+  `killCursors` follows. Everything else still compiles to a
+  pipeline, with the same rows. `compile::CompiledQuery` now carries
+  `read: Read` (`Read::Find(Box<FindQuery>)` or `Read::Pipeline(..)`) instead of
+  `pipeline`.
+- **ORM (MongoDB):** generated keys are reserved in blocks, like a SQL
+  sequence with `CACHE 64`: one `$inc` on `siderite_counters` reserves 64
+  keys that later inserts take from memory, so an insert without a key is
+  usually one round trip instead of two. Clones of a `MongoBackend` and its
+  transactions share the blocks; a bulk insert still gets consecutive keys
+  in input order (a new block of at least the batch size when the current
+  one is too small). Unused keys of a block are gaps when the process
+  stops, and keys from different processes interleave. The counter document
+  keeps its format (`seq` is now the last *reserved* key).
+  `MongoBackend::with_key_block_size(1)` restores one `$inc` per insert.
+- **Benchmarks:** the FastAPI MongoDB baseline reserves todo keys in
+  blocks of 64 like Siderite (`benchmarks/fastapi/mongo_keys.py`) instead
+  of one `$inc` per insert, so the insert comparison uses one key strategy.
+- **Benchmarks:** a MongoDB reseed no longer resets the key counter to 100;
+  it only raises it to 100 (the counter is reset when the fixture is
+  recreated). The runner reseeds between warm-up and timed run inside one
+  app process, and both apps keep the unused rest of a reserved key block
+  in memory, so a reset counter handed those keys out again: every insert
+  trial failed with duplicate-key responses (11 per trial after the
+  501-request warm-up).
+- **Benchmarks:** the run manifest also records the `uvloop` and
+  `httptools` versions (`null` when missing): without these
+  `uvicorn[standard]` extras Uvicorn falls back to asyncio and h11, a
+  slower FastAPI baseline.
+
+### Added
 - **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
   (with `query_file*!`, `#[siderite::sql_query]` item structs,
   arity-checked `*_unchecked!`, and compile-time `:name` dialect

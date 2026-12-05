@@ -20,3 +20,4 @@ mongodb.workspace = true
 # Former driver switches; the native drivers are always built now.
 mysql-native = []
 sqlite-native = []
+mongodb-native = ["siderite-backends/mongodb-native"]

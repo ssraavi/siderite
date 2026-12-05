@@ -1,39 +1,49 @@
 //! The MongoDB executor: [`MongoBackend`] and its transactions.
 
 use super::compile::{
-    CompiledDelete, CompiledInsert, CompiledQuery, CompiledUpdate, CompiledWrite, Keys, UpdateSpec,
-    compile_query, compile_write,
+    CompiledDelete, CompiledInsert, CompiledQuery, CompiledUpdate, CompiledWrite, FindQuery, Keys,
+    Read, UpdateSpec, compile_query, compile_write,
 };
-use super::value::from_bson;
-use ::mongodb::action::Action;
+use super::decode::{Collect, Decoder, doc_to_row, raw_id};
+use super::keys::Counters;
+use super::keys::KeyAllocator;
+#[cfg(feature = "mongodb-native")]
+use super::native::{DataPath, Native, NativeOptions, NativeState, try_write};
+use ::mongodb::bson::raw::RawDocument;
 use ::mongodb::bson::{Bson, Document, doc};
 use ::mongodb::error::{Error as DriverError, ErrorKind};
-use ::mongodb::options::ReturnDocument;
-use ::mongodb::{Client, ClientSession, Collection, Cursor, Database};
+use ::mongodb::{Client, ClientSession, Collection, Database};
 use async_trait::async_trait;
 use siderite_orm::{
     Backend, BackendCapabilities, BackendCapabilityError, BackendError, BackendKind, ExecResult,
-    Executor, Feature, IsolationLevel, OrmError, QueryError, QueryPlan, QueryResult, Row,
+    Executor, Feature, IsolationLevel, OrmError, QueryError, QueryPlan, QueryResult, RowSink,
     Transaction, Value, WritePlan,
 };
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-/// Collection holding one `{_id: <collection>, seq: <last key>}` document per
-/// collection with generated integer keys.
-const COUNTERS: &str = "siderite_counters";
-
-/// MongoDB adapter: compiles plans to filters and pipelines and runs them.
+/// MongoDB adapter: compiles plans to `find` commands, filters and
+/// pipelines and runs them.
 ///
 /// Collections are named after tables. The primary-key column of a
 /// collection is stored as `_id` (see [`Keys`]); rows come back with `_id`
 /// renamed to that column. Integer keys that a plan does not supply are
-/// generated from a counter collection, `siderite_counters`.
+/// generated from a counter collection, `siderite_counters`, in blocks (see
+/// [`MongoBackend::with_key_block_size`]).
+///
+/// Clones share the connection pool and the cached key blocks.
+///
+/// With the `mongodb-native` feature, [`connect_native`](Self::connect_native)
+/// also opens the native data path for reads and writes (see the
+/// [module docs](crate::mongodb#native-data-path)).
 #[derive(Debug, Clone)]
 pub struct MongoBackend {
     client: Client,
     db: Database,
     keys: Arc<Keys>,
+    key_blocks: Arc<KeyAllocator>,
+    #[cfg(feature = "mongodb-native")]
+    native: NativeState,
 }
 
 impl MongoBackend {
@@ -60,7 +70,65 @@ impl MongoBackend {
             db: client.database(database),
             client,
             keys: Arc::new(Keys::default()),
+            key_blocks: Arc::new(KeyAllocator::default()),
+            #[cfg(feature = "mongodb-native")]
+            native: NativeState::Off,
         }
+    }
+
+    /// Connect like [`connect`](Self::connect) and, when the deployment
+    /// qualifies, send reads and writes outside transactions on the native
+    /// `OP_MSG` path (feature `mongodb-native`; writes are retryable as on
+    /// the driver path).
+    ///
+    /// Eligibility is decided once, here: a plain `mongodb://` URL without
+    /// TLS, credentials, `loadBalanced` or a non-primary read preference,
+    /// and a writable primary (MongoDB 5.0+, of the URL's `replicaSet` when
+    /// it names one) reachable from the seed list. Otherwise the backend
+    /// silently uses the driver for everything; [`data_path`](Self::data_path)
+    /// and [`native_ineligibility`](Self::native_ineligibility) say which
+    /// path is active and why. The driver client is set up either way and
+    /// runs transactions, admin commands, index creation and whatever the
+    /// native pool cannot start (no primary known yet).
+    ///
+    /// # Errors
+    /// [`BackendError::Connection`] if the URL is invalid or no server can be
+    /// reached by the driver.
+    #[cfg(feature = "mongodb-native")]
+    pub async fn connect_native(url: &str, database: &str) -> Connected {
+        let options = NativeOptions::default();
+        Self::connect_native_with(url, database, options).await
+    }
+
+    /// [`connect_native`](Self::connect_native) with explicit pool
+    /// settings.
+    ///
+    /// # Errors
+    /// [`BackendError::Connection`] if the URL is invalid or no server can be
+    /// reached by the driver.
+    #[cfg(feature = "mongodb-native")]
+    pub async fn connect_native_with(
+        url: &str,
+        database: &str,
+        options: NativeOptions,
+    ) -> Connected {
+        let mut backend = Self::connect(url, database).await?;
+        let native = NativeState::connect(url, &backend.db, &options);
+        backend.native = native.await;
+        Ok(backend)
+    }
+
+    /// Which path reads and writes outside transactions take.
+    #[cfg(feature = "mongodb-native")]
+    pub fn data_path(&self) -> DataPath {
+        self.native.data_path()
+    }
+
+    /// Why [`connect_native`](Self::connect_native) fell back to the
+    /// driver (`None` when the native path is active or was not requested).
+    #[cfg(feature = "mongodb-native")]
+    pub fn native_ineligibility(&self) -> Option<&str> {
+        self.native.ineligibility()
     }
 
     /// Set which column of each collection is stored as `_id` (default: a
@@ -68,6 +136,28 @@ impl MongoBackend {
     #[must_use]
     pub fn with_keys(mut self, keys: Keys) -> Self {
         self.keys = Arc::new(keys);
+        self
+    }
+
+    /// Reserve generated keys `size` at a time (default 64).
+    ///
+    /// An insert that omits its key takes the next keys from a block this
+    /// backend reserved earlier; only when the block cannot serve the whole
+    /// insert does it reserve a new block of `max(rows, size)` keys with one
+    /// `$inc` on the collection's `siderite_counters` document (the rest of
+    /// the old block is skipped). A bulk insert always gets consecutive keys
+    /// in input order. Clones of the backend and its transactions share the
+    /// blocks, so call this before cloning.
+    ///
+    /// Keys reserved but never used are gaps: the rest of a block when the
+    /// process stops, and keys of rolled-back inserts. Processes reserve
+    /// separate blocks, so keys from different processes interleave and do
+    /// not follow insertion order across processes. `1` restores one counter
+    /// round trip per insert, with the counter always at the last key
+    /// handed out; `0` is treated as `1`.
+    #[must_use]
+    pub fn with_key_block_size(mut self, size: u32) -> Self {
+        self.key_blocks = Arc::new(KeyAllocator::new(size));
         self
     }
 
@@ -124,14 +214,10 @@ impl MongoBackend {
         &self,
         plan: &QueryPlan,
         session: Option<&mut ClientSession>,
-    ) -> Result<QueryResult, OrmError> {
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
         let compiled = compile_query(plan, &self.keys)?;
-        Io {
-            db: &self.db,
-            session,
-        }
-        .query(&compiled)
-        .await
+        self.io(session).query(compiled, sink).await
     }
 
     async fn run_execute(
@@ -140,14 +226,24 @@ impl MongoBackend {
         session: Option<&mut ClientSession>,
     ) -> Result<ExecResult, OrmError> {
         let compiled = compile_write(plan, &self.keys)?;
+        self.io(session).write(compiled).await
+    }
+
+    fn io<'a>(&'a self, session: Option<&'a mut ClientSession>) -> Io<'a> {
         Io {
             db: &self.db,
+            key_blocks: &self.key_blocks,
+            // Sessions (transactions) always use the driver.
+            #[cfg(feature = "mongodb-native")]
+            native: self.native.active().filter(|_| session.is_none()),
             session,
         }
-        .write(compiled)
-        .await
     }
 }
+
+/// A connected backend, or why it could not connect.
+#[cfg(feature = "mongodb-native")]
+type Connected = Result<MongoBackend, BackendError>;
 
 fn raw_unsupported() -> OrmError {
     BackendCapabilityError::from_feature(BackendKind::MongoDb, Feature::RawSql).into()
@@ -160,7 +256,14 @@ impl Executor for MongoBackend {
     }
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
-        self.run_fetch(plan, None).await
+        let mut rows = Collect::default();
+        self.run_fetch(plan, None, &mut rows).await?;
+        Ok(QueryResult { rows: rows.rows })
+    }
+
+    /// Decodes each document straight from the driver's reply.
+    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+        self.run_fetch(plan, None, sink).await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -228,28 +331,25 @@ impl Executor for MongoTransaction {
     }
 
     async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
+        let mut rows = Collect::default();
+        self.fetch_each(plan, &mut rows).await?;
+        Ok(QueryResult { rows: rows.rows })
+    }
+
+    /// Decodes each document straight from the driver's reply.
+    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
         // Compile before locking: unsupported plans fail without I/O.
         let compiled = compile_query(plan, &self.backend.keys)?;
         let mut guard = self.session.lock().await;
         let session = guard.as_mut().ok_or(QueryError::TransactionClosed)?;
-        Io {
-            db: &self.backend.db,
-            session: Some(session),
-        }
-        .query(&compiled)
-        .await
+        self.backend.io(Some(session)).query(compiled, sink).await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
         let compiled = compile_write(plan, &self.backend.keys)?;
         let mut guard = self.session.lock().await;
         let session = guard.as_mut().ok_or(QueryError::TransactionClosed)?;
-        Io {
-            db: &self.backend.db,
-            session: Some(session),
-        }
-        .write(compiled)
-        .await
+        self.backend.io(Some(session)).write(compiled).await
     }
 
     async fn fetch_raw(&self, _sql: &str, _params: Vec<Value>) -> Result<QueryResult, OrmError> {
@@ -286,7 +386,7 @@ impl Transaction for MongoTransaction {
 
 /// Classify a driver error. Duplicate-key and validation failures are
 /// constraint violations; connection-level failures are connection errors.
-fn map_error(e: &DriverError) -> BackendError {
+pub(super) fn map_error(e: &DriverError) -> BackendError {
     let message = e.to_string();
     if message.contains("E11000")
         || message.contains("code: 11000")
@@ -307,41 +407,13 @@ fn db_err(e: &DriverError) -> OrmError {
     map_error(e).into()
 }
 
-/// Rows of `doc`: the requested `columns`, or every field when empty
-/// (`_id` renamed to `pk`).
-fn doc_to_row(doc: Document, columns: &[String], pk: &str) -> Result<Row, QueryError> {
-    if columns.is_empty() {
-        let has_pk_field = doc.contains_key(pk);
-        let mut out = Vec::with_capacity(doc.len());
-        for (key, value) in doc {
-            let name = if key == "_id" {
-                if has_pk_field {
-                    continue;
-                }
-                pk.to_owned()
-            } else {
-                key
-            };
-            let value = from_bson(value, &name)?;
-            out.push((name, value));
-        }
-        return Ok(Row::new(out));
-    }
-    let mut out = Vec::with_capacity(columns.len());
-    for column in columns {
-        let key = if column == pk { "_id" } else { column.as_str() };
-        let value = match doc.get(key) {
-            Some(bson) => from_bson(bson.clone(), column)?,
-            None => Value::Null,
-        };
-        out.push((column.clone(), value));
-    }
-    Ok(Row::new(out))
-}
-
 /// Database access for one statement, on a session or the implicit one.
 struct Io<'a> {
     db: &'a Database,
+    key_blocks: &'a KeyAllocator,
+    /// The native path, when active and there is no session.
+    #[cfg(feature = "mongodb-native")]
+    native: Option<&'a Native>,
     session: Option<&'a mut ClientSession>,
 }
 
@@ -354,65 +426,78 @@ impl Io<'_> {
         self.session.as_deref_mut()
     }
 
-    async fn aggregate(
-        &mut self,
-        collection: &str,
-        pipeline: Vec<Document>,
-    ) -> Result<Vec<Document>, OrmError> {
+    /// Run `read` on `collection`, handing each document to `each` as it
+    /// is read.
+    ///
+    /// On the native path, a read that fails before any document reached
+    /// `each` with a connection error or a "not primary" reply (or that the
+    /// native pool cannot serve right now) runs once more on the driver,
+    /// which selects the server itself.
+    async fn each<F>(&mut self, collection: &str, read: Read, mut each: F) -> Result<(), OrmError>
+    where
+        F: FnMut(&RawDocument) -> Result<(), OrmError> + Send,
+    {
+        #[cfg(feature = "mongodb-native")]
+        if let Some(native) = self.native {
+            let mut delivered = false;
+            match native
+                .read(collection, &read, &mut each, &mut delivered)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(e) if !delivered && e.use_driver() => {}
+                Err(e) => return Err(e.into_orm()),
+            }
+        }
         let coll = self.coll(collection);
-        let mut out = Vec::new();
         match self.session() {
             Some(session) => {
-                let mut cursor = coll
-                    .aggregate(pipeline)
-                    .session(&mut *session)
-                    .await
-                    .map_err(|e| db_err(&e))?;
+                let mut cursor = match read {
+                    Read::Find(find) => {
+                        let (filter, options) = find.into_command();
+                        let find = coll.find(filter).with_options(options);
+                        find.session(&mut *session).await
+                    }
+                    Read::Pipeline(pipeline) => {
+                        coll.aggregate(pipeline).session(&mut *session).await
+                    }
+                }
+                .map_err(|e| db_err(&e))?;
                 while cursor.advance(session).await.map_err(|e| db_err(&e))? {
-                    out.push(cursor.deserialize_current().map_err(|e| db_err(&e))?);
+                    each(cursor.current())?;
                 }
             }
             None => {
-                let cursor = coll.aggregate(pipeline).await.map_err(|e| db_err(&e))?;
-                out = drain(cursor).await?;
-            }
-        }
-        Ok(out)
-    }
-
-    async fn find(
-        &mut self,
-        collection: &str,
-        filter: Document,
-        projection: Option<Document>,
-    ) -> Result<Vec<Document>, OrmError> {
-        let coll = self.coll(collection);
-        let mut out = Vec::new();
-        match self.session() {
-            Some(session) => {
-                let mut cursor = coll
-                    .find(filter)
-                    .optional(projection, |a, p| a.projection(p))
-                    .session(&mut *session)
-                    .await
-                    .map_err(|e| db_err(&e))?;
-                while cursor.advance(session).await.map_err(|e| db_err(&e))? {
-                    out.push(cursor.deserialize_current().map_err(|e| db_err(&e))?);
+                let mut cursor = match read {
+                    Read::Find(find) => {
+                        let (filter, options) = find.into_command();
+                        coll.find(filter).with_options(options).await
+                    }
+                    Read::Pipeline(pipeline) => coll.aggregate(pipeline).await,
+                }
+                .map_err(|e| db_err(&e))?;
+                while cursor.advance().await.map_err(|e| db_err(&e))? {
+                    each(cursor.current())?;
                 }
             }
-            None => {
-                let cursor = coll
-                    .find(filter)
-                    .optional(projection, |a, p| a.projection(p))
-                    .await
-                    .map_err(|e| db_err(&e))?;
-                out = drain(cursor).await?;
-            }
         }
-        Ok(out)
+        Ok(())
     }
 
-    async fn insert_many(&mut self, collection: &str, docs: Vec<Document>) -> Result<(), OrmError> {
+    /// Where generated keys are reserved.
+    fn counters(&self) -> Counters<'_> {
+        Counters {
+            db: self.db,
+            #[cfg(feature = "mongodb-native")]
+            native: self.native,
+        }
+    }
+
+    async fn insert_many(&mut self, collection: &str, docs: &[Document]) -> Result<(), OrmError> {
+        #[cfg(feature = "mongodb-native")]
+        if let Some(done) = try_write(self.native, |n| n.insert(collection, docs)).await {
+            return done.map(|_| ());
+        }
         let coll = self.coll(collection);
         match self.session() {
             Some(session) => coll.insert_many(docs).session(session).await,
@@ -428,6 +513,11 @@ impl Io<'_> {
         filter: Document,
         update: UpdateSpec,
     ) -> Result<u64, OrmError> {
+        #[cfg(feature = "mongodb-native")]
+        if let Some(done) = try_write(self.native, |n| n.update(collection, &filter, &update)).await
+        {
+            return done;
+        }
         let coll = self.coll(collection);
         let result = match (update, self.session()) {
             (UpdateSpec::Set(doc), Some(s)) => coll.update_many(filter, doc).session(s).await,
@@ -439,6 +529,10 @@ impl Io<'_> {
     }
 
     async fn delete_many(&mut self, collection: &str, filter: Document) -> Result<u64, OrmError> {
+        #[cfg(feature = "mongodb-native")]
+        if let Some(done) = try_write(self.native, |n| n.delete(collection, &filter)).await {
+            return done;
+        }
         let coll = self.coll(collection);
         match self.session() {
             Some(session) => coll.delete_many(filter).session(session).await,
@@ -448,46 +542,32 @@ impl Io<'_> {
         .map_err(|e| db_err(&e))
     }
 
-    /// Reserve `n` consecutive integer keys for `collection`; returns the
-    /// first. Runs outside the transaction (like a sequence) so concurrent
-    /// transactions never conflict on the counter; a rolled-back
-    /// transaction leaves a gap.
-    async fn reserve_keys(&self, collection: &str, n: usize) -> Result<i64, OrmError> {
-        let n = i64::try_from(n).map_err(|_| QueryError::InvalidPlan("too many rows".into()))?;
-        let counters: Collection<Document> = self.db.collection(COUNTERS);
-        let after = counters
-            .find_one_and_update(doc! { "_id": collection }, doc! { "$inc": { "seq": n } })
-            .upsert(true)
-            .return_document(ReturnDocument::After)
-            .await
-            .map_err(|e| db_err(&e))?
-            .and_then(|d| d.get("seq").and_then(as_i64))
-            .ok_or_else(|| BackendError::Database("key counter has no `seq`".into()))?;
-        Ok(after - n + 1)
-    }
-
-    async fn query(&mut self, compiled: &CompiledQuery) -> Result<QueryResult, OrmError> {
-        let docs = self
-            .aggregate(&compiled.collection, compiled.pipeline.clone())
-            .await?;
-        if docs.is_empty()
-            && let Some(values) = &compiled.empty_row
-        {
-            let row = compiled
-                .columns
-                .iter()
-                .cloned()
-                .zip(values.iter().cloned())
-                .collect();
-            return Ok(QueryResult {
-                rows: vec![Row::new(row)],
-            });
+    async fn query(
+        &mut self,
+        compiled: CompiledQuery,
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        let CompiledQuery {
+            collection,
+            read,
+            columns,
+            pk,
+            empty_row,
+        } = compiled;
+        let mut decoder = match &read {
+            Read::Find(_) => Decoder::new(columns, pk),
+            Read::Pipeline(_) => Decoder::for_pipeline(columns, pk),
+        };
+        let mut seen = false;
+        self.each(&collection, read, |doc| {
+            seen = true;
+            Ok(decoder.push(doc, sink)?)
+        })
+        .await?;
+        if !seen && let Some(values) = empty_row {
+            decoder.push_values(values, sink)?;
         }
-        let rows = docs
-            .into_iter()
-            .map(|d| doc_to_row(d, &compiled.columns, &compiled.pk))
-            .collect::<Result<_, _>>()?;
-        Ok(QueryResult { rows })
+        Ok(())
     }
 
     async fn write(&mut self, compiled: CompiledWrite) -> Result<ExecResult, OrmError> {
@@ -510,7 +590,9 @@ impl Io<'_> {
         }
         let missing = docs.iter().filter(|d| !d.contains_key("_id")).count();
         let mut next = if missing > 0 {
-            self.reserve_keys(&collection, missing).await?
+            self.key_blocks
+                .reserve(self.counters(), &collection, missing)
+                .await?
         } else {
             0
         };
@@ -527,16 +609,17 @@ impl Io<'_> {
                 with_id
             })
             .collect();
-        self.insert_many(&collection, docs.clone()).await?;
+        self.insert_many(&collection, &docs).await?;
         let mut result = ExecResult {
             rows_affected: docs.len() as u64,
             returning: Vec::new(),
         };
         if !returning.is_empty() {
             // Echo what was stored (values as BSON holds them).
+            let header: Arc<[String]> = returning.into();
             result.returning = docs
                 .into_iter()
-                .map(|d| doc_to_row(d, &returning, &pk))
+                .map(|d| doc_to_row(d, &header, &pk))
                 .collect::<Result<_, _>>()?;
         }
         Ok(result)
@@ -565,15 +648,15 @@ impl Io<'_> {
         }
         let by_id = doc! { "_id": { "$in": ids } };
         let matched = self.update_many(&collection, by_id.clone(), update).await?;
-        let rows = self
-            .find(&collection, by_id, None)
-            .await?
-            .into_iter()
-            .map(|d| doc_to_row(d, &returning, &pk))
-            .collect::<Result<_, _>>()?;
+        let mut rows = Collect::default();
+        let mut decoder = Decoder::new(returning, pk);
+        self.each(&collection, find_read(by_id, None), |doc| {
+            Ok(decoder.push(doc, &mut rows)?)
+        })
+        .await?;
         Ok(ExecResult {
             rows_affected: matched,
-            returning: rows,
+            returning: rows.rows,
         })
     }
 
@@ -591,21 +674,24 @@ impl Io<'_> {
                 returning: Vec::new(),
             });
         }
-        let docs = self.find(&collection, filter, None).await?;
-        let ids: Vec<Bson> = docs.iter().filter_map(|d| d.get("_id").cloned()).collect();
+        // Read the rows before deleting them, keeping their keys.
+        let mut ids = Vec::new();
+        let mut rows = Collect::default();
+        let mut decoder = Decoder::new(returning, pk);
+        self.each(&collection, find_read(filter, None), |doc| {
+            ids.extend(raw_id(doc)?);
+            Ok(decoder.push(doc, &mut rows)?)
+        })
+        .await?;
         if ids.is_empty() {
             return Ok(ExecResult::default());
         }
         let deleted = self
             .delete_many(&collection, doc! { "_id": { "$in": ids } })
             .await?;
-        let rows = docs
-            .into_iter()
-            .map(|d| doc_to_row(d, &returning, &pk))
-            .collect::<Result<_, _>>()?;
         Ok(ExecResult {
             rows_affected: deleted,
-            returning: rows,
+            returning: rows.rows,
         })
     }
 
@@ -614,27 +700,23 @@ impl Io<'_> {
         collection: &str,
         filter: Document,
     ) -> Result<Vec<Bson>, OrmError> {
-        Ok(self
-            .find(collection, filter, Some(doc! { "_id": 1_i32 }))
-            .await?
-            .into_iter()
-            .filter_map(|d| d.get("_id").cloned())
-            .collect())
+        let mut ids = Vec::new();
+        let read = find_read(filter, Some(doc! { "_id": 1_i32 }));
+        self.each(collection, read, |doc| {
+            ids.extend(raw_id(doc)?);
+            Ok(())
+        })
+        .await?;
+        Ok(ids)
     }
 }
 
-fn as_i64(value: &Bson) -> Option<i64> {
-    match value {
-        Bson::Int32(i) => Some(i64::from(*i)),
-        Bson::Int64(i) => Some(*i),
-        _ => None,
-    }
-}
-
-async fn drain(mut cursor: Cursor<Document>) -> Result<Vec<Document>, OrmError> {
-    let mut out = Vec::new();
-    while cursor.advance().await.map_err(|e| db_err(&e))? {
-        out.push(cursor.deserialize_current().map_err(|e| db_err(&e))?);
-    }
-    Ok(out)
+/// A plain `find` of `filter`, returning `projection` (whole documents
+/// when `None`).
+fn find_read(filter: Document, projection: Option<Document>) -> Read {
+    Read::Find(Box::new(FindQuery {
+        filter,
+        projection,
+        ..FindQuery::default()
+    }))
 }
