@@ -77,7 +77,8 @@ where
     let mut batch = "firstBatch";
     loop {
         exchange(&mut lease).await?;
-        let (id, sink_error) = match deliver(conn(&mut lease)?, batch, each, delivered) {
+        let outcome = deliver(conn(&mut lease)?, batch, each, delivered);
+        let (id, sink_error) = match outcome {
             Ok(id) => (id, None),
             Err(Stop::Reply(e)) => return Err(e),
             Err(Stop::Sink(e, id)) => (id, Some(e)),
@@ -85,10 +86,8 @@ where
         if id == 0 {
             lease.cursor = None;
         } else {
-            lease
-                .cursor
-                .get_or_insert_with(|| OpenCursor::new(target.db, target.collection, id))
-                .id = id;
+            let make_cursor = || OpenCursor::new(target.db, target.collection, id);
+            lease.cursor.get_or_insert_with(make_cursor).id = id;
         }
         if let Some(error) = sink_error {
             if let Some(cursor) = &mut lease.cursor {
@@ -219,8 +218,8 @@ pub(super) fn check_ok(reply: &RawDocument) -> Native<()> {
 }
 
 /// Kill cursor `id` on the lease's connection.
-async fn kill(lease: &mut Lease<'_>, db: &str, collection: &str, id: i64) -> Native<()> {
-    write_kill(conn(lease)?, db, collection, id)?;
+async fn kill(lease: &mut Lease<'_>, db: &str, coll: &str, id: i64) -> Native<()> {
+    write_kill(conn(lease)?, db, coll, id)?;
     exchange(lease).await
 }
 
@@ -240,9 +239,10 @@ pub(super) async fn drain(
     ) {
         return previous;
     }
+    let killing = previous.as_ref().is_some_and(|cursor| cursor.killing);
     let open = match conn.reply() {
         Ok(reply) => match check_ok(reply) {
-            Ok(()) if previous.as_ref().is_some_and(|cursor| cursor.killing) => None,
+            Ok(()) if killing => None,
             Ok(()) => reply_cursor(reply).unwrap_or(previous),
             Err(NativeError::Command(_, true)) => {
                 pool.retire(generation);
@@ -253,7 +253,8 @@ pub(super) async fn drain(
         Err(_) => return previous,
     };
     if let Some(cursor) = open {
-        if write_kill(&mut conn, &cursor.db, &cursor.collection, cursor.id).is_err() {
+        let (db, collection, id) = (&cursor.db, &cursor.collection, cursor.id);
+        if write_kill(&mut conn, db, collection, id).is_err() {
             return Some(cursor);
         }
         if !matches!(
@@ -299,7 +300,10 @@ impl OpenCursor {
 
     pub(super) async fn kill(self, pool: &Arc<Pool>) {
         if let Ok(mut lease) = pool.checkout().await {
-            let _ = kill(&mut lease, &self.db, &self.collection, self.id).await;
+            let Self {
+                db, collection, id, ..
+            } = self;
+            let _ = kill(&mut lease, &db, &collection, id).await;
         }
     }
 }

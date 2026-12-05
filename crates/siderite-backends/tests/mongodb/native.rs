@@ -249,7 +249,7 @@ async fn dropped_requests_do_not_poison_the_pool() {
                                 assert_eq!(rows.len(), 200);
                             }
                         }
-                        Err(_) if must_finish => panic!("read exceeded its completion deadline"),
+                        Err(_) if must_finish => panic!("read timed out"),
                         Err(_) => {
                             cancelled.fetch_add(1, Ordering::Relaxed);
                         }

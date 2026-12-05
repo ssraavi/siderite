@@ -92,11 +92,12 @@ impl Decoder {
                 .iter()
                 .filter(move |(key, _)| !(has_pk_field && *key == "_id"))
         };
-        let names = || kept().map(|(key, _)| if *key == "_id" { pk } else { key });
+        let names = || kept().map(|&(key, _)| if key == "_id" { pk } else { key });
         let header = match &self.whole {
             Some(header) if header.iter().map(String::as_str).eq(names()) => Arc::clone(header),
             _ => {
-                let header: Arc<[String]> = names().map(str::to_owned).collect();
+                let names = names().map(str::to_owned);
+                let header: Arc<[String]> = names.collect();
                 self.whole = Some(Arc::clone(&header));
                 header
             }

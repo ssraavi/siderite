@@ -385,7 +385,7 @@ async fn cancelled_writes_do_not_poison_the_pool() {
                             assert_eq!(result.unwrap().rows_affected, 1);
                             confirmed.push(id);
                         }
-                        Err(_) if must_finish => panic!("write exceeded its completion deadline"),
+                        Err(_) if must_finish => panic!("write timed out"),
                         Err(_) => {
                             cancelled.fetch_add(1, Ordering::Relaxed);
                         }

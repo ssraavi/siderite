@@ -101,7 +101,9 @@ impl Hello {
         let text = |key| doc.get_str(key).ok().map(str::to_owned);
         let set_name = text("setName");
         let mongos = doc.get_str("msg").is_ok_and(|msg| msg == "isdbgrid");
-        let standalone = set_name.is_none() && !mongos && !flag("isreplicaset");
+        let in_set = set_name.is_some() || flag("isreplicaset");
+        let standalone = !in_set && !mongos;
+        let max_batch = size("maxWriteBatchSize", DEFAULT_WRITE_BATCH);
         Ok(Self {
             writable_primary: flag("isWritablePrimary") || flag("ismaster"),
             set_name,
@@ -115,7 +117,7 @@ impl Hello {
                 .get_array("hosts")
                 .map(|hosts| hosts.into_iter().filter_map(host).collect())
                 .unwrap_or_default(),
-            max_write_batch_size: size("maxWriteBatchSize", DEFAULT_WRITE_BATCH).max(1),
+            max_write_batch_size: max_batch.max(1),
             session_timeout: int("logicalSessionTimeoutMinutes")
                 .and_then(|m| u64::try_from(m).ok())
                 .map(|m| Duration::from_secs(m.saturating_mul(60))),
@@ -238,7 +240,9 @@ impl Conn {
         conn.max_message_size = hello.max_message_size;
         conn.max_bson_size = hello.max_bson_size;
         conn.max_write_batch_size = hello.max_write_batch_size;
-        conn.retryable_writes = hello.session_timeout.filter(|_| !hello.standalone);
+        if !hello.standalone {
+            conn.retryable_writes = hello.session_timeout;
+        }
         Ok((conn, hello))
     }
 
@@ -358,7 +362,8 @@ impl Sequence<'_> {
         let before = out.len();
         wire::write_document(out, doc)?;
         let size = out.len() - before;
-        if size > self.conn.max_bson_size || out.len() > self.conn.max_message_size {
+        let max_message_size = self.conn.max_message_size;
+        if size > self.conn.max_bson_size || out.len() > max_message_size {
             out.truncate(before);
             return Ok(false);
         }

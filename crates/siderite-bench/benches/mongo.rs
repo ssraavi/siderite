@@ -60,7 +60,8 @@ use mongodb::options::{ClientOptions, ReturnDocument};
 use mongodb::{Client, Collection, Cursor};
 use siderite::orm::Db;
 use siderite::prelude::*;
-use siderite_backends::mongodb::compile::{CompiledQuery, FindQuery, Read, compile_query};
+use siderite_backends::mongodb::compile::{CompiledQuery, FindQuery};
+use siderite_backends::mongodb::compile::{Read, compile_query};
 use siderite_backends::mongodb::{DataPath, Keys, MongoBackend};
 use std::fmt::Display;
 use std::hint::black_box;
@@ -89,8 +90,10 @@ const TITLE: &str = "x";
 /// Client-side keys of each target start at a multiple of this, far above
 /// the counter's range.
 const CLIENT_KEY_SPACING: i64 = 1 << 40;
+type Todos = Collection<Document>;
+
 /// Commands worth printing; drivers also send `hello`, `endSessions` etc.
-const DATA_COMMANDS: [&str; 4] = ["aggregate", "find", "findAndModify", "insert"];
+const COMMANDS: [&str; 4] = ["aggregate", "find", "findAndModify", "insert"];
 
 /// The todo model of the benchmark app (`benchmarks/siderite_todo`).
 #[derive(Debug, Clone, PartialEq, Model)]
@@ -196,7 +199,11 @@ fn todo_doc(id: i64) -> Document {
 async fn seed(target: &Target) -> Res<()> {
     target.todos.client().database(DATABASE).drop().await?;
     let docs = (1..=SEEDED).map(|i| {
-        doc! { "_id": i, "title": format!("Todo task #{i}"), "done": i % 2 == 0 }
+        doc! {
+            "_id": i,
+            "title": format!("Todo task #{i}"),
+            "done": i % 2 == 0,
+        }
     });
     target.todos.insert_many(docs).await?;
     target
@@ -214,7 +221,7 @@ async fn observe_orm(url: &str) -> Res<(Db, Vec<Document>)> {
     let mut options = ClientOptions::parse(url).await?;
     options.command_event_handler = Some(EventHandler::callback(move |event| {
         if let CommandEvent::Started(started) = event
-            && DATA_COMMANDS.contains(&started.command_name.as_str())
+            && COMMANDS.contains(&started.command_name.as_str())
             && let Ok(mut seen) = sink.lock()
         {
             seen.push(started.command);
@@ -276,7 +283,10 @@ async fn report_orm_commands(label: &str, url: &str) -> Res<Document> {
 fn compiled_find(compiled: &CompiledQuery) -> Res<FindQuery> {
     match &compiled.read {
         Read::Find(find) => Ok((**find).clone()),
-        Read::Pipeline(pipeline) => Err(format!("the get compiles to {pipeline:?}").into()),
+        Read::Pipeline(pipeline) => {
+            let message = format!("the get compiles to {pipeline:?}");
+            Err(message.into())
+        }
     }
 }
 
@@ -301,10 +311,10 @@ async fn orm_get(db: &Db) -> Res<Todo> {
 
 /// Variant `driver_compiled`: the compiled `find` with its options, every
 /// document collected as the ORM collects them.
-async fn driver_compiled(todos: &Collection<Document>, find: &FindQuery) -> Res<Vec<Document>> {
+async fn driver_compiled(todos: &Todos, f: &FindQuery) -> Res<Vec<Document>> {
     let cursor = todos
-        .find(find.filter.clone())
-        .with_options(find.options())
+        .find(f.filter.clone())
+        .with_options(f.options())
         .await?;
     collect(cursor).await
 }
@@ -399,7 +409,7 @@ async fn orm_list(db: &Db) -> Res<Vec<Todo>> {
 
 /// Variant `driver_raw` of `mongo_list`: the compiled `find`, walking
 /// every field of each document without decoding it.
-async fn driver_raw(todos: &Collection<Document>, find: &FindQuery) -> Res<usize> {
+async fn driver_raw(todos: &Todos, find: &FindQuery) -> Res<usize> {
     let mut cursor = todos
         .find(find.filter.clone())
         .with_options(find.options())
@@ -427,9 +437,11 @@ async fn orm_create(db: &Db) -> Res<Todo> {
 /// Variant `driver_counter_insert`: reserve one key from the counter (the
 /// ORM's former per-insert path, kept as the reference), then insert.
 async fn driver_counter_insert(target: &Target) -> Res<i64> {
+    let filter = doc! { "_id": TODOS };
+    let update = doc! { "$inc": { "seq": 1_i64 } };
     let counter = target
         .counters
-        .find_one_and_update(doc! { "_id": TODOS }, doc! { "$inc": { "seq": 1_i64 } })
+        .find_one_and_update(filter, update)
         .upsert(true)
         .return_document(ReturnDocument::After)
         .await?
@@ -462,7 +474,8 @@ async fn opmsg_insert(target: &Target) -> Res<()> {
     target
         .wire
         .run(&command, |reply| {
-            if reply.get_i32("n")? == 1 && reply.get("writeErrors")?.is_none() {
+            let inserted = reply.get_i32("n")?;
+            if inserted == 1 && reply.get("writeErrors")?.is_none() {
                 Ok(())
             } else {
                 Err("insert was not acknowledged".into())
@@ -471,8 +484,10 @@ async fn opmsg_insert(target: &Target) -> Res<()> {
         .await
 }
 
+type Group<'a> = BenchmarkGroup<'a, WallTime>;
+
 /// Time `op` as `id` in `group`; a failed run panics.
-fn bench_op<T, F, Fut>(group: &mut BenchmarkGroup<'_, WallTime>, rt: &Runtime, id: &str, op: F)
+fn bench_op<T, F, Fut>(group: &mut Group<'_>, rt: &Runtime, id: &str, op: F)
 where
     F: Fn() -> Fut,
     Fut: Future<Output = Res<T>>,
@@ -485,9 +500,12 @@ where
     });
 }
 
+type GetSetup<'a> = (&'a Target, &'a Document);
+
 /// Group `mongo_get_pk` on `target`, after checking every variant finds
 /// the seeded todo.
-fn bench_get(c: &mut Criterion, rt: &Runtime, target: &Target, as_sent: &Document) -> Res<()> {
+fn bench_get(c: &mut Criterion, rt: &Runtime, setup: GetSetup<'_>) -> Res<()> {
+    let (target, as_sent) = setup;
     let keys = Keys::default();
     let find = compiled_find(&compile_get(&target.db, &keys, LOOKUP_ID)?)?;
     let pipeline = former_pipeline();
@@ -506,7 +524,8 @@ fn bench_get(c: &mut Criterion, rt: &Runtime, target: &Target, as_sent: &Documen
         || todo.id != LOOKUP_ID
         || todo.title != expected
     {
-        return Err(format!("variants disagree: {todo:?}, {compiled:?}, {found}").into());
+        let message = format!("mismatch: {todo:?}, {compiled:?}, {found}");
+        return Err(message.into());
     }
     if let Some(native) = &target.native {
         let natively = rt.block_on(orm_get(native))?;
@@ -567,7 +586,8 @@ fn bench_list(c: &mut Criterion, rt: &Runtime, target: &Target) -> Res<()> {
         || !ids.is_sorted_by(|a, b| a > b)
         || fields != PAGE * 3
     {
-        return Err(format!("variants disagree: {todos:?}, {ids:?}, {fields} fields").into());
+        let message = format!("mismatch: {todos:?}, {ids:?}, {fields}");
+        return Err(message.into());
     }
     if let Some(native) = &target.native {
         let natively = rt.block_on(orm_list(native))?;
@@ -622,7 +642,8 @@ fn bench_insert(c: &mut Criterion, rt: &Runtime, targets: [&Target; 2]) {
 }
 
 fn main() {
-    let Some(url) = std::env::var("MONGODB_URL").ok().filter(|u| !u.is_empty()) else {
+    let url = std::env::var("MONGODB_URL").ok();
+    let Some(url) = url.filter(|u| !u.is_empty()) else {
         println!("mongo benchmarks skipped: set MONGODB_URL to run them");
         return;
     };
@@ -630,14 +651,16 @@ fn main() {
         .enable_all()
         .build());
     let w1_url = with_param(&url, "w=1");
-    let server_default = ok(rt.block_on(Target::open("w_default", &url, None, 1)));
-    let w1 = ok(rt.block_on(Target::open("w1", &w1_url, Some(doc! { "w": 1_i32 }), 2)));
+    let default_target = Target::open("w_default", &url, None, 1);
+    let server_default = ok(rt.block_on(default_target));
+    let concern = doc! { "w": 1_i32 };
+    let w1 = ok(rt.block_on(Target::open("w1", &w1_url, Some(concern), 2)));
     ok(rt.block_on(seed(&server_default)));
     let as_sent = ok(rt.block_on(report_orm_commands("w_default", &url)));
     ok(rt.block_on(report_orm_commands("w1", &w1_url)));
 
     let mut c = Criterion::default().configure_from_args();
-    ok(bench_get(&mut c, &rt, &server_default, &as_sent));
+    ok(bench_get(&mut c, &rt, (&server_default, &as_sent)));
     ok(bench_list(&mut c, &rt, &server_default));
     bench_insert(&mut c, &rt, [&server_default, &w1]);
     c.final_summary();

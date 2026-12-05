@@ -1,17 +1,17 @@
 //! Unit tests of the pure compiler (no server).
 #![allow(clippy::unwrap_used)]
 
-use super::compile::{
-    CompiledQuery, CompiledWrite, FindQuery, Keys, Read, UpdateSpec, compile_query, compile_write,
-};
+use super::compile::{CompiledQuery, CompiledWrite, FindQuery, Keys, Read};
+use super::compile::{UpdateSpec, compile_query, compile_write};
 use ::mongodb::bson::{Bson, Document, Regex, doc};
+use siderite_orm::ArrayAgg;
+use siderite_orm::BackendCapabilityError as CapError;
+use siderite_orm::WritePlan;
 use siderite_orm::expr::{Column, DatePart, Field};
 use siderite_orm::functions::{lower, substr};
-use siderite_orm::{
-    BackendCapabilityError, Count, DeletePlan, DistinctMode, Expr, Feature, InsertPlan, JoinKind,
-    LockMode, Max, OrderDirection, OrmError, QueryPlan, QuerySource, SetOp, Sum, UpdatePlan, Value,
-    Window, WindowFunc, WritePlan,
-};
+use siderite_orm::{Count, DeletePlan, DistinctMode, Expr, Feature, InsertPlan};
+use siderite_orm::{JoinKind, LockMode, Max, OrderDirection, OrmError, QueryPlan};
+use siderite_orm::{QuerySource, SetOp, Sum, UpdatePlan, Value, Window, WindowFunc};
 
 struct T;
 #[allow(non_upper_case_globals)]
@@ -118,7 +118,10 @@ fn comparisons_use_query_operators_with_sql_null_semantics() {
     );
     assert_eq!(
         matched(&base().exclude(T::age.range(1, 5))),
-        doc! { "$or": [{ "age": { "$lt": 1_i64 } }, { "age": { "$gt": 5_i64 } }] }
+        doc! { "$or": [
+            { "age": { "$lt": 1_i64 } },
+            { "age": { "$gt": 5_i64 } },
+        ] }
     );
     assert_eq!(
         matched(&base().exclude(T::age.is_null())),
@@ -131,7 +134,10 @@ fn boolean_structure_applies_de_morgan_when_negated() {
     let both = T::age.gt(3).and(T::team.eq(1));
     assert_eq!(
         matched(&base().filter(both.clone())),
-        doc! { "$and": [{ "age": { "$gt": 3_i64 } }, { "team": { "$eq": 1_i64 } }] }
+        doc! { "$and": [
+            { "age": { "$gt": 3_i64 } },
+            { "team": { "$eq": 1_i64 } },
+        ] }
     );
     assert_eq!(
         matched(&base().exclude(both)),
@@ -181,7 +187,8 @@ fn text_lookups_are_escaped_regexes() {
         matched(&base().exclude(T::name.contains("q"))),
         doc! { "name": { "$ne": Bson::Null, "$not": negated } }
     );
-    assert!(compile_query(&base().filter(T::name.contains("\0")), &Keys::default()).is_err());
+    let invalid = base().filter(T::name.contains("\0"));
+    assert!(compile_query(&invalid, &Keys::default()).is_err());
 }
 
 #[test]
@@ -217,11 +224,13 @@ fn projection_and_ordering_compile_to_project_and_sort() {
     assert_eq!(
         p[4],
         doc! { "$project": {
-            "_id": 0_i64, "id": "$_id", "n": "$name", "one": { "$literal": 1_i64 },
+            "_id": 0_i64, "id": "$_id", "n": "$name",
+            "one": { "$literal": 1_i64 },
         } }
     );
     // Whole documents: temporaries are dropped afterwards.
-    let p = pipeline(&base().order_by(lower(T::name.expr()), OrderDirection::Asc));
+    let sorted = base().order_by(lower(T::name.expr()), OrderDirection::Asc);
+    let p = pipeline(&sorted);
     assert_eq!(p.last().unwrap(), &doc! { "$unset": ["__sort0"] });
 }
 
@@ -273,7 +282,8 @@ fn find_options_fetch_a_limited_result_in_one_batch() {
     let o = found(&base().limit(500)).options();
     assert_eq!((o.limit, o.batch_size), (Some(500), Some(500)));
     // Up to the default first batch the server needs no batch size.
-    let o = found(&base().filter(Expr::col("id").eq(1_i64)).limit(2)).options();
+    let query = base().filter(Expr::col("id").eq(1_i64)).limit(2);
+    let o = found(&query).options();
     assert_eq!((o.limit, o.batch_size), (Some(2), None));
     let o = found(&base().limit(101)).options();
     assert_eq!(o.batch_size, None);
@@ -304,7 +314,8 @@ fn other_reads_stay_pipelines() {
         assert!(matches!(q(&plan).read, Read::Pipeline(_)), "{plan:?}");
     }
     // Invalid plans still fail on the find path.
-    let qualified = base().select(Expr::Column(Column::qualified("other", "a")), None);
+    let column = Expr::Column(Column::qualified("other", "a"));
+    let qualified = base().select(column, None);
     assert!(compile_query(&qualified, &Keys::default()).is_err());
     assert!(
         compile_query(
@@ -370,8 +381,8 @@ fn distinct_and_derived_tables_compile_to_stages() {
         names,
         ["$project", "$group", "$replaceRoot", "$sort", "$limit"]
     );
-    let counted =
-        QueryPlan::from_subquery(base().limit(3), "counted").select(Count::all(), Some("count"));
+    let source = QueryPlan::from_subquery(base().limit(3), "counted");
+    let counted = source.select(Count::all(), Some("count"));
     assert_eq!(q(&counted).collection, "users");
     let p = pipeline(&counted);
     assert_eq!(p[0], doc! { "$limit": 3_i64 });
@@ -385,10 +396,8 @@ fn distinct_and_derived_tables_compile_to_stages() {
 fn unsupported_plans_are_rejected_at_compile_time() {
     let keys = Keys::default();
     let feature = |plan: &QueryPlan| match compile_query(plan, &keys) {
-        Err(OrmError::Capability(BackendCapabilityError::Unsupported { feature, .. })) => {
-            Some(feature)
-        }
-        Err(OrmError::Capability(BackendCapabilityError::RowLockingUnsupported { .. })) => {
+        Err(OrmError::Capability(CapError::Unsupported { feature, .. })) => Some(feature),
+        Err(OrmError::Capability(CapError::RowLockingUnsupported { .. })) => {
             Some(Feature::RowLocking)
         }
         _ => None,
@@ -427,17 +436,20 @@ fn unsupported_plans_are_rejected_at_compile_time() {
         Some(Feature::Subqueries)
     );
     assert_eq!(
-        feature(&base().select(siderite_orm::ArrayAgg::of(Expr::col("a")), Some("x"))),
+        feature(&base().select(ArrayAgg::of(Expr::col("a")), Some("x"))),
         Some(Feature::Arrays)
     );
     // Structural problems are InvalidPlan, not capability errors.
     let outer = base().filter(Expr::outer("a").eq(1_i64));
     assert!(feature(&outer).is_none());
     assert!(compile_query(&outer, &keys).is_err());
-    assert!(compile_query(&base().filter(Expr::col("a.b").eq(1_i64)), &keys).is_err());
-    assert!(compile_query(&base().filter(Expr::col("$a").eq(1_i64)), &keys).is_err());
+    for name in ["a.b", "$a"] {
+        let invalid = base().filter(Expr::col(name).eq(1_i64));
+        assert!(compile_query(&invalid, &keys).is_err());
+    }
     assert!(compile_query(&QueryPlan::from_table("a.b"), &keys).is_err());
-    let qualified = base().filter(Expr::Column(Column::qualified("other", "a")).eq(1_i64));
+    let column = Expr::Column(Column::qualified("other", "a"));
+    let qualified = base().filter(column.eq(1_i64));
     assert!(compile_query(&qualified, &keys).is_err());
 }
 
@@ -457,7 +469,8 @@ fn expressions_compile_to_aggregation_operators() {
     for needle in ["$substrCP", "$subtract", "$add", "$switch"] {
         assert!(text.contains(needle), "{needle} missing in {text}");
     }
-    let dates = base().select(Expr::col("d").date_part(DatePart::Quarter), Some("q"));
+    let quarter = Expr::col("d").date_part(DatePart::Quarter);
+    let dates = base().select(quarter, Some("q"));
     assert!(format!("{:?}", pipeline(&dates)[0]).contains("$dateFromString"));
 }
 
@@ -473,7 +486,9 @@ fn writes_compile_with_key_mapping() {
         ],
         returning: vec!["id".into()],
     };
-    let CompiledWrite::Insert(i) = compile_write(&WritePlan::Insert(insert), &keys).unwrap() else {
+    let plan = WritePlan::Insert(insert);
+    let compiled = compile_write(&plan, &keys).unwrap();
+    let CompiledWrite::Insert(i) = compiled else {
         panic!("not an insert");
     };
     assert_eq!(i.docs[0], doc! { "_id": 1_i64, "name": "a" });
@@ -483,8 +498,9 @@ fn writes_compile_with_key_mapping() {
         rows: vec![vec!["a".into()]],
         returning: vec![],
     };
-    let CompiledWrite::Insert(i) = compile_write(&WritePlan::Insert(generated), &keys).unwrap()
-    else {
+    let plan = WritePlan::Insert(generated);
+    let compiled = compile_write(&plan, &keys).unwrap();
+    let CompiledWrite::Insert(i) = compiled else {
         panic!("not an insert");
     };
     assert_eq!(i.docs[0], doc! { "name": "a" });
@@ -498,8 +514,9 @@ fn writes_compile_with_key_mapping() {
         filter: Some(Expr::col("id").eq(1_i64)),
         returning: vec![],
     };
-    let CompiledWrite::Update(u) = compile_write(&WritePlan::Update(literal), &keys).unwrap()
-    else {
+    let plan = WritePlan::Update(literal);
+    let compiled = compile_write(&plan, &keys).unwrap();
+    let CompiledWrite::Update(u) = compiled else {
         panic!("not an update");
     };
     assert_eq!(u.filter, doc! { "_id": { "$eq": 1_i64 } });
@@ -513,7 +530,9 @@ fn writes_compile_with_key_mapping() {
         filter: None,
         returning: vec!["age".into()],
     };
-    let CompiledWrite::Update(u) = compile_write(&WritePlan::Update(f), &keys).unwrap() else {
+    let plan = WritePlan::Update(f);
+    let compiled = compile_write(&plan, &keys).unwrap();
+    let CompiledWrite::Update(u) = compiled else {
         panic!("not an update");
     };
     assert!(u.filter.is_empty());

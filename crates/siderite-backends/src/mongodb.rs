@@ -1,5 +1,6 @@
 //! MongoDB backend: compiles the supported subset of a
-//! [`QueryPlan`](siderite_orm::QueryPlan) / [`WritePlan`](siderite_orm::WritePlan)
+//! [`QueryPlan`](siderite_orm::QueryPlan) /
+//! [`WritePlan`](siderite_orm::WritePlan)
 //! to `find` commands, filters, update documents and aggregation pipelines.
 //!
 //! * [`compile`] is a pure compiler (no server needed, unit-tested).
@@ -13,9 +14,11 @@
 //!   model decoder in place, without building a `Document` or a `Row`.
 //!
 //! Anything the backend cannot express fails **before any I/O**, with a
-//! capability error ([`BackendCapabilities::mongodb`](siderite_orm::BackendCapabilities::mongodb),
-//! checked through `QueryPlan::check` / `WritePlan::check`) or
+//! capability error from [`BackendCapabilities::mongodb`] (checked by
+//! `QueryPlan::check` or `WritePlan::check`) or
 //! [`QueryError::InvalidPlan`](siderite_orm::QueryError::InvalidPlan).
+//!
+//! [`BackendCapabilities::mongodb`]: siderite_orm::BackendCapabilities::mongodb
 //!
 //! # Collections and keys
 //!
@@ -44,7 +47,7 @@
 //! not registered still works, but its key column is then an ordinary field
 //! next to a generated `_id`, and duplicates of it are not rejected.
 //!
-//! # Mapping table
+//! # Plan mappings
 //!
 //! ## `QueryPlan` fields
 //!
@@ -57,31 +60,45 @@
 //! cheaper on the server (an `_id` equality takes the point-lookup fast
 //! path).
 //!
-//! | Field | `find` | Pipeline |
-//! |---|---|---|
-//! | `source` (table) | collection | collection |
-//! | `projection` | inclusion projection (`{col: 1, ..}`, `_id: 1` for the key column, `_id: 0` otherwise); empty = whole documents | see below |
-//! | `filter` | `filter`, the same document as the pipeline's `$match`, except that a filter that is exactly one `_id` equality with a scalar is `{_id: v}` (the form the server answers without parsing the query) | see below |
-//! | `ordering` | `sort` (dropped for such an `_id` equality: at most one document matches) | see below |
-//! | `limit` / `offset` | `limit` / `skip`; a limited result comes back whole in the first reply and the server closes the cursor (no `getMore` / `killCursors` unless the documents exceed 16 MiB): the first batch holds 101 documents by default, and a larger limit also sets `batchSize` to the limit (a smaller one sets none, which keeps `_id` lookups on the server's express path) | see below |
+//! - `source` (table): collection
+//! - `projection`: inclusion projection (`{col: 1, ..}`, `_id: 1` for the key
+//!   column, `_id: 0` otherwise); empty = whole documents
+//! - `filter`: `filter`, the same document as the pipeline's `$match`, except
+//!   that a filter that is exactly one `_id` equality with a scalar is `{_id:
+//!   v}` (the form the server answers without parsing the query)
+//! - `ordering`: `sort` (dropped for such an `_id` equality: at most one
+//!   document matches)
+//! - `limit` / `offset`: `limit` / `skip`; a limited result comes back whole
+//!   in the first reply and the server closes the cursor (no `getMore` /
+//!   `killCursors` unless the documents exceed 16 MiB): the first batch holds
+//!   101 documents by default, and a larger limit also sets `batchSize` to the
+//!   limit (a smaller one sets none, which keeps `_id` lookups on the server's
+//!   express path)
 //!
 //! Pipelines map every field:
 //!
-//! | Field | MongoDB |
-//! |---|---|
-//! | `source` (table) | collection |
-//! | `source` (derived table, `from_subquery`) | inner pipeline followed by the outer stages (used by `count`, `exists`, `aggregate` on limited / distinct / grouped querysets) |
-//! | `projection` | final `$project` (`_id: 0`, one computed field per output name); empty = whole documents with `_id` renamed to the key column |
-//! | `joins` | capability error `Feature::Joins` (also `select_related` / `Related` columns) |
-//! | `filter` | leading `$match`: query operators where a predicate has a query form, otherwise `{$expr: ..}` |
-//! | `grouping` | `$group` with `_id: {k0: .., k1: ..}` (`_id: null` when only aggregates are projected) |
-//! | `having` | `$match` with `$expr` after `$group` |
-//! | `ordering` | `$sort` (plain columns sort directly, other expressions through a temporary `$addFields`; NULLs sort first ascending, as on SQLite) |
-//! | `limit` / `offset` | `$limit` / `$skip` |
-//! | `distinct: All` | `$group` on the projected fields, then `$replaceRoot`; ordering must then use projected expressions |
-//! | `distinct: On` | capability error `Feature::DistinctOn` |
-//! | `lock` | capability error `Feature::RowLocking` / `LockModifiers` |
-//! | `compound` (set operations) | capability error `Feature::SetOperations` |
+//! - `source` (table): collection
+//! - `source` (derived table, `from_subquery`): inner pipeline followed by the
+//!   outer stages (used by `count`, `exists`, `aggregate` on limited /
+//!   distinct / grouped querysets)
+//! - `projection`: final `$project` (`_id: 0`, one computed field per output
+//!   name); empty = whole documents with `_id` renamed to the key column
+//! - `joins`: capability error `Feature::Joins` (also `select_related` /
+//!   `Related` columns)
+//! - `filter`: leading `$match`: query operators where a predicate has a query
+//!   form, otherwise `{$expr: ..}`
+//! - `grouping`: `$group` with `_id: {k0: .., k1: ..}` (`_id: null` when only
+//!   aggregates are projected)
+//! - `having`: `$match` with `$expr` after `$group`
+//! - `ordering`: `$sort` (plain columns sort directly, other expressions
+//!   through a temporary `$addFields`; NULLs sort first ascending, as on
+//!   SQLite)
+//! - `limit` / `offset`: `$limit` / `$skip`
+//! - `distinct: All`: `$group` on the projected fields, then `$replaceRoot`;
+//!   ordering must then use projected expressions
+//! - `distinct: On`: capability error `Feature::DistinctOn`
+//! - `lock`: capability error `Feature::RowLocking` / `LockModifiers`
+//! - `compound` (set operations): capability error `Feature::SetOperations`
 //!
 //! A grouped plan needs an explicit projection, and every non-aggregate
 //! expression in it, in `having` and in `ordering` must be a grouping key or
@@ -91,11 +108,15 @@
 //!
 //! ## `WritePlan`
 //!
-//! | Plan | MongoDB |
-//! |---|---|
-//! | `Insert` | `insert_many` (ordered); the key column becomes `_id`; keys are generated when absent (see above); `returning` echoes the stored documents in input order |
-//! | `Update` | `update_many`; literal assignments use `{$set: {..}}`, `F`-expression assignments use an update pipeline (`[{$set: {..}}]`, every expression sees the original document); `rows_affected` is the matched count; `returning` first pins the matching `_id`s, updates them, then reads them back by `_id`; the key column cannot be assigned |
-//! | `Delete` | `delete_many`; `returning` reads the documents first |
+//! - `Insert`: `insert_many` (ordered); the key column becomes `_id`; keys are
+//!   generated when absent (see above); `returning` echoes the stored
+//!   documents in input order
+//! - `Update`: `update_many`; literal assignments use `{$set: {..}}`,
+//!   `F`-expression assignments use an update pipeline (`[{$set: {..}}]`,
+//!   every expression sees the original document); `rows_affected` is the
+//!   matched count; `returning` first pins the matching `_id`s, updates them,
+//!   then reads them back by `_id`; the key column cannot be assigned
+//! - `Delete`: `delete_many`; `returning` reads the documents first
 //!
 //! ## `Expr` nodes
 //!
@@ -106,56 +127,117 @@
 //! `$expr` comparisons, `NOT`, `AND` and `OR` are compiled with a NULL
 //! branch.
 //!
-//! | Node | Filter (query form) | Aggregation expression (`$expr`, projections, sorts, updates) |
-//! |---|---|---|
-//! | `Column` | field (`_id` for the key) | `"$field"`; boolean column as predicate: `{f: true}` |
-//! | `Value` | operand | `{$literal: bson}`; `NULL` is `null` |
-//! | `Binary` comparison | `{f: {$eq/$lt/$lte/$gt/$gte: v}}`; `<>` is `{$nin: [v, null]}`; `= NULL` is `{f: null}` | `$eq/$ne/$lt/$lte/$gt/$gte` guarded by `$cond` so a NULL operand gives NULL |
-//! | `Binary` arithmetic | not a predicate | `$add`, `$subtract`, `$multiply`, `$divide`, `$mod` (`$divide` is always floating point, unlike SQL integer division) |
-//! | `Unary` | `Not` pushes negation down; `Neg` n/a | `Not`: NULL-preserving `$not`; `Neg`: `$multiply: [x, -1]` |
-//! | `And` / `Or` | `$and` / `$or`; empty `And` is `{}`, empty `Or` is `{$expr: false}` | Kleene logic with `$in: [false/true/null, [..]]` |
-//! | `Lookup::IExact` | `{f: {$regex: "^escaped\\z", $options: "i"}}` | `$regexMatch` (text only, else NULL) |
-//! | `Lookup::Contains` / `StartsWith` / `EndsWith` | `$regex` on the escaped needle, `$options: "i"` when case-insensitive, anchored with `^` / `\z` | `$regexMatch` |
-//! | `Lookup::Regex` | `{f: {$regex: p}}` | `$regexMatch` |
-//! | `Lookup::In` | `$in` (`$nin` with `null` when negated) | `$in` with a literal array |
-//! | `Lookup::Range` | `{$gte, $lte}` (`$or` of `$lt` / `$gt` when negated) | `$and` of `$gte` / `$lte` |
-//! | `Lookup::IsNull` | `{f: null}` / `{f: {$ne: null}}` | `$eq: [{$ifNull: [x, null]}, null]` |
-//! | `Lookup::InSubquery`, `Exists`, `Subquery` | capability error `Feature::Subqueries` | same |
-//! | `OuterRef` | `InvalidPlan` (only valid inside a subquery) | same |
-//! | `Related` | capability error `Feature::Joins` | same |
-//! | `Func::Lower` / `Upper` / `Length` / `Trim` | via `$expr` | `$toLower`, `$toUpper`, `$strLenCP`, `$trim` (NULL in, NULL out) |
-//! | `Func::Coalesce` | via `$expr` | `$ifNull` |
-//! | `Func::Concat` | via `$expr` | `$concat` with each argument wrapped in `$ifNull: [x, ""]` |
-//! | `Func::Substr` | via `$expr` | `$substrCP` with `start - 1` (1-based), length defaults to the rest |
-//! | `Func::Replace` | via `$expr` | `$replaceAll` |
-//! | `Cast` | via `$expr` | `$convert` to `long` / `double` / `decimal` / `bool` / `string` / `date` (`SmallInt`, `Integer`, `BigInt`, `Real`, `Double`, `Decimal`, `Bool`, `Text`, `Timestamp`); other targets are `InvalidPlan` |
-//! | `Case` | via `$expr` | `$switch` (default NULL) |
-//! | `DatePart` | via `$expr` | `$year`, `$month`, `$dayOfMonth`, `$isoWeek`, quarter from `$month`, `$hour`, `$minute`, `$second`, `$dateToString` (`%Y-%m-%d`) for `Date`. Dates and times are stored as text, so a string operand is parsed with `$dateFromString` (dates) or sliced (times) |
-//! | `Aggregate::Count(*)` | | `{$sum: 1}` (`$count` alone) |
-//! | `Aggregate::Count(x)` | | `$sum` of 1 per non-NULL value; `DISTINCT` via `$addToSet` and `$size` |
-//! | `Aggregate::Sum` | | `$sum` plus a count of numeric values so an all-NULL group is NULL, not 0 |
-//! | `Aggregate::Avg` / `Min` / `Max` | | `$avg` / `$min` / `$max` |
-//! | `Aggregate::StdDev` / `Variance` | | `$stdDevSamp` / `$stdDevPop`; variance is `$pow` of the deviation by 2 (statistical aggregates are supported) |
-//! | `Aggregate::StringAgg` | | `$push` (or `$addToSet`) then `$reduce` with `$concat` (element order is unspecified) |
-//! | `Aggregate::ArrayAgg` | | capability error `Feature::Arrays` |
-//! | `Aggregate` `filter` | | the argument becomes `{$cond: [filter, x, null]}`, which every accumulator ignores |
-//! | `Window` | capability error `Feature::WindowFunctions` | same |
+//! - `Column`
+//!   - Query: field (`_id` for the key)
+//!   - Expression: `"$field"`; boolean column as predicate: `{f: true}`
+//! - `Value`
+//!   - Query: operand
+//!   - Expression: `{$literal: bson}`; `NULL` is `null`
+//! - `Binary` comparison
+//!   - Query: `{f: {$eq/$lt/$lte/$gt/$gte: v}}`; `<>` is `{$nin: [v, null]}`;
+//!     `= NULL` is `{f: null}`
+//!   - Expression: `$eq/$ne/$lt/$lte/$gt/$gte` guarded by `$cond` so a NULL
+//!     operand gives NULL
+//! - `Binary` arithmetic
+//!   - Query: not a predicate
+//!   - Expression: `$add`, `$subtract`, `$multiply`, `$divide`, `$mod`
+//!     (`$divide` is always floating point, unlike SQL integer division)
+//! - `Unary`
+//!   - Query: `Not` pushes negation down; `Neg` n/a
+//!   - Expression: `Not`: NULL-preserving `$not`; `Neg`: `$multiply: [x, -1]`
+//! - `And` / `Or`
+//!   - Query: `$and` / `$or`; empty `And` is `{}`, empty `Or` is `{$expr:
+//!     false}`
+//!   - Expression: Kleene logic with `$in: [false/true/null, [..]]`
+//! - `Lookup::IExact`
+//!   - Query: `{f: {$regex: "^escaped\\z", $options: "i"}}`
+//!   - Expression: `$regexMatch` (text only, else NULL)
+//! - `Lookup::Contains` / `StartsWith` / `EndsWith`
+//!   - Query: `$regex` on the escaped needle, `$options: "i"` when
+//!     case-insensitive, anchored with `^` / `\z`
+//!   - Expression: `$regexMatch`
+//! - `Lookup::Regex`
+//!   - Query: `{f: {$regex: p}}`
+//!   - Expression: `$regexMatch`
+//! - `Lookup::In`
+//!   - Query: `$in` (`$nin` with `null` when negated)
+//!   - Expression: `$in` with a literal array
+//! - `Lookup::Range`
+//!   - Query: `{$gte, $lte}` (`$or` of `$lt` / `$gt` when negated)
+//!   - Expression: `$and` of `$gte` / `$lte`
+//! - `Lookup::IsNull`
+//!   - Query: `{f: null}` / `{f: {$ne: null}}`
+//!   - Expression: `$eq: [{$ifNull: [x, null]}, null]`
+//! - `Lookup::InSubquery`, `Exists`, `Subquery`: capability error
+//!   `Feature::Subqueries`
+//! - `OuterRef`: `InvalidPlan` (only valid inside a subquery)
+//! - `Related`: capability error `Feature::Joins`
+//! - `Func::Lower` / `Upper` / `Length` / `Trim`
+//!   - Query: via `$expr`
+//!   - Expression: `$toLower`, `$toUpper`, `$strLenCP`, `$trim` (NULL in, NULL
+//!     out)
+//! - `Func::Coalesce`
+//!   - Query: via `$expr`
+//!   - Expression: `$ifNull`
+//! - `Func::Concat`
+//!   - Query: via `$expr`
+//!   - Expression: `$concat` with each argument wrapped in `$ifNull: [x, ""]`
+//! - `Func::Substr`
+//!   - Query: via `$expr`
+//!   - Expression: `$substrCP` with `start - 1` (1-based), length defaults to
+//!     the rest
+//! - `Func::Replace`
+//!   - Query: via `$expr`
+//!   - Expression: `$replaceAll`
+//! - `Cast`
+//!   - Query: via `$expr`
+//!   - Expression: `$convert` to `long` / `double` / `decimal` / `bool` /
+//!     `string` / `date` (`SmallInt`, `Integer`, `BigInt`, `Real`, `Double`,
+//!     `Decimal`, `Bool`, `Text`, `Timestamp`); other targets are
+//!     `InvalidPlan`
+//! - `Case`
+//!   - Query: via `$expr`
+//!   - Expression: `$switch` (default NULL)
+//! - `DatePart`
+//!   - Query: via `$expr`
+//!   - Expression: `$year`, `$month`, `$dayOfMonth`, `$isoWeek`, quarter from
+//!     `$month`, `$hour`, `$minute`, `$second`, `$dateToString` (`%Y-%m-%d`)
+//!     for `Date`. Dates and times are stored as text, so a string operand is
+//!     parsed with `$dateFromString` (dates) or sliced (times)
+//! - `Aggregate::Count(*)`: `{$sum: 1}` (`$count` alone)
+//! - `Aggregate::Count(x)`: `$sum` of 1 per non-NULL value; `DISTINCT` via
+//!   `$addToSet` and `$size`
+//! - `Aggregate::Sum`: `$sum` plus a count of numeric values so an all-NULL
+//!   group is NULL, not 0
+//! - `Aggregate::Avg` / `Min` / `Max`: `$avg` / `$min` / `$max`
+//! - `Aggregate::StdDev` / `Variance`: `$stdDevSamp` / `$stdDevPop`; variance
+//!   is `$pow` of the deviation by 2 (statistical aggregates are supported)
+//! - `Aggregate::StringAgg`: `$push` (or `$addToSet`) then `$reduce` with
+//!   `$concat` (element order is unspecified)
+//! - `Aggregate::ArrayAgg`: capability error `Feature::Arrays`
+//! - `Aggregate` `filter`: the argument becomes `{$cond: [filter, x, null]}`,
+//!   which every accumulator ignores
+//! - `Window`: capability error `Feature::WindowFunctions`
 //!
 //! # Values
 //!
-//! | `Value` | BSON |
-//! |---|---|
-//! | `Null` | null |
-//! | `Bool` | boolean |
-//! | `Int` | int64 (int32 and int64 both decode) |
-//! | `Float` | double |
-//! | `Decimal` | Decimal128 (exact, sums and averages stay decimal) |
-//! | `Text` | string |
-//! | `Bytes` | binary, generic subtype |
-//! | `Uuid` | binary subtype 4 (16 bytes) |
-//! | `Timestamp` | BSON datetime, **millisecond precision**: microseconds are truncated on write, so a value read back can differ from the one written; `insert`/`update` `returning` rows reflect what was stored |
-//! | `Date`, `Time` | canonical text as on SQLite (`%Y-%m-%d`, `%H:%M:%S%.6f`), which sorts and compares correctly |
-//! | `Json` | objects and arrays are embedded documents / arrays (numbers become int64 or double; integers above `i64::MAX` are rejected); JSON scalars are stored as their JSON text (`5`, `"x"`) so they decode back unchanged |
+//! - `Null`: null
+//! - `Bool`: boolean
+//! - `Int`: int64 (int32 and int64 both decode)
+//! - `Float`: double
+//! - `Decimal`: Decimal128 (exact, sums and averages stay decimal)
+//! - `Text`: string
+//! - `Bytes`: binary, generic subtype
+//! - `Uuid`: binary subtype 4 (16 bytes)
+//! - `Timestamp`: BSON datetime, **millisecond precision**: microseconds are
+//!   truncated on write, so a value read back can differ from the one written;
+//!   `insert`/`update` `returning` rows reflect what was stored
+//! - `Date`, `Time`: canonical text as on SQLite (`%Y-%m-%d`, `%H:%M:%S%.6f`),
+//!   which sorts and compares correctly
+//! - `Json`: objects and arrays are embedded documents / arrays (numbers
+//!   become int64 or double; integers above `i64::MAX` are rejected); JSON
+//!   scalars are stored as their JSON text (`5`, `"x"`) so they decode back
+//!   unchanged
 //!
 //! Decoding is by BSON type: documents and arrays become `Value::Json`,
 //! ObjectIds become hex text, other unsupported types are decode errors.

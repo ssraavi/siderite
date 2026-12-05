@@ -8,10 +8,9 @@ use super::value::to_bson;
 use ::mongodb::bson::{Bson, Document, doc};
 use ::mongodb::options::FindOptions;
 use siderite_orm::expr::{Aggregate, Column};
-use siderite_orm::{
-    BackendCapabilities, BackendCapabilityError, BackendKind, DeletePlan, Expr, Feature,
-    InsertPlan, OrmError, QueryError, QueryPlan, UpdatePlan, Value, WritePlan,
-};
+use siderite_orm::{BackendCapabilities, BackendCapabilityError, BackendKind};
+use siderite_orm::{DeletePlan, Expr, Feature, InsertPlan, OrmError, QueryError};
+use siderite_orm::{QueryPlan, UpdatePlan, Value, WritePlan};
 use std::collections::HashMap;
 
 mod aggregate;
@@ -277,10 +276,11 @@ pub fn compile_query(plan: &QueryPlan, keys: &Keys) -> Res<CompiledQuery> {
 /// As [`compile_query`].
 pub fn compile_write(plan: &WritePlan, keys: &Keys) -> Res<CompiledWrite> {
     plan.check(&BackendCapabilities::mongodb())?;
+    use CompiledWrite::{Delete, Insert, Update};
     Ok(match plan {
-        WritePlan::Insert(p) => CompiledWrite::Insert(compile_insert(p, keys)?),
-        WritePlan::Update(p) => CompiledWrite::Update(compile_update(p, keys)?),
-        WritePlan::Delete(p) => CompiledWrite::Delete(compile_delete(p, keys)?),
+        WritePlan::Insert(p) => Insert(compile_insert(p, keys)?),
+        WritePlan::Update(p) => Update(compile_update(p, keys)?),
+        WritePlan::Delete(p) => Delete(compile_delete(p, keys)?),
     })
 }
 
@@ -396,9 +396,11 @@ fn compile_delete(plan: &DeletePlan, keys: &Keys) -> Res<CompiledDelete> {
 // ---------------------------------------------------------------------
 
 fn check_name(name: &str) -> Res<()> {
-    if name.is_empty() || name.starts_with('$') || name.contains('.') || name.contains('\0') {
+    let invalid_name = name.starts_with('$') || name.contains(['.', '\0']);
+    if name.is_empty() || invalid_name {
         return Err(invalid(format!(
-            "`{name}` is not a valid MongoDB field or collection name for this backend"
+            "`{name}` is not a valid MongoDB field or collection \
+             name for this backend"
         )));
     }
     Ok(())

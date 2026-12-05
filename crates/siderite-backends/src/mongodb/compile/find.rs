@@ -83,14 +83,18 @@ pub(super) fn find(plan: &QueryPlan, keys: &Keys) -> Res<Option<BuiltFind>> {
 
     let skip = match plan.offset {
         Some(n) if n > 0 => {
-            i64::try_from(n).map_err(|_| invalid(format!("offset {n} is too large")))?;
+            let too_large = |_| invalid(format!("offset {n} is too large"));
+            i64::try_from(n).map_err(too_large)?;
             Some(n)
         }
         _ => None,
     };
     let limit = plan
         .limit
-        .map(|n| i64::try_from(n).map_err(|_| invalid(format!("limit {n} is too large"))))
+        .map(|n| {
+            let too_large = |_| invalid(format!("limit {n} is too large"));
+            i64::try_from(n).map_err(too_large)
+        })
         .transpose()?;
 
     Ok(Some(BuiltFind {
@@ -138,9 +142,10 @@ fn key_lookup(filter: &Document) -> Option<&Bson> {
         Bson::Document(op) if op.len() == 1 => op.get("$eq")?,
         other => other,
     };
+    use Bson::RegularExpression as Regex;
     let scalar = !matches!(
         value,
-        Bson::Document(_) | Bson::Array(_) | Bson::Null | Bson::RegularExpression(_)
+        Bson::Document(_) | Bson::Array(_) | Bson::Null | Regex(_)
     );
     scalar.then_some(value)
 }

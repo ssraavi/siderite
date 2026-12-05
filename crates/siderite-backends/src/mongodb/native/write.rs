@@ -123,7 +123,7 @@ impl<'n> Writer<'n> {
         let txn = self.session.as_mut().and_then(SessionLease::next_txn);
         let first = match self.attempt(txn, None, write, read).await {
             Ok(done) => return Ok(done),
-            Err(failed) if !failed.retry => return Err(self.settle(failed.error)),
+            Err(e) if !e.retry => return Err(self.settle(e.error)),
             Err(failed) => failed,
         };
         // Retry once, natively, on a connection to the (new) primary.
@@ -150,7 +150,7 @@ impl<'n> Writer<'n> {
     /// driver).
     fn settle(&self, error: NativeError) -> NativeError {
         match error {
-            NativeError::Unavailable(why) if self.sent => NativeError::Lost(why),
+            NativeError::Unavailable(e) if self.sent => NativeError::Lost(e),
             other => other,
         }
     }
@@ -206,9 +206,10 @@ impl<'n> Writer<'n> {
         };
         let no_writes = has_label(reply, NO_WRITES_PERFORMED);
         let labelled = has_label(reply, RETRYABLE_WRITE_ERROR);
+        let can_retry = self.retryable;
         let (outcome, retry, state_change) = match check_ok(reply) {
             Err(NativeError::Command(e, state_change)) => {
-                let retry = self.retryable && (labelled || retryable_code(e.code));
+                let retry = can_retry && (labelled || retryable_code(e.code));
                 (
                     Err(NativeError::Command(e, state_change)),
                     retry,
@@ -217,7 +218,7 @@ impl<'n> Writer<'n> {
             }
             Err(other) => (Err(other), false, false),
             Ok(()) => {
-                let retry = self.retryable && retryable_concern(reply, labelled);
+                let retry = can_retry && retryable_concern(reply, labelled);
                 (read(reply), retry, false)
             }
         };
@@ -277,7 +278,8 @@ impl Native {
         while at < docs.len() {
             let rest = &docs[at..];
             let mut write = |conn: &mut Conn, txn| {
-                let max = conn.max_write_batch_size().min(limit.unwrap_or(usize::MAX));
+                let server_max = conn.max_write_batch_size();
+                let max = server_max.min(limit.unwrap_or(usize::MAX));
                 self.write_insert(conn, collection, rest, max.max(1), txn)
             };
             let mut read = |reply: &RawDocument| insert_reply(reply, at);
@@ -390,7 +392,8 @@ impl Native {
                     Ok(Some(RawBsonRef::Int32(n))) => Some(i64::from(n)),
                     _ => None,
                 });
-            seq.ok_or_else(|| NativeError::Server("key counter has no `seq`".into()))
+            let missing = || NativeError::Server("key counter has no `seq`".into());
+            seq.ok_or_else(missing)
         };
         let done = writer.command(&mut write, &mut read).await;
         writer.finish();
@@ -449,7 +452,8 @@ fn reply_n(reply: &RawDocument) -> Step<u64> {
         Ok(Some(RawBsonRef::Double(n))) if n >= 0.0 && n.fract() == 0.0 => Some(n as u64),
         _ => None,
     };
-    n.ok_or_else(|| NativeError::Server(format!("write reply without `n`: {reply:?}")))
+    let missing = || NativeError::Server(format!("write reply without `n`: {reply:?}"));
+    n.ok_or_else(missing)
 }
 
 /// The outcome of an `insert` batch whose first document is document `at`
@@ -460,7 +464,8 @@ fn insert_reply(reply: &RawDocument, at: usize) -> Step<u64> {
     let failed = reply.get("writeErrors").ok().flatten().is_some()
         || reply.get("writeConcernError").ok().flatten().is_some();
     if failed {
-        let mut error: InsertManyError = from_slice(reply.as_bytes()).map_err(malformed)?;
+        let bytes = reply.as_bytes();
+        let mut error: InsertManyError = from_slice(bytes).map_err(malformed)?;
         for e in error.write_errors.iter_mut().flatten() {
             e.index += at;
         }
@@ -485,10 +490,12 @@ fn single_write_error(reply: &RawDocument) -> Step<()> {
         let RawBsonRef::Document(first) = first else {
             return Err(NativeError::Server("malformed write error".into()));
         };
-        let error: WriteError = from_slice(first.as_bytes()).map_err(malformed)?;
+        let bytes = first.as_bytes();
+        let error: WriteError = from_slice(bytes).map_err(malformed)?;
         WriteFailure::WriteError(error)
     } else if let Ok(concern) = reply.get_document("writeConcernError") {
-        let error: WriteConcernError = from_slice(concern.as_bytes()).map_err(malformed)?;
+        let bytes = concern.as_bytes();
+        let error: WriteConcernError = from_slice(bytes).map_err(malformed)?;
         WriteFailure::WriteConcernError(error)
     } else {
         return Ok(());

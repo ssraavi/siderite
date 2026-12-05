@@ -30,8 +30,9 @@ struct Peer {
 impl Peer {
     async fn connect() -> (Self, Arc<Pool>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let local = listener.local_addr().unwrap().to_string();
         let spec = PoolSpec {
-            seeds: vec![Address::parse(&listener.local_addr().unwrap().to_string()).unwrap()],
+            seeds: vec![Address::parse(&local).unwrap()],
             follow_members: false,
             set_name: None,
             max_connections: 1,
@@ -48,14 +49,16 @@ impl Peer {
                 request_id: 0,
             };
             peer.receive("hello").await;
-            peer.reply(doc! { "ok": 1, "isWritablePrimary": true, "maxWireVersion": 13 })
-                .await;
+            peer.reply(doc! {
+                "ok": 1,
+                "isWritablePrimary": true,
+                "maxWireVersion": 13,
+            })
+            .await;
             peer
         };
-        let (peer, pool) =
-            tokio::time::timeout(WAIT, async { tokio::join!(handshake, Pool::connect(spec)) })
-                .await
-                .unwrap();
+        let connect = async { tokio::join!(handshake, Pool::connect(spec)) };
+        let (peer, pool) = tokio::time::timeout(WAIT, connect).await.unwrap();
         (peer, Arc::new(pool.unwrap()))
     }
 
@@ -81,9 +84,12 @@ impl Peer {
         doc
     }
 
-    async fn during<T>(&mut self, operation: Pin<&mut impl Future<Output = T>>, command: &str) {
+    async fn during<T, F>(&mut self, operation: Pin<&mut F>, command: &str)
+    where
+        F: Future<Output = T>,
+    {
         tokio::select! {
-            _ = operation => panic!("operation finished before {command} arrived"),
+            _ = operation => panic!("finished before {command} arrived"),
             _ = self.receive(command) => {}
         }
     }
@@ -98,9 +104,10 @@ impl Peer {
     }
 
     async fn batch(&mut self, field: &str, id: i64) {
-        self.reply(
-            doc! { "ok": 1, "cursor": { "id": id, "ns": "test.items", field: [{ "n": 1 }] } },
-        )
+        self.reply(doc! {
+            "ok": 1,
+            "cursor": { "id": id, "ns": "test.items", field: [{ "n": 1 }] },
+        })
         .await;
     }
 
@@ -114,12 +121,13 @@ impl Peer {
     }
 
     async fn reuse(&mut self, pool: &Arc<Pool>) {
-        // Allow any cleanup task scheduled at drop to queue for the sole lease.
+        // Let cleanup tasks queue for the sole lease.
         tokio::task::yield_now().await;
         let mut seen = false;
         let mut accept = |_: &_| Ok(());
         let find = Read::Find(Box::default());
-        let mut read = Box::pin(run(pool, &TARGET, &find, &mut accept, &mut seen));
+        let read = run(pool, &TARGET, &find, &mut accept, &mut seen);
+        let mut read = Box::pin(read);
         self.during(read.as_mut(), "find").await;
         self.batch("firstBatch", 0).await;
         tokio::time::timeout(WAIT, read).await.unwrap().unwrap();
@@ -137,7 +145,8 @@ async fn exhausted_cursor_sends_no_kill() {
         Ok(())
     };
     let mut seen = false;
-    let mut read = Box::pin(run(&pool, &TARGET, &find, &mut accept, &mut seen));
+    let read = run(&pool, &TARGET, &find, &mut accept, &mut seen);
+    let mut read = Box::pin(read);
     peer.during(read.as_mut(), "find").await;
     peer.batch("firstBatch", 41).await;
     peer.during(read.as_mut(), "getMore").await;
@@ -154,7 +163,8 @@ async fn cancelled_get_more_only_kills_a_cursor_the_reply_leaves_open() {
         let find = Read::Find(Box::default());
         let mut seen = false;
         let mut accept = |_: &_| Ok(());
-        let mut read = Box::pin(run(&pool, &TARGET, &find, &mut accept, &mut seen));
+        let read = run(&pool, &TARGET, &find, &mut accept, &mut seen);
+        let mut read = Box::pin(read);
         peer.during(read.as_mut(), "find").await;
         peer.batch("firstBatch", 41).await;
         peer.during(read.as_mut(), "getMore").await;
@@ -176,7 +186,8 @@ async fn rejected_batch_kills_the_cursor_even_if_the_kill_is_cancelled() {
         let find = Read::Find(Box::default());
         let mut seen = false;
         let mut reject = |_: &_| Err(QueryError::Model("stop".into()).into());
-        let mut read = Box::pin(run(&pool, &TARGET, &find, &mut reject, &mut seen));
+        let read = run(&pool, &TARGET, &find, &mut reject, &mut seen);
+        let mut read = Box::pin(read);
         peer.during(read.as_mut(), "find").await;
         peer.batch("firstBatch", 41).await;
         peer.during(read.as_mut(), "killCursors").await;
