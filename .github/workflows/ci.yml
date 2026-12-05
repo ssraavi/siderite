@@ -98,10 +98,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Prepare the feature cache key
+        id: feature-cache
+        shell: bash
+        env:
+          BACKEND_FEATURES: ${{ matrix.features }}
+        # GitHub cache keys cannot contain commas. Cargo still needs the
+        # original feature list in the Clippy step.
+        run: printf 'key=backend-%s\n' "${BACKEND_FEATURES//,/_}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-rust
         with:
           components: clippy
-          cache-key: backend-${{ matrix.features }}
+          cache-key: ${{ steps.feature-cache.outputs.key }}
       - name: Lint each backend feature without feature unification
         env:
           BACKEND_FEATURES: ${{ matrix.features }}
