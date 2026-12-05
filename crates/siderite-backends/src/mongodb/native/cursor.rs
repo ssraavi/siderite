@@ -14,6 +14,9 @@ use siderite_orm::OrmError;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(test)]
+mod tests;
+
 /// The outcome of a native exchange.
 type Native<T> = Result<T, NativeError>;
 /// The cursor id after a batch, or why delivery stopped.
@@ -71,31 +74,39 @@ where
             None
         }
     };
-    exchange(&mut lease).await?;
-    let mut id = deliver(conn(&mut lease)?, "firstBatch", each, delivered);
-    // A cursor left open is killed on drop (the request future may be
-    // dropped at any await below).
-    let mut open: Option<OpenCursor> = None;
+    let mut batch = "firstBatch";
     loop {
-        let cursor_id = match id {
-            Ok(0) => return Ok(()),
-            Ok(cursor_id) => cursor_id,
-            Err(Stop::Reply(e)) => return Err(e),
-            Err(Stop::Sink(e, cursor_id)) => {
-                if cursor_id != 0 {
-                    kill(&mut lease, target, cursor_id).await;
-                }
-                if let Some(open) = &mut open {
-                    open.id = 0;
-                }
-                return Err(NativeError::Orm(e));
-            }
-        };
-        let guard = open.get_or_insert_with(|| OpenCursor::new(pool, target));
-        guard.id = cursor_id;
-        write_get_more(conn(&mut lease)?, target, cursor_id, batch_size)?;
         exchange(&mut lease).await?;
-        id = deliver(conn(&mut lease)?, "nextBatch", each, delivered);
+        let (id, sink_error) = match deliver(conn(&mut lease)?, batch, each, delivered) {
+            Ok(id) => (id, None),
+            Err(Stop::Reply(e)) => return Err(e),
+            Err(Stop::Sink(e, id)) => (id, Some(e)),
+        };
+        if id == 0 {
+            lease.cursor = None;
+        } else {
+            lease
+                .cursor
+                .get_or_insert_with(|| OpenCursor::new(target.db, target.collection, id))
+                .id = id;
+        }
+        if let Some(error) = sink_error {
+            if let Some(cursor) = &mut lease.cursor {
+                cursor.killing = true;
+                if kill(&mut lease, target.db, target.collection, id)
+                    .await
+                    .is_ok()
+                {
+                    lease.cursor = None;
+                }
+            }
+            return Err(NativeError::Orm(error));
+        }
+        if id == 0 {
+            return Ok(());
+        }
+        write_get_more(conn(&mut lease)?, target, id, batch_size)?;
+        batch = "nextBatch";
     }
 }
 
@@ -207,103 +218,89 @@ pub(super) fn check_ok(reply: &RawDocument) -> Native<()> {
     }
 }
 
-/// Kill cursor `id` on the lease's connection, ignoring the outcome (an
-/// unkilled cursor times out on the server).
-async fn kill(lease: &mut Lease<'_>, target: &Target<'_>, id: i64) {
-    if let Ok(conn) = conn(lease)
-        && write_kill(conn, target.db, target.collection, id).is_ok()
-    {
-        let _ = exchange(lease).await;
-    }
+/// Kill cursor `id` on the lease's connection.
+async fn kill(lease: &mut Lease<'_>, db: &str, collection: &str, id: i64) -> Native<()> {
+    write_kill(conn(lease)?, db, collection, id)?;
+    exchange(lease).await
 }
 
 /// Finish the exchange a cancelled request left on `conn`: read the reply,
 /// kill the cursor it opened (if any), and return the connection to
-/// `pool`. A connection that fails or takes too long is closed.
-pub(super) async fn drain(pool: &Pool, mut conn: Conn) {
+/// `pool`. A connection that fails or takes too long is closed. Return
+/// any cursor that still needs a best-effort kill after releasing the permit.
+pub(super) async fn drain(
+    pool: &Pool,
+    mut conn: Conn,
+    previous: Option<OpenCursor>,
+) -> Option<OpenCursor> {
     let generation = conn.generation;
     if !matches!(
         tokio::time::timeout(DRAIN_TIMEOUT, conn.finish_reply()).await,
         Ok(Ok(()))
     ) {
-        return;
+        return previous;
     }
     let open = match conn.reply() {
         Ok(reply) => match check_ok(reply) {
-            Ok(()) => left_open(reply),
+            Ok(()) if previous.as_ref().is_some_and(|cursor| cursor.killing) => None,
+            Ok(()) => reply_cursor(reply).unwrap_or(previous),
             Err(NativeError::Command(_, true)) => {
                 pool.retire(generation);
-                return;
+                return previous;
             }
-            Err(_) => None,
+            Err(_) => previous,
         },
-        Err(_) => return,
+        Err(_) => return previous,
     };
-    if let Some((db, collection, id)) = open {
-        if write_kill(&mut conn, &db, &collection, id).is_err() {
-            return;
+    if let Some(cursor) = open {
+        if write_kill(&mut conn, &cursor.db, &cursor.collection, cursor.id).is_err() {
+            return Some(cursor);
         }
-        let kill = conn.round_trip();
-        let killed = tokio::time::timeout(DRAIN_TIMEOUT, kill).await;
-        if !matches!(killed, Ok(Ok(()))) {
-            return;
+        if !matches!(
+            tokio::time::timeout(DRAIN_TIMEOUT, conn.round_trip()).await,
+            Ok(Ok(()))
+        ) {
+            return Some(cursor);
         }
     }
     pool.give_back(conn);
+    None
 }
 
-/// The database, collection and id of the cursor a reply leaves open.
-fn left_open(reply: &RawDocument) -> Option<(String, String, i64)> {
+/// The reply's cursor state. `Some(None)` means the server closed it.
+fn reply_cursor(reply: &RawDocument) -> Option<Option<OpenCursor>> {
     let cursor = reply.get_document("cursor").ok()?;
-    let id = cursor.get_i64("id").ok().filter(|id| *id != 0)?;
+    let id = cursor.get_i64("id").ok()?;
+    if id == 0 {
+        return Some(None);
+    }
     let (db, collection) = cursor.get_str("ns").ok()?.split_once('.')?;
-    Some((db.to_owned(), collection.to_owned(), id))
+    Some(Some(OpenCursor::new(db, collection, id)))
 }
 
-/// A server cursor that is killed (from a spawned task) if the read stops
-/// while it is open.
-struct OpenCursor {
-    pool: Arc<Pool>,
+/// Cursor cleanup state owned by the lease until the read ends or the
+/// lease hands off its in-flight exchange to the drain task.
+pub(super) struct OpenCursor {
     db: String,
     collection: String,
     id: i64,
+    killing: bool,
 }
 
 impl OpenCursor {
-    fn new(pool: &Arc<Pool>, target: &Target<'_>) -> Self {
+    fn new(db: &str, collection: &str, id: i64) -> Self {
         Self {
-            pool: Arc::clone(pool),
-            db: target.db.to_owned(),
-            collection: target.collection.to_owned(),
-            id: 0,
+            db: db.to_owned(),
+            collection: collection.to_owned(),
+            id,
+            killing: false,
         }
     }
-}
 
-impl Drop for OpenCursor {
-    fn drop(&mut self) {
-        if self.id == 0 {
-            return;
+    pub(super) async fn kill(self, pool: &Arc<Pool>) {
+        if let Ok(mut lease) = pool.checkout().await {
+            let _ = kill(&mut lease, &self.db, &self.collection, self.id).await;
         }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let (pool, db, collection, id) = (
-            Arc::clone(&self.pool),
-            std::mem::take(&mut self.db),
-            std::mem::take(&mut self.collection),
-            self.id,
-        );
-        runtime.spawn(async move {
-            if let Ok(mut lease) = pool.checkout().await {
-                let target = Target {
-                    db: &db,
-                    collection: &collection,
-                    read_concern: None,
-                };
-                kill(&mut lease, &target, id).await;
-            }
-        });
     }
 }
 

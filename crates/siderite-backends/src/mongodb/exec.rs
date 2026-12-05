@@ -554,7 +554,10 @@ impl Io<'_> {
             pk,
             empty_row,
         } = compiled;
-        let mut decoder = Decoder::new(columns, pk);
+        let mut decoder = match &read {
+            Read::Find(_) => Decoder::new(columns, pk),
+            Read::Pipeline(_) => Decoder::for_pipeline(columns, pk),
+        };
         let mut seen = false;
         self.each(&collection, read, |doc| {
             seen = true;

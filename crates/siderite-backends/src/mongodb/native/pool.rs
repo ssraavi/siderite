@@ -22,6 +22,7 @@
 //! retry that must stay native).
 
 use super::conn::{Address, Conn, ConnSpec, Hello, Phase};
+use super::cursor::{self, OpenCursor};
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -139,6 +140,7 @@ impl Pool {
             pool: self,
             conn: Some(conn),
             permit: Some(permit),
+            cursor: None,
         })
     }
 
@@ -301,6 +303,7 @@ pub(super) struct Lease<'a> {
     pool: &'a Arc<Pool>,
     conn: Option<Conn>,
     permit: Option<SemaphorePermit<'a>>,
+    pub(super) cursor: Option<OpenCursor>,
 }
 
 impl Lease<'_> {
@@ -319,13 +322,9 @@ impl Lease<'_> {
 
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
-        let Some(conn) = self.conn.take() else {
-            return;
-        };
-        match conn.phase() {
-            Phase::Idle => self.pool.give_back(conn),
-            Phase::Writing => {}
-            Phase::Reading => {
+        let cursor = self.cursor.take();
+        if let Some(conn) = self.conn.take() {
+            if conn.phase() == Phase::Reading {
                 let Ok(runtime) = tokio::runtime::Handle::try_current() else {
                     return;
                 };
@@ -335,10 +334,21 @@ impl Drop for Lease<'_> {
                 }
                 let pool = Arc::clone(self.pool);
                 runtime.spawn(async move {
-                    super::cursor::drain(&pool, conn).await;
+                    let remaining = cursor::drain(&pool, conn, cursor).await;
                     pool.permits.add_permits(1);
+                    if let Some(cursor) = remaining {
+                        cursor.kill(&pool).await;
+                    }
                 });
+                return;
             }
+            self.pool.give_back(conn);
+        }
+        if let Some(cursor) = cursor
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let pool = Arc::clone(self.pool);
+            runtime.spawn(async move { cursor.kill(&pool).await });
         }
     }
 }

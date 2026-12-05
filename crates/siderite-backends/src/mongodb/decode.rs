@@ -19,6 +19,8 @@ pub(super) struct Decoder {
     columns: Arc<[String]>,
     /// Primary-key column, stored as `_id`.
     pk: String,
+    /// A pipeline with an explicit projection uses its output names as keys.
+    projected_by_name: bool,
     /// Header of the last whole document, reused while the fields match.
     whole: Option<Arc<[String]>>,
 }
@@ -30,7 +32,16 @@ impl Decoder {
         Self {
             columns: columns.into(),
             pk,
+            projected_by_name: false,
             whole: None,
+        }
+    }
+
+    /// Read explicit pipeline projections by output name.
+    pub(super) fn for_pipeline(columns: Vec<String>, pk: String) -> Self {
+        Self {
+            projected_by_name: true,
+            ..Self::new(columns, pk)
         }
     }
 
@@ -51,7 +62,7 @@ impl Decoder {
         sink.push(&mut Projected {
             doc,
             columns: &self.columns,
-            pk: &self.pk,
+            stored_pk: (!self.projected_by_name).then_some(&self.pk),
         })
     }
 
@@ -102,7 +113,7 @@ impl Decoder {
 struct Projected<'a> {
     doc: &'a RawDocument,
     columns: &'a Arc<[String]>,
-    pk: &'a str,
+    stored_pk: Option<&'a str>,
 }
 
 impl Cells for Projected<'_> {
@@ -114,7 +125,7 @@ impl Cells for Projected<'_> {
         let Some(column) = self.columns.get(index) else {
             return Ok(false);
         };
-        let key = if *column == self.pk {
+        let key = if Some(column.as_str()) == self.stored_pk {
             "_id"
         } else {
             column.as_str()

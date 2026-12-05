@@ -364,28 +364,28 @@ async fn cancelled_writes_do_not_poison_the_pool() {
     let t = items(0).await;
     let options = NativeOptions::default().max_connections(3);
     let backend = Arc::new(native_on(&t, &url(), options).await);
-    let done = Arc::new(AtomicUsize::new(0));
     let cancelled = Arc::new(AtomicUsize::new(0));
     let tasks: Vec<_> = (0..32_i64)
         .map(|task| {
-            let (backend, done, cancelled) = (
-                Arc::clone(&backend),
-                Arc::clone(&done),
-                Arc::clone(&cancelled),
-            );
+            let (backend, cancelled) = (Arc::clone(&backend), Arc::clone(&cancelled));
             tokio::spawn(async move {
                 let mut confirmed = Vec::new();
                 for round in 0..30_i64 {
                     let id = task * 1000 + round + 1;
-                    let micros = u64::try_from(round % 6 * 200).unwrap();
-                    let wait = Duration::from_micros(micros);
+                    // Give some writes room to finish under pool contention.
+                    let must_finish = round % 6 == 5;
+                    let wait = if must_finish {
+                        Duration::from_secs(10)
+                    } else {
+                        Duration::from_micros(u64::try_from(round % 6 * 200).unwrap())
+                    };
                     let plan = insert(&[(Some(id), id)], &[]);
                     match tokio::time::timeout(wait, backend.execute(&plan)).await {
                         Ok(result) => {
                             assert_eq!(result.unwrap().rows_affected, 1);
                             confirmed.push(id);
-                            done.fetch_add(1, Ordering::Relaxed);
                         }
+                        Err(_) if must_finish => panic!("write exceeded its completion deadline"),
                         Err(_) => {
                             cancelled.fetch_add(1, Ordering::Relaxed);
                         }
@@ -400,7 +400,6 @@ async fn cancelled_writes_do_not_poison_the_pool() {
         confirmed.extend(task.await.unwrap());
     }
     assert!(cancelled.load(Ordering::Relaxed) > 0);
-    assert!(done.load(Ordering::Relaxed) > 0);
     // Every confirmed insert is stored, once.
     let stored = ids(&backend.fetch(&all_items()).await.unwrap().rows);
     for id in &confirmed {

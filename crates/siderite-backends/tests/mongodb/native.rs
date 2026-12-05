@@ -220,20 +220,20 @@ async fn dropped_requests_do_not_poison_the_pool() {
     let t = items(200).await;
     let options = NativeOptions::default().max_connections(3);
     let backend = Arc::new(native_on(&t, &url(), options).await);
-    let done = Arc::new(AtomicUsize::new(0));
     let cancelled = Arc::new(AtomicUsize::new(0));
     let tasks: Vec<_> = (0..48_i64)
         .map(|task| {
-            let (backend, done, cancelled) = (
-                Arc::clone(&backend),
-                Arc::clone(&done),
-                Arc::clone(&cancelled),
-            );
+            let (backend, cancelled) = (Arc::clone(&backend), Arc::clone(&cancelled));
             tokio::spawn(async move {
                 for round in 0..40_i64 {
                     let id = (task * 40 + round) % 200 + 1;
-                    let micros = u64::try_from(round % 8 * 150).unwrap();
-                    let wait = Duration::from_micros(micros);
+                    // Give some reads room to finish under pool contention.
+                    let must_finish = round % 8 == 7;
+                    let wait = if must_finish {
+                        Duration::from_secs(10)
+                    } else {
+                        Duration::from_micros(u64::try_from(round % 8 * 150).unwrap())
+                    };
                     let plan = if round % 3 == 0 {
                         all_items()
                     } else {
@@ -248,8 +248,8 @@ async fn dropped_requests_do_not_poison_the_pool() {
                             } else {
                                 assert_eq!(rows.len(), 200);
                             }
-                            done.fetch_add(1, Ordering::Relaxed);
                         }
+                        Err(_) if must_finish => panic!("read exceeded its completion deadline"),
                         Err(_) => {
                             cancelled.fetch_add(1, Ordering::Relaxed);
                         }
@@ -262,7 +262,6 @@ async fn dropped_requests_do_not_poison_the_pool() {
         task.await.unwrap();
     }
     assert!(cancelled.load(Ordering::Relaxed) > 0);
-    assert!(done.load(Ordering::Relaxed) > 0);
     // Every connection left in the pool answers its own request.
     for id in 1..=200 {
         assert_eq!(ids(&backend.fetch(&item(id)).await.unwrap().rows), [id]);

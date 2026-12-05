@@ -5,7 +5,7 @@ use crate::fixtures::TestDb;
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::spec::BinarySubtype;
 use mongodb::bson::{Binary, Bson, DateTime, Decimal128, Document, Regex, doc};
-use siderite_backends::mongodb::value::from_bson;
+use siderite_backends::mongodb::{Keys, value::from_bson};
 use siderite_orm::{
     Backend as _, Cells, Count, DistinctMode, Executor, Expr, InsertPlan, OrderDirection, OrmError,
     QueryError, QueryPlan, Row, RowSink, Sum, Value, WritePlan,
@@ -207,6 +207,56 @@ async fn pipelines_and_empty_aggregates_hand_over_rows() {
     let sum = none.select(Sum::of(Expr::col("small")), Some("s"));
     let probe = each(db, &sum, &[0]).await;
     assert_eq!(probe.taken, [[Some(Value::Null)]]);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn primary_key_projections_use_the_read_output() {
+    let t = seeded().await.unwrap();
+    for key in ["id", "thing_key"] {
+        let db = t
+            .backend
+            .clone()
+            .with_keys(Keys::default().with("things", key));
+        let base = QueryPlan::from_table("things");
+        let find = base.clone().select(Expr::col(key), None);
+        let computed = find
+            .clone()
+            .select(Expr::col(key) + Expr::val(1_i64), Some("next"));
+        let mut grouped = find.clone().select(Count::all(), Some("n"));
+        grouped.grouping = vec![Expr::col(key)];
+        let distinct = find.clone().distinct(DistinctMode::All);
+        let subquery = QueryPlan::from_subquery(find.clone(), "inner").select(Expr::col(key), None);
+        for plan in [find, computed, grouped, distinct, subquery] {
+            let plan = plan.order_by(Expr::col(key), OrderDirection::Asc);
+            let rows = db.fetch(&plan).await.unwrap().rows;
+            let ids = [1, 2, 3].map(Value::Int);
+            assert_eq!(
+                rows.iter()
+                    .map(|row| row.get(key).cloned())
+                    .collect::<Vec<_>>(),
+                ids.clone().map(Some),
+                "{plan:?}"
+            );
+            assert_eq!(
+                each(&db, &plan, &[0]).await.taken,
+                ids.map(|id| vec![Some(id)])
+            );
+        }
+
+        let count = base.clone().select(Count::all(), Some(key));
+        let empty_count = base
+            .filter(Expr::col("name").eq("missing"))
+            .select(Count::all(), Some(key));
+        for (plan, expected) in [(count, 3), (empty_count, 0)] {
+            let value = Value::Int(expected);
+            let rows = db.fetch(&plan).await.unwrap().rows;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].get(key), Some(&value));
+            assert_eq!(each(&db, &plan, &[0]).await.taken, [[Some(value)]]);
+        }
+    }
     t.cleanup().await;
 }
 
