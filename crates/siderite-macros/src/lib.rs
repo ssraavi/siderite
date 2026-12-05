@@ -24,6 +24,7 @@ mod docs;
 mod generics;
 mod hooks;
 mod meta;
+mod migrations;
 mod model;
 mod probe;
 mod receiver;
@@ -76,6 +77,20 @@ route_macros! {
 #[proc_macro]
 pub fn routes(input: TokenStream) -> TokenStream {
     routes::expand(input.into()).into()
+}
+
+/// Embed a directory of JSON migrations in the binary.
+///
+/// `siderite_migrations::embed_migrations!("migrations")` reads the
+/// directory (relative to the calling crate's `Cargo.toml`) at compile
+/// time and expands to a `&'static [EmbeddedFile]`, sorted by file name,
+/// for `siderite_migrations::load_embedded`. Files are embedded with
+/// `include_str!`, so editing one rebuilds the crate. Invalid JSON, a
+/// missing or duplicate `id`, or a dependency on a migration that is not
+/// embedded fail the build.
+#[proc_macro]
+pub fn embed_migrations(input: TokenStream) -> TokenStream {
+    migrations::expand(input.into()).into()
 }
 
 /// Derive `siderite::validation::Schema` (JSON Schema / OpenAPI 3.1) and the

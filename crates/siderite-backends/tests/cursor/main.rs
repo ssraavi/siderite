@@ -1,7 +1,7 @@
 //! Cursor (keyset) pagination on in-memory SQLite: the shared contract
 //! fixtures, the column types, related-object loading, the statement
 //! count, rejected querysets and tokens, and capability errors.
-#![cfg(feature = "sqlite")]
+#![cfg(feature = "sqlite-native")]
 #![allow(clippy::unwrap_used)]
 
 #[path = "../common/mod.rs"]

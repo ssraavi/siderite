@@ -69,7 +69,9 @@ impl TestDatabase {
     /// [`TestDatabaseError::Backend`] if the pool cannot be created.
     #[cfg(feature = "sqlite")]
     pub async fn sqlite_memory() -> Result<Self, TestDatabaseError> {
-        let backend = siderite_backends::sqlite::SqliteBackend::connect("sqlite::memory:").await?;
+        let backend =
+            siderite_backends::sqlite::native::NativeSqliteBackend::connect("sqlite::memory:")
+                .await?;
         Ok(Self::from_db(Db::new(backend)))
     }
 

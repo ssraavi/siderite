@@ -1,0 +1,5 @@
+error: the query expects 1 argument(s), 0 declared
+ --> tests/ui/sql_query_bad_arity.rs:4:5
+  |
+4 |     "SELECT id FROM todos WHERE id = ?"
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

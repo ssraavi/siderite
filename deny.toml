@@ -5,8 +5,7 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "Reviewed 2026-10-03: SQLx MySQL public-key encryption only; no patched release. Scope and exit: docs/DEPENDENCY_EXCEPTIONS.md" },
-    { id = "RUSTSEC-2026-0459", reason = "Reviewed 2026-11-13: bundled SQLite; no SQLx release allows libsqlite3-sys >= 0.39. Scope and exit: docs/DEPENDENCY_EXCEPTIONS.md" },
+    { id = "RUSTSEC-2026-0543", reason = "Reviewed 2026-11-29: chrono unmaintained, no vulnerability; the public ORM API and the database drivers require it. Scope and exit: docs/DEPENDENCY_EXCEPTIONS.md" },
 ]
 
 [licenses]
@@ -22,7 +21,6 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "CDLA-Permissive-2.0",
-    "MPL-2.0",
     "BSL-1.0",
     "CC0-1.0",
 ]

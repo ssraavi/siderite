@@ -67,7 +67,7 @@ impl Model for Pair {
         })
     }
 
-    fn from_cells(cells: &mut dyn Cells, plan: &ColumnPlan) -> Result<Self, QueryError> {
+    fn from_cells(cells: &mut dyn Cells, plan: &ColumnPlan) -> Decoded<Self> {
         Ok(Self {
             id: take_planned(cells, plan, "id", 0)?,
             name: take_planned(cells, plan, "name", 1)?,
@@ -108,6 +108,10 @@ impl Model for Legacy {
     }
 }
 
+fn text(value: &str) -> Value {
+    Value::Text(value.into())
+}
+
 fn row(columns: &[(&str, Value)]) -> Row {
     Row::new(
         columns
@@ -135,7 +139,7 @@ fn pair(id: i64, name: &str) -> Pair {
 
 #[test]
 fn reordered_and_extra_columns_are_found_by_name() {
-    let reordered = row(&[("name", Value::Text("a".into())), ("id", Value::Int(1))]);
+    let reordered = row(&[("name", text("a")), ("id", Value::Int(1))]);
     assert_eq!(both(&reordered, ""), Ok(pair(1, "a")));
     let annotated = row(&[
         ("id", Value::Int(2)),
@@ -160,7 +164,7 @@ fn a_missing_column_fails_like_the_by_name_path() {
 
 #[test]
 fn a_mistyped_column_names_the_column_and_reason() {
-    let mistyped = row(&[("id", Value::Text("x".into())), ("name", Value::Null)]);
+    let mistyped = row(&[("id", text("x")), ("name", Value::Null)]);
     let Err(QueryError::Decode { column, reason }) = both(&mistyped, "") else {
         panic!("expected a decode error");
     };
@@ -233,10 +237,10 @@ fn hand_written_models_fall_back_to_from_row() {
 #[test]
 fn the_sink_replans_for_each_header() {
     let mut sink = ModelSink::<Pair>::new();
-    let first = row(&[("id", Value::Int(1)), ("name", Value::Text("a".into()))]);
+    let first = row(&[("id", Value::Int(1)), ("name", text("a"))]);
     let header = Arc::clone(first.names());
-    let again = Row::with_columns(header, vec![Value::Int(2), Value::Text("b".into())]);
-    let other = row(&[("name", Value::Text("c".into())), ("id", Value::Int(3))]);
+    let again = Row::with_columns(header, vec![Value::Int(2), text("b")]);
+    let other = row(&[("name", text("c")), ("id", Value::Int(3))]);
     for mut row in [first, again, other] {
         assert_eq!(sink.push(&mut row), Ok(()));
     }

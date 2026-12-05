@@ -1,11 +1,10 @@
 //! The derived `Model::from_cells` decodes every header shape exactly as
 //! `from_row_mut` does, and querysets decode the same models through it on
-//! the SQLx and the native SQLite backend.
+//! native SQLite.
 #![allow(clippy::unwrap_used)]
 
 use siderite::orm::{Cells, ColumnPlan, QueryError, Relation, Row, Value};
 use siderite::prelude::*;
-use siderite_backends::sqlite::SqliteBackend;
 use siderite_backends::sqlite::native::NativeSqliteBackend;
 
 #[derive(Debug, Clone, PartialEq, Model)]
@@ -89,7 +88,8 @@ fn derived_decoding_follows_the_header() {
 
 #[test]
 fn derived_decoding_errors_name_the_column() {
-    let missing = row(&[("id", Value::Int(1)), ("title", Value::Text("t".into()))]);
+    let title = Value::Text("t".into());
+    let missing = row(&[("id", Value::Int(1)), ("title", title)]);
     assert_eq!(
         decode(&missing, "b__"),
         Err(QueryError::Decode {
@@ -117,27 +117,27 @@ fn derived_decoding_errors_name_the_column() {
 }
 
 const SCHEMA: &str = "
-    CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
-    CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+    CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL);
+    CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
         author_id INTEGER NOT NULL REFERENCES authors(id), editor INTEGER);
     INSERT INTO authors (name) VALUES ('Ann'), ('Bo');
-    INSERT INTO books (title, author_id, editor) VALUES ('a', 1, NULL), ('b', 2, 1), ('c', 1, 2);";
+    INSERT INTO books (title, author_id, editor)
+        VALUES ('a', 1, NULL), ('b', 2, 1), ('c', 1, 2);";
 
-async fn databases() -> [Db; 2] {
-    let sqlx = Db::new(SqliteBackend::connect("sqlite::memory:").await.unwrap());
-    let native = Db::new(
-        NativeSqliteBackend::connect("sqlite::memory:")
-            .await
-            .unwrap(),
-    );
-    for db in [&sqlx, &native] {
+/// A seeded database on every SQLite backend this build tests.
+async fn databases() -> Vec<Db> {
+    let url = "sqlite::memory:";
+    let dbs = vec![Db::new(NativeSqliteBackend::connect(url).await.unwrap())];
+    for db in &dbs {
         db.execute_script(SCHEMA).await.unwrap();
     }
-    [sqlx, native]
+    dbs
 }
 
 #[tokio::test]
-async fn querysets_decode_the_same_models_on_both_backends() {
+async fn querysets_decode_the_same_models_on_every_backend() {
     let expected = vec![
         book(1, "a", 1, None),
         book(2, "b", 2, Some(1)),
@@ -189,17 +189,18 @@ async fn querysets_decode_the_same_models_on_both_backends() {
 }
 
 #[tokio::test]
-async fn decode_errors_match_on_both_backends() {
+async fn decode_errors_match_on_every_backend() {
     for db in databases().await {
         db.execute_script("UPDATE books SET title = x'00' WHERE id = 2")
             .await
             .unwrap();
-        let raw = db
-            .raw_sql("SELECT id, title, author_id, editor FROM books", Vec::new())
-            .await
-            .unwrap();
+        let sql = "SELECT id, title, author_id, editor FROM books";
+        let raw = db.raw_sql(sql, Vec::new()).await.unwrap();
         let expected = Book::from_row(&raw.rows[1], "").unwrap_err();
-        assert!(matches!(&expected, QueryError::Decode { column, .. } if column == "title"));
+        let QueryError::Decode { column, .. } = &expected else {
+            panic!("expected a decode error");
+        };
+        assert_eq!(column, "title");
         let err = Book::objects(&db).all().await.unwrap_err();
         assert_eq!(err.to_string(), OrmError::from(expected).to_string());
     }

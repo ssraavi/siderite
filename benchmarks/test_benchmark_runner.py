@@ -321,42 +321,35 @@ class SQLitePoolTests(unittest.TestCase):
 class SQLiteDriverTests(unittest.TestCase):
     """The Siderite SQLite driver is explicit and separately labelled."""
 
-    def test_sqlx_is_the_default_and_keeps_group_commit(self):
+    def test_native_keeps_group_commit(self):
         self.assertEqual(
-            runner.sqlite_driver_env("sqlx", True),
-            {"SIDERITE_SQLITE_DRIVER": "sqlx", "SQLITE_GROUP_COMMIT": "1"},
+            runner.sqlite_driver_env("native", True),
+            {"SIDERITE_SQLITE_DRIVER": "native", "SQLITE_GROUP_COMMIT": "1"},
         )
-
-    def test_native_is_selected_without_group_commit(self):
         self.assertEqual(
             runner.sqlite_driver_env("native", False),
             {"SIDERITE_SQLITE_DRIVER": "native", "SQLITE_GROUP_COMMIT": "0"},
         )
-        with self.assertRaises(ValueError):
-            runner.sqlite_driver_env("native", True)
 
-    def test_unknown_driver_is_rejected(self):
-        with self.assertRaises(ValueError):
-            runner.sqlite_driver_env("rusqlite", False)
+    def test_removed_and_unknown_drivers_are_rejected(self):
+        for driver in ("sqlx", "rusqlite"):
+            with self.assertRaises(ValueError):
+                runner.sqlite_driver_env(driver, False)
 
     def test_suite_passes_driver_and_labels_native_runs(self):
-        for driver, label in (
-            ("sqlx", "sqlite-wal-normal-pool4-fastapi-pooled: get one"),
-            ("native",
-             "sqlite-wal-normal-pool4-fastapi-pooled-siderite-native: "
-             "get one"),
-        ):
-            env, labels = self.run_suite(driver)
-            self.assertEqual(env["SIDERITE_SQLITE_DRIVER"], driver)
-            self.assertEqual(env["SQLITE_PROFILE"], "wal-normal")
-            self.assertEqual(env["DATABASE_POOL_SIZE"], "4")
-            self.assertIn(label, labels)
+        env, labels = self.run_suite("native")
+        self.assertEqual(env["SIDERITE_SQLITE_DRIVER"], "native")
+        self.assertEqual(env["SQLITE_PROFILE"], "wal-normal")
+        self.assertEqual(env["DATABASE_POOL_SIZE"], "4")
+        self.assertIn(
+            "sqlite-wal-normal-pool4-fastapi-pooled-siderite-native: get one",
+            labels,
+        )
 
-    def test_cli_rejects_native_outside_a_sqlite_suite(self):
+    def test_cli_rejects_the_removed_sqlx_driver(self):
         for argv in (
-            ["--suite", "db", "--db", "mysql", "--sqlite-driver", "native"],
-            ["--suite", "db", "--sqlite-driver", "native",
-             "--siderite-group-commit"],
+            ["--suite", "db", "--sqlite-driver", "sqlx"],
+            ["--suite", "db", "--mysql-driver", "sqlx"],
         ):
             with patch("sys.argv", ["run_benchmarks.py", *argv]):
                 with contextlib.redirect_stderr(io.StringIO()):

@@ -12,12 +12,15 @@ use super::error;
 use super::exec;
 use super::open::Target;
 use crate::sqlite::gate::WritePermit;
-use crate::sqlite::schema;
+use crate::sqlite::schema::set_foreign_keys_sql;
 use rusqlite::Connection;
 use siderite_orm::{BackendError, OrmError, QueryError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::Semaphore;
+
+/// A checkout's result.
+type Leased = Result<Lease, OrmError>;
 
 /// A fixed number of interchangeable connections.
 pub(super) struct Pool {
@@ -31,7 +34,11 @@ pub(super) struct Pool {
 impl Pool {
     /// A pool of `size` connections, `idle` of them already open; the rest
     /// open on checkout through `target`.
-    pub(super) fn new(idle: Vec<Connection>, size: usize, target: Option<Arc<Target>>) -> Self {
+    pub(super) fn new(
+        idle: Vec<Connection>,
+        size: usize,
+        target: Option<Arc<Target>>, // `None` for an in-memory database
+    ) -> Self {
         Self {
             idle: Mutex::new(idle),
             permits: Semaphore::new(size),
@@ -67,7 +74,7 @@ impl Pool {
     }
 
     /// Take an idle connection, or open one, for a permit already held.
-    fn checkout(self: &Arc<Self>, cleanup: Dispatch) -> Result<Lease, OrmError> {
+    fn checkout(self: &Arc<Self>, cleanup: Dispatch) -> Leased {
         let idle = self
             .idle
             .lock()
@@ -93,9 +100,10 @@ impl Pool {
     }
 
     fn open(&self) -> Result<Connection, OrmError> {
-        let target = self.target.as_ref().ok_or_else(|| {
-            BackendError::Connection("the in-memory SQLite connection was lost".into())
-        })?;
+        let Some(target) = &self.target else {
+            let lost = "the in-memory SQLite connection was lost";
+            return Err(BackendError::Connection(lost.into()).into());
+        };
         Ok(target.open().map_err(error::map)?)
     }
 
@@ -116,7 +124,8 @@ impl Pool {
 }
 
 fn timed_out() -> OrmError {
-    BackendError::Database("pool timed out while waiting for an open connection".into()).into()
+    let message = "pool timed out while waiting for an open connection";
+    BackendError::Database(message.into()).into()
 }
 
 /// A checked-out connection.
@@ -145,7 +154,7 @@ impl Lease {
         let conn = match cleanup {
             Dispatch::Inline => target.open(),
             Dispatch::Blocking => {
-                let open = move || target.open().map_err(|e| OrmError::from(error::map(e)));
+                let open = move || Ok(target.open().map_err(error::map)?);
                 return exec::blocking(open)
                     .await
                     .map(|conn| Self::own(conn, cleanup));
@@ -190,6 +199,16 @@ impl Lease {
     pub(super) fn foreign_keys_restored(&mut self) {
         self.restore_fk = None;
     }
+
+    /// Hand the lease back now, on this thread: roll back, restore
+    /// `PRAGMA foreign_keys`, return the connection, release the permit.
+    ///
+    /// For a failure on the blocking pool, where dropping the lease would
+    /// queue the reset as another task and let the error reach the caller
+    /// while the writer is still busy.
+    pub(super) fn release_here(mut self) {
+        self.cleanup = Dispatch::Inline;
+    }
 }
 
 impl Drop for Lease {
@@ -227,8 +246,8 @@ impl Drop for Lease {
 /// Roll back an open transaction and restore `PRAGMA foreign_keys`.
 /// Returns whether the connection is clean again.
 fn reset(conn: &Connection, restore_fk: Option<i64>) -> bool {
-    let rolled_back = conn.is_autocommit() || conn.execute_batch("ROLLBACK").is_ok();
-    let restored =
-        restore_fk.is_none_or(|on| conn.execute_batch(schema::set_foreign_keys_sql(on)).is_ok());
+    let ok = |sql: &str| conn.execute_batch(sql).is_ok();
+    let rolled_back = conn.is_autocommit() || ok("ROLLBACK");
+    let restored = restore_fk.is_none_or(|on| ok(set_foreign_keys_sql(on)));
     rolled_back && restored
 }

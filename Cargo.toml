@@ -8,7 +8,6 @@ members = [
     "examples/todo_mongo",
     "examples/polyglot",
     "benchmarks/siderite_todo",
-    "benchmarks/mysql_driver_probe",
 ]
 
 [workspace.package]
@@ -16,8 +15,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/jraavis/siderite"
-authors = ["jraavis"]
+repository = "https://github.com/ssraavi/siderite"
+authors = ["ssraavi"]
 keywords = ["web", "framework", "orm", "openapi", "validation"]
 categories = ["web-programming::http-server", "database"]
 
@@ -25,6 +24,7 @@ categories = ["web-programming::http-server", "database"]
 siderite-web = { path = "crates/siderite", version = "0.1.0" }
 siderite-core = { path = "crates/siderite-core", version = "0.1.0" }
 siderite-macros = { path = "crates/siderite-macros", version = "0.1.0" }
+siderite-sql-macros = { path = "crates/siderite-sql-macros", version = "0.1.0" }
 siderite-validation = { path = "crates/siderite-validation", version = "0.1.0" }
 siderite-orm = { path = "crates/siderite-orm", version = "0.1.0" }
 siderite-backends = { path = "crates/siderite-backends", version = "0.1.0" }
@@ -39,16 +39,16 @@ siderite-cli = { path = "crates/siderite-cli", version = "0.1.0" }
 async-trait = "0.1"
 base64 = "0.22"
 httpdate = "=1.0.3"
-criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 figment = { version = "0.10", features = ["toml", "env", "test"] }
-lru = "0.18"
+lru = "0.19"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 cookie = { version = "0.18", features = ["percent-encode"] }
-getrandom = "0.3"
-hmac = "0.12"
+getrandom = "0.4"
+hmac = "0.13"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-jsonschema = { version = "0.58", default-features = false }
+jsonschema = { version = "0.63", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full", "extra-traits"] }
@@ -62,19 +62,18 @@ http-body = "1"
 http-body-util = "0.1"
 hyper = "1"
 hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio"] }
-notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "9.0", default-features = false, features = ["macos_fsevent"] }
 regex = "1"
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 rust_decimal = { version = "1", default-features = false, features = ["std", "serde-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 rmcp = { version = "3.5", default-features = false, features = ["server"] }
 serde_path_to_error = "0.1"
 serde_urlencoded = "0.7"
 mongodb = { version = "3.9", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
 redis = { version = "1.7", default-features = false, features = ["aio", "tokio-comp", "connection-manager", "script"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "macros", "chrono", "uuid", "rust_decimal", "json"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }

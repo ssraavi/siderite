@@ -125,7 +125,12 @@ impl Row {
 
 /// Index of `column` in `names`: position `hint` when it holds that name,
 /// else the first column with it.
-pub(crate) fn find_column(names: &[String], column: &str, hint: usize) -> Option<usize> {
+pub(crate) fn find_column(
+    names: &[String],
+    column: &str,
+    // Where to look first.
+    hint: usize,
+) -> Option<usize> {
     match names.get(hint) {
         Some(name) if name == column => Some(hint),
         _ => names.iter().position(|name| name == column),
@@ -169,7 +174,12 @@ pub trait Executor: Send + Sync + 'static {
     ///
     /// # Errors
     /// As [`fetch`](Self::fetch), or the first error `sink` returns.
-    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+    async fn fetch_each(
+        &self,
+        plan: &QueryPlan,
+        // Receives every row.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
         for mut row in self.fetch(plan).await?.rows {
             sink.push(&mut row)?;
         }
@@ -181,6 +191,28 @@ pub trait Executor: Send + Sync + 'static {
 
     /// Run raw SQL returning rows. `params` are bound, never interpolated.
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError>;
+
+    /// Run raw SQL, handing each row to `sink` in backend order.
+    ///
+    /// The SQL macros decode through this. A backend that can hand over
+    /// its driver's rows directly overrides it; the default runs
+    /// [`fetch_raw`](Self::fetch_raw) and passes every row on.
+    ///
+    /// # Errors
+    /// As [`fetch_raw`](Self::fetch_raw), or the first error `sink`
+    /// returns.
+    async fn fetch_raw_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        // Receives every row.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        for mut row in self.fetch_raw(sql, params).await?.rows {
+            sink.push(&mut row)?;
+        }
+        Ok(())
+    }
 
     /// Run raw SQL returning the affected-row count. `params` are bound.
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError>;

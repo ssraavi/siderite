@@ -15,6 +15,9 @@ use crate::value::Value;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+/// A decoded value, or the decode error naming its column.
+pub(crate) type Decoded<T> = Result<T, QueryError>;
+
 /// The cells of one result row, read by column index.
 pub trait Cells {
     /// The column header shared by every row of the result set.
@@ -37,7 +40,7 @@ pub trait Cells {
     /// # Errors
     /// [`QueryError::Decode`] naming the column when the driver cannot
     /// decode the cell.
-    fn take(&mut self, index: usize, out: &mut Value) -> Result<bool, QueryError>;
+    fn take(&mut self, index: usize, out: &mut Value) -> Decoded<bool>;
 
     /// The row as a [`Row`], for decoders that need one. Call it before
     /// taking any cell.
@@ -52,7 +55,7 @@ impl Cells for Row {
         self.names()
     }
 
-    fn take(&mut self, index: usize, out: &mut Value) -> Result<bool, QueryError> {
+    fn take(&mut self, index: usize, out: &mut Value) -> Decoded<bool> {
         Ok(match self.take_at(index) {
             Some(value) => {
                 *out = value;
@@ -67,7 +70,8 @@ impl Cells for Row {
     }
 }
 
-/// Receives rows one at a time from [`Executor::fetch_each`](crate::Executor::fetch_each).
+/// Receives rows one at a time from
+/// [`Executor::fetch_each`](crate::Executor::fetch_each).
 pub trait RowSink: Send {
     /// Consume one row.
     ///
@@ -98,7 +102,12 @@ impl ColumnPlan {
     ///
     /// Returns:
     ///     The plan; columns the header lacks fail when a row is decoded.
-    pub fn new(meta: &'static ModelMeta, columns: &Arc<[String]>, prefix: &str) -> Self {
+    pub fn new(
+        meta: &'static ModelMeta,
+        // The result header.
+        columns: &Arc<[String]>,
+        prefix: &str,
+    ) -> Self {
         let slots = meta
             .fields
             .iter()

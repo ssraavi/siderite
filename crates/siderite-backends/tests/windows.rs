@@ -1,5 +1,5 @@
 //! Window functions on SQLite.
-#![cfg(feature = "sqlite")]
+#![cfg(feature = "sqlite-native")]
 #![allow(clippy::unwrap_used)]
 
 mod common;

@@ -18,7 +18,7 @@ rmcp = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite"] }
+siderite-backends = { workspace = true, features = ["sqlite-native"] }
 siderite-config.workspace = true
 siderite-core.workspace = true
 siderite-migrations.workspace = true
@@ -43,10 +43,12 @@ tracing.workspace = true
 
 [features]
 default = []
-postgres = ["siderite-backends/postgres"]
+# Native PostgreSQL (tokio-postgres): no SQLx.
+postgres = ["siderite-backends/postgres-native"]
 # `siderite mcp`: a read-only Model Context Protocol server on stdio.
 mcp = ["dep:rmcp"]
-mysql = ["siderite-backends/mysql"]
+# Native MySQL (mysql_async): no SQLx.
+mysql = ["siderite-backends/mysql-native"]
 
 [[bin]]
 name = "siderite"

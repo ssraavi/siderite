@@ -72,6 +72,32 @@ Pretty-printed JSON, one file per migration, named `{id}.json`:
 implementations at runtime with `MigrationRegistry` before
 `Migrator::migrate`.
 
+## Embedded migrations
+
+By default migrations load from the `migrations/` directory at runtime
+(`load_dir`), so a deployment ships that directory beside the binary.
+`embed_migrations!` bakes the files into the binary instead:
+
+```rust
+use siderite_migrations::{
+    EmbeddedFile, MigrationGraph, Migrator, embed_migrations, load_embedded,
+};
+
+const MIGRATIONS: &[EmbeddedFile] = embed_migrations!("migrations");
+
+let graph = MigrationGraph::build(load_embedded(MIGRATIONS)?)?;
+let report = Migrator::new(&db, &graph).migrate(None, false).await?;
+```
+
+The path is relative to the calling crate's `Cargo.toml`. Files are
+embedded with `include_str!`, so editing one rebuilds the crate. The build
+fails on invalid JSON, a missing or duplicate `id`, or a dependency on a
+migration that is not embedded (ids a squash `replaces` count as present).
+`load_embedded` then parses the files, in file-name order, and recomputes
+checksums exactly as `load_dir` does; `MigrationGraph::build` checks the
+graph as for a directory. Keep using the directory with `makemigrations`
+and the CLI during development.
+
 ## Operations and reversibility
 
 | Operation | Reverse | Notes |

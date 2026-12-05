@@ -6,7 +6,7 @@ Criterion benchmarks live in the `siderite-bench` crate (not published). Its REA
 cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
 ```
 
-Run a single group by name, for example `cargo bench -p siderite-bench -- routing`. The groups are `routing`, `extract` and `orm`; the sources are in [`crates/siderite-bench/benches`](../crates/siderite-bench/benches). Criterion writes HTML reports with SVG charts to `target/criterion/report/index.html` (via the enabled `html_reports` and `plotters` features).
+Run a single group by name, for example `cargo bench -p siderite-bench -- routing`. The groups are `routing`, `extract`, `orm` and `drivers`; the sources are in [`crates/siderite-bench/benches`](../crates/siderite-bench/benches). Criterion writes HTML reports with SVG charts to `target/criterion/report/index.html` (via the enabled `html_reports` and `plotters` features).
 
 Numbers are machine-specific. Compare runs only on the same machine, and treat the README's table as a snapshot, not a guarantee.
 
@@ -59,3 +59,38 @@ Database-backed minimal Todo API (`GET /todos` latest 20, `GET /todos/{id}`, `PO
 - **Native SQLite backend & direct row decoding:** The opt-in native driver (`--sqlite-driver native`, `--features sqlite-native`) executes queries via in-process SQLite bindings with dedicated reader connections and an asynchronous `WriteGate`. Direct row-to-model decoding (`QuerySet::all` row sink) decodes driver cells straight into models without allocating intermediary `Row` or `Vec<Value>` structures, reaching **20,359 req/s** (**25.89x** speedup over FastAPI) on 20-row listing with sub-2 ms p99 latency.
 - **Network databases:** On the Darwin host, network-bound writes range from parity to a clear lead (0.98x on MySQL, where FastAPI is marginally ahead, to 1.43x on PostgreSQL), and reads favor Siderite on every engine (2.06x on MySQL, 1.27x on PostgreSQL and 10.60x on SQLite).
 - **MongoDB (Linux host):** The MongoDB rows come from a different machine (4 vCPU Linux, MongoDB 8.0.15 single-node replica set, one Rust scheduler worker and one Uvicorn worker with uvloop/httptools, pool 10, no keep-alive, five alternating pairs of at least 10 s; [`benchmarks/evidence/mongodb-final-push-20261117`](../benchmarks/evidence/mongodb-final-push-20261117/)). There FastAPI's single process is CPU-bound at about 1,000-1,250 req/s for every operation, so the ratios are not comparable with the other engines' rows. The FastAPI baseline reserves keys in blocks of 64 like Siderite, so both inserts cost one `insert` per request plus one counter `$inc` per 64. Against the code before the MongoDB work (interleaved runs on the same host, `ab -k`), the driver path serves 1.04x / 1.21x `GET /todos/1`, 1.26x / 1.34x `GET /todos` and 2.31x / 2.35x `POST /todos` at 1 / 4 workers; the native path 1.74x / 2.36x, 1.89x / 2.24x and 2.69x / 2.76x. With native reads at four workers `mongod` uses more CPU per request than Siderite (57 vs 43 µs for `GET /todos/1`), and inserts are bound by `mongod` (75-80 % of the CPU per request).
+
+## Driver comparison (`drivers`)
+
+`cargo bench -p siderite-bench --bench drivers` runs the same ORM
+workloads on every SQL backend the environment reaches, SQLx-based and
+native side by side in one Criterion group per workload: `get_by_pk`,
+`fetch_100`, `insert_one`, `bulk_insert_100` and `transaction`. SQLite
+always runs on temporary WAL file databases; MySQL and PostgreSQL run when
+`MYSQL_URL` and `DATABASE_URL` are set (start them with
+`docker compose up -d --wait`).
+
+Baseline, 2026-11-29: 4 vCPU container, Rust 1.100.1, SQLx 0.9.1,
+MySQL 8.4 and PostgreSQL 17 in local Docker containers, warm-up 1 s,
+measurement 3 s. Mean time per operation (Criterion's middle estimate).
+
+| Workload | SQLite SQLx | SQLite native | MySQL SQLx | MySQL native | PostgreSQL SQLx |
+|---|---:|---:|---:|---:|---:|
+| `get_by_pk` | 65.4 µs | 2.72 µs | 141 µs | 118 µs | 153 µs |
+| `fetch_100` | 377 µs | 20.9 µs | 240 µs | 195 µs | 283 µs |
+| `insert_one` | 265 µs | 201 µs | 718 µs | 602 µs | 352 µs |
+| `bulk_insert_100` | 723 µs | 477 µs | 2.38 ms | 2.58 ms | 1.26 ms |
+| `transaction` | 328 µs | 279 µs | 1.01 ms | 900 µs | 559 µs |
+
+In this first run native MySQL was slower only on `bulk_insert_100`.
+
+After native MySQL began sharing one column header per result set
+(2026-11-29, same machine and settings), MySQL means were: `get_by_pk`
+156 µs (SQLx) / 109 µs (native), `fetch_100` 234 / 172 µs, `insert_one`
+679 / 610 µs, `bulk_insert_100` 2.33 / 2.25 ms, `transaction` 972 /
+937 µs. Native MySQL now leads on every workload.
+
+PostgreSQL with the native backend (2026-11-29, same machine and settings),
+SQLx / native means: `get_by_pk` 146 / 106 µs, `fetch_100` 235 / 152 µs,
+`insert_one` 290 / 250 µs, `bulk_insert_100` 1.11 / 0.96 ms, `transaction`
+532 / 423 µs.

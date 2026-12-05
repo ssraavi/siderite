@@ -20,7 +20,7 @@ flowchart TD
     openapi --> validation
     cache --> core
     backends[siderite-backends<br/>SQL compiler, SQLite, PostgreSQL, MySQL, MongoDB, Redis] --> orm
-    backends -. internal .-> sqlx[(SQLx)]
+    backends -. internal .-> drivers[(rusqlite / tokio-postgres / mysql_async)]
     migrations[siderite-migrations] --> orm
     macros[siderite-macros<br/>proc-macros] -. generates code for .-> core
     macros -. generates code for .-> orm
@@ -51,7 +51,7 @@ flowchart TD
 2. **Schema metadata lives in validation.** `Schema`/`SchemaObject` sit in `siderite-validation` so that core (request bodies) and openapi (documents) share one definition without a cycle.
 3. **Backends depend on the ORM, never the reverse.** The ORM defines the `Backend` trait and the capability model; each backend implements them.
 4. **HTTP traits are siderite's own.** `FromRequestParts`, `FromRequest`, `IntoResponse` and `Handler` carry `describe` hooks, so OpenAPI is derived from handler signatures and custom extractors document themselves. See [ROUTING.md](ROUTING.md) and [OPENAPI.md](OPENAPI.md).
-5. **Axum and SQLx are internal.** Public types are siderite newtypes (`Json`, `Path`, `Query`, `State`, `MethodRouter`, …). Users can therefore upgrade axum or SQLx without breaking changes, and non-SQL backends are not second-class citizens.
+5. **Axum and the database drivers are internal.** Public types are siderite newtypes (`Json`, `Path`, `Query`, `State`, `MethodRouter`, …). Users can therefore upgrade axum or a driver without breaking changes, and non-SQL backends are not second-class citizens.
 
 ## Key architectural decisions
 
@@ -98,7 +98,7 @@ Nothing is silently ignored. Capabilities are richer than booleans where needed:
 ### D. Connection ownership
 
 * An application registers backends under **aliases** (`"default"`, `"analytics"`). They are stored as `Arc<dyn Backend>` in a `Databases` registry (`App::database` / `App::databases`); a `DatabaseRouter` picks the alias per model. See [DATABASE_ROUTING.md](DATABASE_ROUTING.md).
-* Handlers receive a `Db` handle through dependency injection. It is a cheap clone of the pool handle and never a raw SQLx pool.
+* Handlers receive a `Db` handle through dependency injection. It is a cheap clone of the pool handle and never a raw driver pool.
 * Transactions are **scoped closures**: `db.transaction(|tx| async move { … }).await`. The closure receives a `Db` bound to the open transaction (the same type as the pool handle). Commit happens on `Ok`, rollback on `Err` or panic-unwind. Nested calls become savepoints only when `TransactionSupport::Savepoints` is declared.
 * `QuerySet::using(&Db)` rebinds a queryset to a handle you already hold. `Databases::using::<M>(alias)` bypasses the router. A queryset holds exactly one `Db`; combining querysets (or nesting a subquery) bound to different databases is `QueryError::InvalidPlan` before any I/O.
 

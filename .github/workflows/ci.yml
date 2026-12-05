@@ -68,7 +68,7 @@ jobs:
       - name: Lint workflows (actionlint, with shellcheck)
         run: actionlint -color
       - name: Audit workflow security (zizmor)
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
 
@@ -82,21 +82,18 @@ jobs:
       matrix:
         features:
           - ""
-          - sqlite
-          - postgres
-          - mysql
+          - sqlite-native
+          - postgres-native
           - mysql-native
           - mongodb
           - mongodb-native
           - redis
           - tls
-          - postgres,tls
-          - mysql,tls
-          - mysql-native,tls
           - redis,tls
           - mongodb,redis,tls
+          - sqlite-native,postgres-native,mysql-native
+          # The former SQLx feature names, now aliases of the native ones.
           - sqlite,postgres,mysql
-          - postgres,mysql-native
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +139,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
       - run: cargo test --workspace --all-features --locked
+      - name: Check the query! offline cache against a fresh SQLite schema
+        run: |
+          python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); \
+            c.executescript(open(sys.argv[2]).read())" \
+            "$RUNNER_TEMP/sql-macros.db" crates/siderite/tests/sql_macros_schema.sql
+          cargo run -q --locked -p siderite-cli --bin siderite -- \
+            sql prepare --check -- --locked --features siderite-web/sql-sqlite
+        env:
+          SIDERITE_DATABASE_URL_SQLITE_TEST: sqlite://${{ runner.temp }}/sql-macros.db
       # trybuild's scratch dir under target/tests breaks rust-cache's cleanup.
       - if: always()
         run: rm -rf target/tests
@@ -168,7 +174,6 @@ jobs:
     env:
       DATABASE_URL: postgres://siderite:siderite@127.0.0.1:5432/siderite
       MYSQL_URL: mysql://root:siderite@127.0.0.1:3306/siderite
-      MYSQL_PROBE_URL: mysql://root:siderite@127.0.0.1:3306/siderite
       MONGODB_URL: mongodb://127.0.0.1:27017/siderite?directConnection=true
       REDIS_URL: redis://127.0.0.1:6379/15
     steps:
@@ -201,12 +206,6 @@ jobs:
       - run: cargo test --workspace --all-features --locked -- --include-ignored --test-threads=1 --skip tls_certificate_contracts --skip recovery_child
       - name: Verify TLS against owned disposable services
         run: python3 scripts/test_tls.py
-      - name: Exercise the native MySQL ORM with the same live contracts
-        run: >-
-          cargo test -p siderite-backends --all-features --locked
-          --test mysql --test transaction_scopes -- --include-ignored
-        env:
-          SIDERITE_TEST_NATIVE_MYSQL: "1"
       - if: always()
         run: rm -rf target/tests
 
@@ -265,7 +264,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
 
   python:
     needs: changes

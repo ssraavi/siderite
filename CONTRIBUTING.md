@@ -58,7 +58,7 @@ Branch from `master`; never push to it directly. A PR is merged only when:
 PRs are squash-merged; the PR title becomes the commit subject.
 
 The full contributor guide is on GitHub Pages:
-[Development](https://jraavis.github.io/siderite/contributing/development/).
+[Development](https://ssraavi.github.io/siderite/contributing/development/).
 
 Documentation site sources are in `website/`. From that directory: `bun install && bun run dev`.
 

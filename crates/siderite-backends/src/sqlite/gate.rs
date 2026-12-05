@@ -7,9 +7,9 @@
 //! FIFO order instead hands the lock over without sleeping.
 //!
 //! The gate covers writers of one [`SqliteBackend`](super::SqliteBackend)
-//! (or native backend) and its clones only. Other processes, other backends on the same file and, in
-//! rollback-journal mode, readers holding a shared lock still contend through
-//! SQLite's busy handler.
+//! (or native backend) and its clones only. Other processes, other
+//! backends on the same file and, in rollback-journal mode, readers holding
+//! a shared lock still contend through SQLite's busy handler.
 
 use siderite_orm::{BackendError, OrmError};
 use std::sync::Arc;

@@ -5,7 +5,7 @@
 //! there is one source of truth and no runtime registration.
 
 use crate::backend::Row;
-use crate::cells::{Cells, ColumnPlan};
+use crate::cells::{Cells, ColumnPlan, Decoded};
 use crate::db::Db;
 use crate::error::QueryError;
 use crate::plan::OrderDirection;
@@ -294,7 +294,7 @@ pub trait Model: Sized + Send + Sync + 'static {
     ///
     /// # Errors
     /// As [`from_row`](Self::from_row).
-    fn from_cells(cells: &mut dyn Cells, plan: &ColumnPlan) -> Result<Self, QueryError> {
+    fn from_cells(cells: &mut dyn Cells, plan: &ColumnPlan) -> Decoded<Self> {
         Self::from_row_mut(&mut cells.to_row()?, plan.prefix())
     }
 

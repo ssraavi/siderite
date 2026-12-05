@@ -14,7 +14,6 @@ mod crash_support;
 
 use common::scratch::ScratchDb;
 use crash_support::{CrashBackend, Hook, run_child, table_exists};
-use siderite_backends::{mysql::MySqlBackend, postgres::PgBackend};
 use siderite_migrations::state::{FieldState, ModelState, SqlType};
 use siderite_migrations::{Migration, MigrationError, MigrationGraph};
 use siderite_migrations::{Migrator, Operation, RecoveryReport};
@@ -71,11 +70,11 @@ async fn history_recovery_child() -> Result {
     let atomic = std::env::var("SIDERITE_HISTORY_ATOMIC")? == "true";
     let hook = Hook::parse(&spec, flag).ok_or("invalid crash spec")?;
     let db = if url.starts_with("postgres") {
-        let inner = PgBackend::connect(&url).await?;
-        Db::new(CrashBackend::new(inner, hook))
+        let inner = common::backend::connect_postgres(&url).await?;
+        Db::new(CrashBackend::shared(inner, hook))
     } else {
-        let inner = MySqlBackend::connect(&url).await?;
-        Db::new(CrashBackend::new(inner, hook))
+        let inner = common::backend::connect_mysql(&url).await?;
+        Db::new(CrashBackend::shared(inner, hook))
     };
     let graph = graph(atomic, false)?;
     let migrator = Migrator::new(&db, &graph);

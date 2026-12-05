@@ -177,7 +177,7 @@ impl Db {
     }
 
     /// Execute a read plan, handing each row to `sink` (see
-    /// [`Executor::fetch_each`]).
+    /// [`Executor::fetch_each`](crate::Executor::fetch_each)).
     ///
     /// # Errors
     /// Capability, backend or decode errors, or the first error `sink`
@@ -238,6 +238,25 @@ impl Db {
         let result = self
             .traced("raw", "", executor.as_ref().fetch_raw(sql, params))
             .await;
+        executor.finish();
+        result
+    }
+
+    /// Raw SQL whose rows go to `sink` one at a time, straight from the
+    /// backend where it supports that (the SQL macros' path).
+    ///
+    /// # Errors
+    /// Backend errors, or the first error `sink` returns.
+    pub async fn raw_sql_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        tracing::trace!(sql, "raw query");
+        let mut executor = self.executor()?;
+        let query = executor.as_ref().fetch_raw_each(sql, params, sink);
+        let result = self.traced("raw", "", query).await;
         executor.finish();
         result
     }

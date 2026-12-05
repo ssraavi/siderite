@@ -9,6 +9,9 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use tower::Service;
 
+/// What `poll_ready` returns for the infallible services here.
+pub(crate) type Ready = Poll<Result<(), Infallible>>;
+
 /// A cloneable `tower::Service` handling `http::Request<Body>`; used for
 /// in-process testing without opening a socket.
 #[derive(Debug, Clone)]
@@ -33,7 +36,7 @@ impl Service<http::Request<Body>> for RouterService {
     type Error = Infallible;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Infallible>> + Send>>;
 
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Ready {
         self.inner.poll_ready(cx)
     }
 
@@ -109,7 +112,7 @@ impl Service<axum::extract::Request> for RootRouter {
     type Error = Infallible;
     type Future = axum::routing::future::RouteFuture<Infallible>;
 
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Ready {
         Service::<axum::extract::Request>::poll_ready(&mut self.router, cx)
     }
 

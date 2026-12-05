@@ -26,15 +26,23 @@ siderite-orm.workspace = true
 siderite-openapi.workspace = true
 serde.workspace = true
 siderite-macros.workspace = true
+siderite-sql-macros.workspace = true
 serde_json.workspace = true
 regex.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 rust_decimal.workspace = true
 
+[features]
+# Live checks of `query!` and friends against a database at build time;
+# without them only the offline cache in `.siderite/` is read.
+sql-sqlite = ["siderite-sql-macros/sqlite"]
+sql-postgres = ["siderite-sql-macros/postgres"]
+sql-mysql = ["siderite-sql-macros/mysql"]
+
 [dev-dependencies]
 futures-util.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite-native"] }
+siderite-backends.workspace = true
 siderite-testkit.workspace = true
 jsonschema.workspace = true
 serde.workspace = true

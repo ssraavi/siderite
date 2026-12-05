@@ -35,6 +35,9 @@ pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// services). Applied in registration order when the app is built.
 pub(crate) type RouterLayer = Box<dyn FnOnce(axum::Router) -> axum::Router + Send>;
 
+/// A built router and its lifespan, or a configuration error.
+type Built<R> = Result<(R, Lifespan), ServerError>;
+
 /// A startup or shutdown hook.
 pub(crate) type LifespanHook = Box<dyn FnOnce() -> BoxFuture<Result<(), ApiError>> + Send>;
 
@@ -414,9 +417,9 @@ impl App {
                 extensions.insert(manager.clone());
             }));
         }
-        let install_di = root || !self.di.is_empty();
+        let install = root || !self.di.is_empty();
         let di = std::mem::take(&mut self.di);
-        let (scope, inherited) = RouteScope::new(seeds, di, install_di, parent);
+        let (scope, inherited) = RouteScope::new(seeds, di, install, parent);
         let scope = Arc::new(scope);
 
         let mut grouped: BTreeMap<String, Vec<Endpoint>> = BTreeMap::new();
@@ -433,9 +436,10 @@ impl App {
                     axum::routing::MethodRouter::merge,
                 );
             if !scope.is_noop() {
-                // 405 answers went through the scope layer too.
-                method_router =
-                    method_router.fallback_service(di::method_not_allowed(Arc::clone(&scope)));
+                // 405 answers go through the scope too. Merged last, so its
+                // wrapped default fallback is the one kept.
+                let answer = di::method_not_allowed(Arc::clone(&scope));
+                method_router = method_router.merge(answer);
             }
             router = router.route(&path, method_router);
         }
@@ -443,7 +447,9 @@ impl App {
         let mut other = axum::Router::new();
         let mut has_other = false;
         for mount in self.mounts {
-            let (child, middleware, _) = mount.app.build_router(hooks, false, inherited.clone());
+            let inherit = inherited.clone();
+            let built = mount.app.build_router(hooks, false, inherit);
+            let (child, middleware, _) = built;
             let child = apply_middleware(child, middleware);
             other = if mount.prefix.is_empty() {
                 other.merge(child)
@@ -472,7 +478,7 @@ impl App {
     }
 
     /// Validate and build the root router, including documentation routes.
-    pub(crate) fn build_root(mut self) -> Result<(RootRouter, Lifespan), ServerError> {
+    pub(crate) fn build_root(mut self) -> Built<RootRouter> {
         self.validate()?;
         if let Some(databases) = self.databases.take() {
             self = self.with_state(databases);
@@ -488,7 +494,8 @@ impl App {
             server: Some(crate::server::ServerOwners::new(self.server_limits)),
             ..Lifespan::default()
         };
-        let (mut router, middleware, fallback) = self.build_router(&mut hooks, true, None);
+        let built = self.build_router(&mut hooks, true, None);
+        let (mut router, middleware, fallback) = built;
         if let Some(spec_url) = docs.openapi_url {
             let json = serde_json::to_string(&openapi)
                 .map_err(|e| ServerError::Configuration(e.to_string()))?;
@@ -529,7 +536,7 @@ impl App {
 
     /// [`build_root`](Self::build_root) as a plain engine router.
     #[cfg(test)]
-    pub(crate) fn build(self) -> Result<(axum::Router, Lifespan), ServerError> {
+    pub(crate) fn build(self) -> Built<axum::Router> {
         self.build_root()
             .map(|(root, lifespan)| (root.into_router(), lifespan))
     }
@@ -553,8 +560,8 @@ impl App {
     pub fn into_service_with_lifespan(
         self,
     ) -> Result<(crate::RouterService, Lifespan), ServerError> {
-        self.build_root()
-            .map(|(router, lifespan)| (crate::RouterService::from_root(router), lifespan))
+        let (router, lifespan) = self.build_root()?;
+        Ok((crate::RouterService::from_root(router), lifespan))
     }
 
     /// Serve until Ctrl-C or Unix SIGTERM, then drain and clean up resources.

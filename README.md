@@ -9,7 +9,7 @@ An async-first Rust web framework with FastAPI-style routing,
 Pydantic-style validation and a Django-style ORM. Targets stable Rust,
 edition 2024, with a declared MSRV of 1.99 (released October 2026).
 
-**Documentation:** [jraavis.github.io/siderite](https://jraavis.github.io/siderite/)
+**Documentation:** [ssraavi.github.io/siderite](https://ssraavi.github.io/siderite/)
 
 > **Status: alpha.** The framework, ORM, adapters and CLI workflow are
 > implemented and tested; public APIs may still change before 1.0. The first
@@ -19,12 +19,12 @@ edition 2024, with a declared MSRV of 1.99 (released October 2026).
 ## Start with the CLI
 
 On macOS with Apple silicon, take the prebuilt CLI from a
-[release](https://github.com/jraavis/siderite/releases) (apps still build
+[release](https://github.com/ssraavi/siderite/releases) (apps still build
 with Rust 1.99 or newer):
 
 ```bash
 v=0.1.0 t=aarch64-apple-darwin
-base=https://github.com/jraavis/siderite/releases/download/v$v
+base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
 shasum -a 256 -c "$a.sha256"
@@ -35,7 +35,7 @@ install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 Elsewhere, install from the repository using Rust 1.99 or newer and Cargo:
 
 ```bash
-cargo install --git https://github.com/jraavis/siderite siderite-cli
+cargo install --git https://github.com/ssraavi/siderite siderite-cli
 siderite new my_api
 cd my_api
 siderite check
@@ -124,11 +124,12 @@ let adults = User::objects(&db)
 
 | Crate | Purpose |
 |---|---|
-| `siderite` | Facade and prelude. Most users depend only on this crate. |
+| `siderite-web` | Facade and prelude (library name `siderite`). Most users depend only on this crate. |
 | `siderite-core` | App, routing, extractors, responses, RFC 7807 errors |
 | `siderite-validation` | Validation errors, rules, constrained types, schema metadata |
 | `siderite-orm` | `Model`, `QuerySet`, relations, transactions, QueryPlan IR |
 | `siderite-backends` | SQL compiler and executors: SQLite (default), PostgreSQL, MySQL, MongoDB (subset); Redis key/hash/set client |
+| `siderite-sql-macros` | Compile-time checked `query!`, `query_as!`, `query_scalar!`, `sql_query`, and `sql!` macros |
 | `siderite-testkit` | In-process `TestClient`, `TestDatabase` fixtures and isolation |
 | `siderite-config` | Layered configuration (TOML, environment, overrides), `Secret` |
 | `siderite-cache` | Cache trait, in-memory LRU and Redis caches, `RouteCache` middleware |
@@ -159,16 +160,18 @@ Examples (in `examples/`):
 | `todo_mongo` | Todo API on MongoDB (needs `MONGODB_URL`) |
 | `polyglot` | Users and analytics on two databases via database routing (`USERS_DATABASE_URL`, `ANALYTICS_DATABASE_URL`) |
 
-Guides: [configuration](https://jraavis.github.io/siderite/guides/production/config/) and [cache](https://jraavis.github.io/siderite/guides/production/cache/).
+Guides: [configuration](https://ssraavi.github.io/siderite/guides/production/config/) and [cache](https://ssraavi.github.io/siderite/guides/production/cache/).
 
 Backends other than SQLite use Cargo features: `postgres`, `mysql`,
-`mongodb` and `redis`. Opt-in native drivers sit beside the SQLx ones:
-`sqlite-native` (`NativeSqliteBackend`, in-process SQLite) and
-`mysql-native` (`NativeMySqlBackend`); SQLx stays the default for both.
-`mongodb-native` adds an opt-in `OP_MSG` read and write path to `MongoBackend`
-(`connect_native`); the `mongodb` driver stays the default. Live tests are ignored in ordinary test runs; explicitly
-selected live tests require their service configuration and fail if it is
-missing. Setting a URL alone does not enable ignored tests.
+`mongodb` and `redis`. SQLite defaults to the native, in-process
+`NativeSqliteBackend` (`sqlite-native`); PostgreSQL and MySQL use
+`NativePgBackend` (`postgres-native`, tokio-postgres) and
+`NativeMySqlBackend` (`mysql-native`, mysql_async). SQLx is not used; the
+old `sqlite`, `postgres` and `mysql` feature names are aliases. The
+`mongodb-native` feature adds an opt-in `OP_MSG` read and write path via
+`MongoBackend::connect_native`. The `mongodb` driver remains the default.
+Explicitly selected live tests require their service configuration. Setting a
+URL alone does not enable ignored tests.
 
 | Backend | Feature | Live-test variable |
 |---|---|---|
@@ -177,7 +180,7 @@ missing. Setting a URL alone does not enable ignored tests.
 | MongoDB | `mongodb` | `MONGODB_URL=mongodb://...` |
 | Redis | `redis` | `REDIS_URL=redis://...` |
 
-To run them locally, start the databases from `docker-compose.yml` and export the URLs listed in its header ([testing](https://jraavis.github.io/siderite/guides/production/testing/)):
+To run them locally, start the databases from `docker-compose.yml` and export the URLs listed in its header ([testing](https://ssraavi.github.io/siderite/guides/production/testing/)):
 
 ```bash
 docker compose up -d --wait
@@ -190,13 +193,13 @@ The command above follows the main CI live-test selection. TLS certificate
 contracts require separate fixtures; recovery child tests run through their
 parent harness. Use disposable local services for migration and backend tests.
 
-Unsupported features fail with a `BackendCapabilityError` before any I/O; see the [backend matrix](https://jraavis.github.io/siderite/reference/backend-matrix/). Redis is a key/hash/set client, not a `QuerySet` backend.
+Unsupported features fail with a `BackendCapabilityError` before any I/O; see the [backend matrix](https://ssraavi.github.io/siderite/reference/backend-matrix/). Redis is a key/hash/set client, not a `QuerySet` backend.
 
 ## Benchmarks
 
 In-process Criterion benches (`cargo bench -p siderite-bench`) compare routing, extraction and the ORM against raw axum/serde; medians are in [`crates/siderite-bench/README.md`](crates/siderite-bench/README.md).
 
-End-to-end throughput versus FastAPI (ApacheBench, same machine, median of 3 runs, 0 failures; automated suite in [`benchmarks/`](benchmarks/), see [benchmarks](https://jraavis.github.io/siderite/contributing/benchmarks/) for methodology):
+End-to-end throughput versus FastAPI (ApacheBench, same machine, median of 3 runs, 0 failures; automated suite in [`benchmarks/`](benchmarks/), see [benchmarks](https://ssraavi.github.io/siderite/contributing/benchmarks/) for methodology):
 
 | Test | Siderite | FastAPI |
 |---|---|---|
@@ -213,7 +216,7 @@ DB writes are DB-bound and land near parity; reads favor siderite. Numbers are m
 
 - Request bodies read with `Body::into_bytes` are capped at 2 MiB (`413` above it), like the `Json` and `Form` extractors. Use `into_bytes_limited` for another cap.
 - Configuration errors redact values of secret-looking keys (`*_url`, `*token*`, `*secret*`, `*passw*`, `*_key`, ...).
-- `RouteCache` is opt-in: it stores only responses marked `Cache-Control: public` (see `Cached::public`), or every response of a single route whose layer sets `default_ttl`. It keys on scheme, host, path, query, `Accept` and `Accept-Encoding`, and skips requests with credential-like headers (`Authorization`, `Cookie`, `X-API-Key`, names containing `auth`, `token`, `session`, `jwt`, `secret`, `api-key` or `access-key`). See the [cache guide](https://jraavis.github.io/siderite/guides/production/cache/).
+- `RouteCache` is opt-in: it stores only responses marked `Cache-Control: public` (see `Cached::public`), or every response of a single route whose layer sets `default_ttl`. It keys on scheme, host, path, query, `Accept` and `Accept-Encoding`, and skips requests with credential-like headers (`Authorization`, `Cookie`, `X-API-Key`, names containing `auth`, `token`, `session`, `jwt`, `secret`, `api-key` or `access-key`). See the [cache guide](https://ssraavi.github.io/siderite/guides/production/cache/).
 
 ## Roadmap
 

@@ -1,20 +1,19 @@
-//! Isolated live fixtures shared by SQLx and explicit native test runs.
+//! Isolated live fixtures on native MySQL.
 
-use super::{Db, MySqlBackend, MySqlPool, MySqlPoolOptions, SCHEMA};
-#[cfg(feature = "mysql-native")]
+use super::{Db, SCHEMA};
 use siderite_backends::mysql::native::{NativeMySqlBackend, NativeMySqlOptions};
+use siderite_orm::Executor;
 
-/// A private database and independent administrative connection.
+/// A private database and an independent administrative connection.
 pub(super) struct TestDb {
     pub(super) db: Db,
-    pub(super) admin: MySqlPool,
+    pub(super) admin: NativeMySqlBackend,
     pub(super) name: String,
-    #[cfg(feature = "mysql-native")]
-    native: Option<NativeMySqlBackend>,
+    backend: NativeMySqlBackend,
 }
 
 impl TestDb {
-    /// Create the schema using the explicitly selected adapter.
+    /// Create the schema in a fresh database.
     ///
     /// Returns:
     ///     Isolated database; missing live configuration fails explicitly.
@@ -27,88 +26,51 @@ impl TestDb {
             panic!("live MySQL tests require MYSQL_URL");
         };
         let name = format!("siderite_test_{}", uuid::Uuid::new_v4().simple());
-        let admin = MySqlPool::connect(&url).await.unwrap();
-        sqlx::query(&format!("CREATE DATABASE {name}"))
-            .execute(&admin)
+        let admin = NativeMySqlBackend::connect(&url).await.unwrap();
+        admin
+            .execute_script(&format!("CREATE DATABASE {name}"))
             .await
             .unwrap();
         let (server, _) = url.rsplit_once('/').unwrap();
-        let url = format!("{server}/{name}");
-        #[cfg(feature = "mysql-native")]
-        let backend = native_backend(&url).await;
-        #[cfg(feature = "mysql-native")]
-        let db = match &backend {
-            Some(backend) => Db::new(backend.clone()),
-            None => sqlx_database(&url).await,
-        };
-        #[cfg(not(feature = "mysql-native"))]
-        let db = {
-            assert!(!native(), "mysql-native feature is required");
-            sqlx_database(&url).await
-        };
+        let backend = connect(&format!("{server}/{name}")).await;
+        let db = Db::new(backend.clone());
         db.execute_script(SCHEMA).await.unwrap();
         Some(Self {
             db,
             admin,
             name,
-            #[cfg(feature = "mysql-native")]
-            native: backend,
+            backend,
         })
     }
 
-    /// Disconnect the native pool and remove only this disposable database.
-    ///
-    /// Returns:
-    ///     Unit after the administrative DROP completes.
+    /// Disconnect the pool and remove only this disposable database.
     pub(super) async fn cleanup(self) {
-        #[cfg(feature = "mysql-native")]
-        if let Some(backend) = &self.native {
-            backend.close().await.unwrap();
-        }
-        sqlx::query(&format!("DROP DATABASE {}", self.name))
-            .execute(&self.admin)
+        self.backend.close().await.unwrap();
+        self.admin
+            .execute_script(&format!("DROP DATABASE {}", self.name))
             .await
             .unwrap();
+        self.admin.close().await.unwrap();
     }
 }
 
-/// Connect a constrained test user with the same adapter as the main fixture.
+/// Connect a constrained test user to an already-created database.
 ///
 /// Args:
-///     url: URL for an already-created disposable database.
+///     url: URL for the disposable database.
 ///
 /// Returns:
-///     Database handle using the explicitly selected adapter.
+///     Database handle.
 pub(super) async fn database(url: &str) -> Db {
-    #[cfg(feature = "mysql-native")]
-    if let Some(backend) = native_backend(url).await {
-        return Db::new(backend);
-    }
-    sqlx_database(url).await
+    Db::new(connect(url).await)
 }
 
-async fn sqlx_database(url: &str) -> Db {
-    let options = MySqlPoolOptions::new().max_connections(4);
-    let backend = MySqlBackend::connect_with(url, options).await.unwrap();
-    Db::new(backend)
-}
-
-fn native() -> bool {
-    std::env::var_os("SIDERITE_TEST_NATIVE_MYSQL").is_some()
-}
-
-#[cfg(feature = "mysql-native")]
-async fn native_backend(url: &str) -> Option<NativeMySqlBackend> {
-    if !native() {
-        return None;
-    }
+async fn connect(url: &str) -> NativeMySqlBackend {
     let options = NativeMySqlOptions {
         max_connections: 4,
         ..NativeMySqlOptions::default()
     };
-    Some(
-        NativeMySqlBackend::connect_with(url, options)
-            .await
-            .unwrap(),
-    )
+    NativeMySqlBackend::connect_with(url, options)
+        .await
+        .unwrap()
 }

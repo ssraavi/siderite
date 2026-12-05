@@ -1,0 +1,5 @@
+error: missing argument for placeholder `:id`
+ --> tests/ui/sql_dialect_missing_arg.rs:3:28
+  |
+3 |     let _ = siderite::sql!("SELECT * FROM t WHERE id = :id");
+  |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -5,10 +5,9 @@ mod settings;
 
 use siderite::prelude::*;
 use siderite_backends::mongodb::MongoBackend;
-use siderite_backends::mysql::MySqlBackend;
-use siderite_backends::postgres::PgBackend;
-use siderite_backends::sqlite::{GroupCommit, SqliteBackend};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use siderite_backends::mysql::native::{NativeMySqlBackend, NativeMySqlOptions};
+use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+use siderite_backends::sqlite::GroupCommit;
 
 const SQLITE_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -62,15 +61,13 @@ fn pool_size() -> u32 {
 
 pub async fn open_db(url: &str) -> Result<Db, ApiError> {
     if url.starts_with("postgres://") || url.starts_with("postgresql://") {
-        let backend = PgBackend::connect_with(
-            url,
-            sqlx::postgres::PgPoolOptions::new()
-                .max_connections(pool_size())
-                .min_connections(pool_size())
-                .test_before_acquire(false),
-        )
-        .await
-        .map_err(ApiError::internal)?;
+        let options = NativePgOptions {
+            max_connections: pool_size() as usize,
+            ..NativePgOptions::default()
+        };
+        let backend = NativePgBackend::connect_with(url, options)
+            .await
+            .map_err(ApiError::internal)?;
         let db = Db::new(backend);
         db.execute_script(PG_SCHEMA)
             .await
@@ -172,13 +169,36 @@ fn sqlite_profile() -> String {
 /// Returns:
 ///     Whether single-process mode was requested.
 fn single_process() -> bool {
-    std::env::var("SIDERITE_SQLITE_SINGLE_PROCESS").is_ok_and(|v| v == "1")
+    env_flag("SIDERITE_SQLITE_SINGLE_PROCESS")
+}
+
+/// Read an on/off switch from the environment.
+///
+/// Args:
+///     name: Environment variable name.
+///
+/// Returns:
+///     Whether the variable is set to `1`.
+fn env_flag(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|v| v == "1")
+}
+
+/// Read a setting from the environment.
+///
+/// Args:
+///     name: Environment variable name.
+///     default: Value used when the variable is unset or not Unicode.
+///
+/// Returns:
+///     The variable's value, or `default`.
+fn env_or(name: &str, default: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| default.into())
 }
 
 /// Open SQLite with the requested profile on the requested driver.
 ///
-/// `SIDERITE_SQLITE_DRIVER` (the runner's `--sqlite-driver`) is `sqlx`
-/// (default) or `native`; `native` needs the `sqlite-native` feature.
+/// `SIDERITE_SQLITE_DRIVER` (the runner's `--sqlite-driver`) must be
+/// `native` (the default); the SQLx driver was removed.
 ///
 /// Args:
 ///     url: SQLite benchmark database URL.
@@ -193,45 +213,13 @@ async fn open_sqlite(url: &str) -> Result<Db, ApiError> {
     // `SQLITE_GROUP_COMMIT=1` (the runner's `--siderite-group-commit`)
     // shares commits between concurrent inserts. FastAPI has no
     // counterpart, so results are labelled as a separate workload.
-    let group_commit = std::env::var("SQLITE_GROUP_COMMIT").is_ok_and(|v| v == "1");
-    let driver = std::env::var("SIDERITE_SQLITE_DRIVER").unwrap_or_else(|_| "sqlx".into());
-    if single_process() && driver != "native" {
+    let group_commit = env_flag("SQLITE_GROUP_COMMIT");
+    if env_or("SIDERITE_SQLITE_DRIVER", "native") != "native" {
         return Err(ApiError::internal(
-            "SIDERITE_SQLITE_SINGLE_PROCESS needs the native SQLite driver",
+            "SIDERITE_SQLITE_DRIVER must be `native`; the SQLx driver was removed",
         ));
     }
-    let db = if driver == "native" {
-        if group_commit {
-            return Err(ApiError::internal(
-                "group commit is not available on native SQLite",
-            ));
-        }
-        open_sqlite_native(url, &profile).await?
-    } else if driver == "sqlx" {
-        let options: SqliteConnectOptions = url.parse().map_err(ApiError::internal)?;
-        let options = match profile.as_str() {
-            "wal-normal" => options
-                .journal_mode(SqliteJournalMode::Wal)
-                .synchronous(SqliteSynchronous::Normal),
-            "wal-full" => options
-                .journal_mode(SqliteJournalMode::Wal)
-                .synchronous(SqliteSynchronous::Full),
-            _ => options,
-        };
-        let backend = SqliteBackend::connect_with(
-            options,
-            SqlitePoolOptions::new().max_connections(pool_size()),
-        )
-        .await
-        .map_err(ApiError::internal)?;
-        if group_commit {
-            Db::new(backend.group_commit(GroupCommit::default()))
-        } else {
-            Db::new(backend)
-        }
-    } else {
-        return Err(ApiError::internal("invalid SIDERITE_SQLITE_DRIVER"));
-    };
+    let db = open_sqlite_native(url, &profile, group_commit).await?;
     db.execute_script(SQLITE_SCHEMA)
         .await
         .map_err(ApiError::internal)?;
@@ -244,11 +232,11 @@ async fn open_sqlite(url: &str) -> Result<Db, ApiError> {
 /// Args:
 ///     url: SQLite benchmark database URL.
 ///     profile: Validated SQLite durability profile.
+///     group_commit: Batch concurrent autocommit writes.
 ///
 /// Returns:
 ///     Database without the schema, or an explicit driver/setup error.
-#[cfg(feature = "sqlite-native")]
-async fn open_sqlite_native(url: &str, profile: &str) -> Result<Db, ApiError> {
+async fn open_sqlite_native(url: &str, profile: &str, group_commit: bool) -> Result<Db, ApiError> {
     use siderite_backends::sqlite::native::{
         JournalMode, NativeSqliteBackend, NativeSqliteOptions, Synchronous,
     };
@@ -267,12 +255,11 @@ async fn open_sqlite_native(url: &str, profile: &str) -> Result<Db, ApiError> {
     let backend = NativeSqliteBackend::connect_with(url, options)
         .await
         .map_err(ApiError::internal)?;
-    Ok(Db::new(backend))
-}
-
-#[cfg(not(feature = "sqlite-native"))]
-async fn open_sqlite_native(_url: &str, _profile: &str) -> Result<Db, ApiError> {
-    Err(ApiError::internal("build with sqlite-native feature"))
+    if group_commit {
+        Ok(Db::new(backend.group_commit(GroupCommit::default())))
+    } else {
+        Ok(Db::new(backend))
+    }
 }
 
 /// Select the explicitly requested driver with equally initialized pools.
@@ -283,42 +270,23 @@ async fn open_sqlite_native(_url: &str, _profile: &str) -> Result<Db, ApiError> 
 /// Returns:
 ///     Configured database, or an explicit driver/setup error.
 async fn open_mysql(url: &str) -> Result<Db, ApiError> {
-    let driver = std::env::var("SIDERITE_MYSQL_DRIVER").unwrap_or_else(|_| "sqlx".into());
-    if driver == "native" {
-        #[cfg(feature = "mysql-native")]
-        {
-            use siderite_backends::mysql::native::{NativeMySqlBackend, NativeMySqlOptions};
-            let options = NativeMySqlOptions {
-                max_connections: pool_size() as usize,
-                ..NativeMySqlOptions::default()
-            };
-            let backend = NativeMySqlBackend::connect_with(url, options)
-                .await
-                .map_err(ApiError::internal)?;
-            let db = Db::new(backend.clone());
-            db.execute_script(MYSQL_SCHEMA)
-                .await
-                .map_err(ApiError::internal)?;
-            backend.warm().await.map_err(ApiError::internal)?;
-            return Ok(db);
-        }
-        #[cfg(not(feature = "mysql-native"))]
-        return Err(ApiError::internal("build with mysql-native feature"));
+    if env_or("SIDERITE_MYSQL_DRIVER", "native") != "native" {
+        return Err(ApiError::internal(
+            "SIDERITE_MYSQL_DRIVER must be `native`; the SQLx driver was removed",
+        ));
     }
-    if driver != "sqlx" {
-        return Err(ApiError::internal("invalid SIDERITE_MYSQL_DRIVER"));
-    }
-    let options = sqlx::mysql::MySqlPoolOptions::new()
-        .max_connections(pool_size())
-        .min_connections(pool_size())
-        .test_before_acquire(false);
-    let backend = MySqlBackend::connect_with(url, options)
+    let options = NativeMySqlOptions {
+        max_connections: pool_size() as usize,
+        ..NativeMySqlOptions::default()
+    };
+    let backend = NativeMySqlBackend::connect_with(url, options)
         .await
         .map_err(ApiError::internal)?;
-    let db = Db::new(backend);
+    let db = Db::new(backend.clone());
     db.execute_script(MYSQL_SCHEMA)
         .await
         .map_err(ApiError::internal)?;
+    backend.warm().await.map_err(ApiError::internal)?;
     Ok(db)
 }
 

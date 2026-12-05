@@ -30,6 +30,7 @@ pub mod queryset;
 pub mod relations;
 pub mod router;
 pub mod signals;
+pub mod typed;
 pub mod types;
 pub mod value;
 pub mod write;

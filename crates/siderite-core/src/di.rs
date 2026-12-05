@@ -41,9 +41,12 @@
 
 use crate::app::App;
 use crate::body::Body;
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiResult};
 use crate::extract::FromRequestParts;
 use crate::response::IntoResponse;
+use axum::Router;
+use axum::routing::MethodRouter;
+use http::Extensions;
 use http::request::Parts;
 use siderite_openapi::{Operation, SchemaRegistry};
 use std::any::{Any, TypeId, type_name};
@@ -69,11 +72,14 @@ type TypeMap<V> = HashMap<TypeId, V, BuildHasherDefault<TypeIdHasher>>;
 #[derive(Default)]
 struct TypeIdHasher(u64);
 
+/// The 64-bit FNV prime.
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
 impl Hasher for TypeIdHasher {
     fn write(&mut self, bytes: &[u8]) {
         // `TypeId` hashes through `write_u64`; this is a fallback (FNV-1a).
         for byte in bytes {
-            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(FNV_PRIME);
         }
     }
 
@@ -479,7 +485,7 @@ impl App {
 }
 
 /// Inserts one value registered on an app (`with_state`, ...) into a request.
-pub(crate) type Seed = Arc<dyn Fn(&mut http::Extensions) + Send + Sync>;
+pub(crate) type Seed = Arc<dyn Fn(&mut Extensions) + Send + Sync>;
 
 /// What one app adds to each request it routes: its registered values
 /// ("seeds") and, when it installs DI, the registry chain and request scope.
@@ -511,7 +517,7 @@ impl RouteScope {
             };
             (Active(Arc::new(node)), registry)
         });
-        let inherited = di.as_ref().map(|(active, _)| active.clone()).or(parent);
+        let inherited = di.as_ref().map(|(a, _)| a.clone()).or(parent);
         (Self { seeds, di }, inherited)
     }
 
@@ -528,7 +534,7 @@ impl RouteScope {
     /// Prepare a routed request. Returns the request scope when this call
     /// created it; its owner must call [`ScopeOwner::finish`] once the
     /// response exists.
-    pub(crate) fn enter(&self, extensions: &mut http::Extensions) -> ScopeOwner {
+    pub(crate) fn enter(&self, extensions: &mut Extensions) -> ScopeOwner {
         for seed in self.seeds.iter().rev() {
             seed(extensions);
         }
@@ -554,11 +560,12 @@ impl RouteScope {
         ScopeOwner(owner)
     }
 
-    /// Run this app's global dependencies (see [`App::dependency`]).
-    pub(crate) async fn run_globals(&self, parts: &mut Parts) -> Result<(), ApiError> {
+    /// Run this app's global dependencies (see [`App::dependency`]) on the
+    /// request `head`.
+    pub(crate) async fn run_globals(&self, head: &mut Parts) -> ApiResult<()> {
         if let Some((_, registry)) = &self.di {
             for global in &registry.globals {
-                global(parts).await?;
+                global(head).await?;
             }
         }
         Ok(())
@@ -580,29 +587,18 @@ impl ScopeOwner {
 
 /// Wrap the routes of `router` (mounted apps, services, a child's fallback)
 /// in `scope`. The app's own endpoints apply it themselves.
-pub(crate) fn install(router: axum::Router, scope: Arc<RouteScope>) -> axum::Router {
+pub(crate) fn install(router: Router, scope: Arc<RouteScope>) -> Router {
     router.layer(DiLayer(scope))
 }
 
-/// The `405 Method Not Allowed` answer of a path, behind `scope` like the
-/// path's endpoints (global dependencies run first).
-pub(crate) fn method_not_allowed(
-    scope: Arc<RouteScope>,
-) -> impl Service<
-    axum::extract::Request,
-    Response = axum::response::Response,
-    Error = Infallible,
-    Future = impl Send,
-> + Clone
-+ Send
-+ Sync
-+ 'static {
-    let answer = tower::service_fn(|_: axum::extract::Request| async {
-        Ok::<_, Infallible>(axum::response::IntoResponse::into_response(
-            http::StatusCode::METHOD_NOT_ALLOWED,
-        ))
-    });
-    DiLayer(scope).layer(answer)
+/// An empty method router whose `405 Method Not Allowed` answer runs
+/// behind `scope`, like the path's endpoints (global dependencies first).
+///
+/// Merge it last into a path's endpoints. Its answer stays axum's default
+/// fallback, wrapped by the layer, so a mounted app may still add methods
+/// on the same path: a custom fallback on both sides makes axum panic.
+pub(crate) fn method_not_allowed(scope: Arc<RouteScope>) -> MethodRouter {
+    MethodRouter::new().layer(DiLayer(scope))
 }
 
 #[derive(Clone)]

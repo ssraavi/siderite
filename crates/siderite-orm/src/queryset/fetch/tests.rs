@@ -2,18 +2,26 @@
 //! Row decoding and real SQL run against SQLite in `siderite-backends`.
 
 use crate::Count;
-use crate::backend::{Backend, ExecResult, Executor, QueryResult, Row, Transaction};
+use crate::backend::{Backend, ExecResult, Executor};
+use crate::backend::{QueryResult, Row, Transaction};
 use crate::capabilities::{BackendCapabilities, IsolationLevel};
 use crate::db::Db;
 use crate::error::{OrmError, QueryError};
 use crate::expr::Expr;
 use crate::model::{FieldMeta, Model, ModelMeta};
-use crate::plan::{DistinctMode, LockMode, OrderDirection, OrderExpr, QueryPlan};
+use crate::plan::{DistinctMode, LockMode, OrderDirection};
+use crate::plan::{OrderExpr, QueryPlan};
 use crate::types::{SqlType, decode};
 use crate::value::Value;
 use crate::write::WritePlan;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
+
+/// What the recorder and the tests return.
+type Res<T = ()> = Result<T, OrmError>;
+
+/// An open transaction.
+type Tx = Box<dyn Transaction>;
 
 #[derive(Debug, PartialEq)]
 struct Post {
@@ -81,7 +89,7 @@ impl Executor for Recorder {
         BackendCapabilities::sqlite()
     }
 
-    async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
+    async fn fetch(&self, plan: &QueryPlan) -> Res<QueryResult> {
         self.plans
             .lock()
             .map_err(|_| QueryError::TransactionAborted)?
@@ -92,37 +100,37 @@ impl Executor for Recorder {
         Ok(QueryResult { rows })
     }
 
-    async fn execute(&self, _: &WritePlan) -> Result<ExecResult, OrmError> {
+    async fn execute(&self, _: &WritePlan) -> Res<ExecResult> {
         Ok(ExecResult::default())
     }
 
-    async fn fetch_raw(&self, _: &str, _: Vec<Value>) -> Result<QueryResult, OrmError> {
+    async fn fetch_raw(&self, _: &str, _: Vec<Value>) -> Res<QueryResult> {
         Ok(QueryResult::default())
     }
 
-    async fn execute_raw(&self, _: &str, _: Vec<Value>) -> Result<u64, OrmError> {
+    async fn execute_raw(&self, _: &str, _: Vec<Value>) -> Res<u64> {
         Ok(0)
     }
 
-    async fn execute_script(&self, _: &str) -> Result<(), OrmError> {
+    async fn execute_script(&self, _: &str) -> Res {
         Ok(())
     }
 }
 
 #[async_trait]
 impl Backend for Recorder {
-    async fn begin(&self, _: Option<IsolationLevel>) -> Result<Box<dyn Transaction>, OrmError> {
+    async fn begin(&self, _: Option<IsolationLevel>) -> Res<Tx> {
         Ok(Box::new(self.clone()))
     }
 }
 
 #[async_trait]
 impl Transaction for Recorder {
-    async fn commit(&self) -> Result<(), OrmError> {
+    async fn commit(&self) -> Res {
         Ok(())
     }
 
-    async fn rollback(&self) -> Result<(), OrmError> {
+    async fn rollback(&self) -> Res {
         Ok(())
     }
 }
@@ -158,7 +166,7 @@ fn wanted() -> Expr {
 }
 
 #[tokio::test]
-async fn get_drops_the_default_ordering() -> Result<(), OrmError> {
+async fn get_drops_the_default_ordering() -> Res {
     let (db, recorder) = recorded(1);
     let posts = Post::objects(&db);
     assert_eq!(posts.plan().ordering, by_id(OrderDirection::Desc));
@@ -171,7 +179,7 @@ async fn get_drops_the_default_ordering() -> Result<(), OrmError> {
 }
 
 #[tokio::test]
-async fn get_drops_an_explicit_ordering() -> Result<(), OrmError> {
+async fn get_drops_an_explicit_ordering() -> Res {
     let (db, recorder) = recorded(1);
     Post::objects(&db)
         .order_by([Expr::col("title").asc()])
@@ -184,7 +192,7 @@ async fn get_drops_an_explicit_ordering() -> Result<(), OrmError> {
 }
 
 #[tokio::test]
-async fn a_sliced_get_keeps_its_ordering() -> Result<(), OrmError> {
+async fn a_sliced_get_keeps_its_ordering() -> Res {
     let (db, recorder) = recorded(1);
     Post::objects(&db).offset(3).get(wanted()).await?;
     let plan = sent(&recorder);
@@ -203,7 +211,7 @@ async fn a_sliced_get_keeps_its_ordering() -> Result<(), OrmError> {
 }
 
 #[tokio::test]
-async fn get_never_widens_a_narrower_slice() -> Result<(), OrmError> {
+async fn get_never_widens_a_narrower_slice() -> Res {
     let (db, recorder) = recorded(1);
     Post::objects(&db).limit(1).get(wanted()).await?;
     assert_eq!(sent(&recorder).limit, Some(1));
@@ -215,7 +223,7 @@ async fn get_never_widens_a_narrower_slice() -> Result<(), OrmError> {
 }
 
 #[tokio::test]
-async fn distinct_on_keeps_the_ordering_that_picks_each_row() -> Result<(), OrmError> {
+async fn distinct_on_keeps_the_ordering_that_picks_each_row() -> Res {
     let (db, recorder) = recorded(1);
     let ordering = vec![Expr::col("title").asc(), Expr::col("id").desc()];
     Post::objects(&db)
@@ -237,7 +245,7 @@ async fn distinct_on_keeps_the_ordering_that_picks_each_row() -> Result<(), OrmE
 }
 
 #[tokio::test]
-async fn dropping_an_aggregate_ordering_keeps_its_grouping() -> Result<(), OrmError> {
+async fn dropping_an_aggregate_ordering_keeps_its_grouping() -> Res {
     let (db, recorder) = recorded(1);
     let posts = Post::objects(&db).order_by([Expr::from(Count::all()).desc()]);
     let grouping = posts.plan().grouping.clone();
@@ -250,7 +258,7 @@ async fn dropping_an_aggregate_ordering_keeps_its_grouping() -> Result<(), OrmEr
 }
 
 #[tokio::test]
-async fn a_locked_get_keeps_the_lock_but_not_the_ordering() -> Result<(), OrmError> {
+async fn a_locked_get_keeps_the_lock_but_not_the_ordering() -> Res {
     let (db, recorder) = recorded(1);
     Post::objects(&db).select_for_update().get(wanted()).await?;
     let plan = sent(&recorder);
@@ -260,7 +268,7 @@ async fn a_locked_get_keeps_the_lock_but_not_the_ordering() -> Result<(), OrmErr
 }
 
 #[tokio::test]
-async fn get_still_reports_missing_and_multiple() -> Result<(), OrmError> {
+async fn get_still_reports_missing_and_multiple() -> Res {
     let (db, recorder) = recorded(0);
     assert!(matches!(
         Post::objects(&db).get(wanted()).await,

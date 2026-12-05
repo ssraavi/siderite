@@ -2,24 +2,49 @@
 
 use super::*;
 use siderite_orm::expr::Field;
-use siderite_orm::{BackendCapabilityError, Cells, Expr, LockMode, OrderDirection};
-use siderite_orm::{QueryError, Row, RowSink};
+use siderite_orm::{BackendCapabilityError, Cells, Expr, LockMode};
+use siderite_orm::{OrderDirection, QueryError, Row, RowSink};
 
 struct User;
 
 const NAME: Field<User, String> = Field::new("name");
 const AGE: Field<User, i64> = Field::new("age");
+const ID: Field<User, i64> = Field::new("id");
 
-type Check = Result<(), OrmError>;
+type Out<T> = Result<T, OrmError>;
+type Check = Out<()>;
 
-async fn seeded(options: NativeSqliteOptions) -> Result<NativeSqliteBackend, OrmError> {
-    let db = NativeSqliteBackend::connect_with("sqlite::memory:", options).await?;
-    db.execute_script(
-        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);
-         INSERT INTO users (name, age) VALUES ('Alice', 30), ('bob', NULL), ('ALINA', 22), ('50%', 1);",
-    )
-    .await?;
+/// An in-memory database.
+const MEMORY: &str = "sqlite::memory:";
+
+/// The four users every test starts from.
+const SEED: &str = "
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);
+    INSERT INTO users (name, age)
+        VALUES ('Alice', 30), ('bob', NULL), ('ALINA', 22), ('50%', 1);";
+
+/// Counts the users as `n`.
+const COUNT: &str = "SELECT COUNT(*) AS n FROM users";
+
+/// Opens a transaction and deletes every user in it.
+const BEGIN_DELETE: &str = "BEGIN; DELETE FROM users";
+
+async fn seeded(options: NativeSqliteOptions) -> Out<NativeSqliteBackend> {
+    let db = NativeSqliteBackend::connect_with(MEMORY, options).await?;
+    db.execute_script(SEED).await?;
     Ok(db)
+}
+
+/// The `foreign_keys` setting of the connection `db` hands out.
+async fn foreign_keys(db: &NativeSqliteBackend) -> Out<Option<Value>> {
+    let rows = db.fetch_raw("PRAGMA foreign_keys", Vec::new()).await?;
+    Ok(rows.rows[0].column_at(0).map(|(_, v)| v.clone()))
+}
+
+/// The outcome without its value, with the error as text.
+fn text<T>(result: Out<T>) -> Result<(), String> {
+    result.map(drop).map_err(|e| e.to_string())
 }
 
 fn names(r: &QueryResult) -> Vec<String> {
@@ -58,8 +83,8 @@ async fn executes_filters_ordering_and_limits() -> Check {
         let nulls = QueryPlan::from_table("users").filter(AGE.is_null());
         assert_eq!(names(&db.fetch(&nulls).await?), ["bob"]);
 
-        let wildcard = QueryPlan::from_table("users").filter(NAME.icontains("%"));
-        assert_eq!(names(&db.fetch(&wildcard).await?), ["50%"]);
+        let wild = QueryPlan::from_table("users").filter(NAME.icontains("%"));
+        assert_eq!(names(&db.fetch(&wild).await?), ["50%"]);
 
         let page = QueryPlan::from_table("users")
             .order_by(Expr::col("id"), OrderDirection::Asc)
@@ -87,23 +112,17 @@ async fn row_locking_is_rejected_before_io() -> Check {
 #[tokio::test]
 async fn several_statements_number_parameters_across_them() -> Check {
     let db = seeded(NativeSqliteOptions::default()).await?;
-    let changed = db
-        .execute_raw(
-            "UPDATE users SET age = ? WHERE name = ?; UPDATE users SET age = ?2 WHERE name = 'bob'",
-            vec![Value::Int(31), Value::Text("Alice".into())],
-        )
-        .await?;
-    assert_eq!(changed, 2);
-    let rows = db
-        .fetch_raw(
-            "SELECT age FROM users WHERE name = ?; SELECT ? AS age, ? AS missing",
-            vec![Value::Text("Alice".into()), Value::Int(7)],
-        )
-        .await?
-        .rows;
+    let sql = "UPDATE users SET age = ? WHERE name = ?; \
+               UPDATE users SET age = ?2 WHERE name = 'bob'";
+    let params = vec![Value::Int(31), Value::Text("Alice".into())];
+    assert_eq!(db.execute_raw(sql, params).await?, 2);
+    let sql = "SELECT age FROM users WHERE name = ?; \
+               SELECT ? AS age, ? AS missing";
+    let params = vec![Value::Text("Alice".into()), Value::Int(7)];
+    let rows = db.fetch_raw(sql, params).await?.rows;
     // Every row shares the first statement's header; surplus values are
     // ignored and missing ones bind NULL.
-    let ages: Vec<_> = rows.iter().map(|row| row.get("age").cloned()).collect();
+    let ages: Vec<_> = rows.iter().map(|r| r.get("age").cloned()).collect();
     assert_eq!(ages, [Some(Value::Int(31)), Some(Value::Int(7))]);
     assert_eq!(rows[1].len(), 1);
     let unbound = db
@@ -148,22 +167,66 @@ async fn dropped_lease_rolls_back_and_returns_its_connection() -> Check {
     for options in every_dispatch() {
         let db = seeded(options).await?;
         let lease = db.writer().await?;
-        exec::script(lease.conn()?, "BEGIN; DELETE FROM users", Vec::new())?;
+        exec::script(lease.conn()?, BEGIN_DELETE, Vec::new())?;
         drop(lease);
         // Offloaded resets finish on the blocking pool; the next checkout
         // waits for the connection to come back.
         let lease = db.writer().await?;
         assert!(lease.conn()?.is_autocommit());
         drop(lease);
-        let count = db.fetch_raw("SELECT COUNT(*) AS n FROM users", Vec::new());
+        let count = db.fetch_raw(COUNT, Vec::new());
         assert_eq!(count.await?.rows[0].get("n"), Some(&Value::Int(4)));
     }
     Ok(())
 }
 
+/// Work that fails on the blocking pool leaves its lease rolled back, with
+/// foreign keys restored and the write permit free, before the error
+/// returns: the reset is not a task queued behind other blocking work.
+#[test]
+fn failed_offloaded_work_resets_its_lease_before_returning() -> Check {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|e| BackendError::Database(e.to_string()))?;
+    runtime.block_on(async {
+        let options = NativeSqliteOptions {
+            writes: Dispatch::Blocking,
+            ..NativeSqliteOptions::default()
+        };
+        let db = seeded(options).await?.with_write_timeout(Duration::ZERO);
+        let before = foreign_keys(&db).await?;
+        let lease = db.writer().await?;
+        let failed = tx::hold(Dispatch::Blocking, lease, |lease| {
+            let conn = lease.conn()?;
+            exec::script(conn, "PRAGMA foreign_keys = OFF", Vec::new())?;
+            lease.restore_foreign_keys(1);
+            exec::script(lease.conn()?, BEGIN_DELETE, Vec::new())?;
+            // The only blocking thread runs this next, before any reset
+            // the failure might queue.
+            drop(tokio::task::spawn_blocking(|| {
+                std::thread::sleep(Duration::from_millis(300));
+            }));
+            Err::<(), _>(BackendError::Database("failed".into()).into())
+        });
+        assert!(failed.await.is_err());
+        // No wait for the write permit: it must be free already.
+        let lease = db.writer().await?;
+        assert!(lease.conn()?.is_autocommit());
+        drop(lease);
+        assert_eq!(foreign_keys(&db).await?, before);
+        let count = db.fetch_raw(COUNT, Vec::new());
+        assert_eq!(count.await?.rows[0].get("n"), Some(&Value::Int(4)));
+        Ok(())
+    })
+}
+
 #[tokio::test]
 async fn readers_wait_for_a_free_connection_then_time_out() -> Check {
-    let file = std::env::temp_dir().join(format!("siderite-pool-{}.db", std::process::id()));
+    let name = format!("siderite-pool-{}.db", std::process::id());
+    let file = std::env::temp_dir().join(name);
     let url = format!("sqlite://{}?mode=rwc", file.display());
     let options = NativeSqliteOptions {
         readers: 1,
@@ -173,11 +236,9 @@ async fn readers_wait_for_a_free_connection_then_time_out() -> Check {
     let db = NativeSqliteBackend::connect_with(&url, options).await?;
     let held = db.reader().await?;
     let waited = db.fetch_raw("SELECT 1", Vec::new()).await;
-    let message = waited.map(drop).map_err(|e| e.to_string());
-    assert_eq!(
-        message,
-        Err("database error: pool timed out while waiting for an open connection".into())
-    );
+    let timeout = "database error: pool timed out while waiting \
+                   for an open connection";
+    assert_eq!(text(waited), Err(timeout.into()));
     let waiting = tokio::spawn({
         let db = db.clone();
         async move { db.fetch_raw("SELECT 2 AS n", Vec::new()).await }
@@ -201,9 +262,10 @@ async fn invalid_settings_fail_to_connect() {
         readers: 0,
         ..NativeSqliteOptions::default()
     };
-    let result = NativeSqliteBackend::connect_with("sqlite::memory:", none).await;
+    let result = NativeSqliteBackend::connect_with(MEMORY, none).await;
     assert!(matches!(result, Err(BackendError::Connection(_))));
-    let missing = NativeSqliteBackend::connect("sqlite:///nonexistent/dir/app.db").await;
+    let url = "sqlite:///nonexistent/dir/app.db";
+    let missing = NativeSqliteBackend::connect(url).await;
     assert!(matches!(missing, Err(BackendError::Connection(_))));
 }
 
@@ -236,7 +298,7 @@ impl RowSink for Probe {
 }
 
 fn by_id() -> QueryPlan {
-    QueryPlan::from_table("users").order_by(Field::<User, i64>::new("id"), OrderDirection::Asc)
+    QueryPlan::from_table("users").order_by(ID, OrderDirection::Asc)
 }
 
 #[tokio::test]
@@ -255,7 +317,7 @@ async fn fetch_each_hands_over_the_rows_fetch_returns() -> Check {
         db.fetch_each(&by_id(), &mut cells).await?;
         let expected: Vec<_> = fetched
             .iter()
-            .map(|row| vec![row.get("name").cloned(), row.get("age").cloned(), None])
+            .map(|r| vec![r.get("name").cloned(), r.get("age").cloned(), None])
             .collect();
         assert_eq!(cells.taken, expected);
 
@@ -278,7 +340,7 @@ async fn fetch_each_reports_the_first_rejection_and_cell_errors() -> Check {
             ..Probe::default()
         };
         let rejected = db.fetch_each(&by_id(), &mut rejecting).await;
-        assert_eq!(rejected.map_err(|e| e.to_string()), Err("rejected".into()));
+        assert_eq!(text(rejected), Err("rejected".into()));
         assert_eq!(rejecting.rows.len(), 1);
         assert_eq!(db.fetch(&by_id()).await?.rows.len(), 4);
 
@@ -288,15 +350,12 @@ async fn fetch_each_reports_the_first_rejection_and_cell_errors() -> Check {
         )
         .await?;
         let bad = by_id().filter(AGE.eq(99_i64));
-        let fetched = db.fetch(&bad).await.map(drop).map_err(|e| e.to_string());
+        let fetched = text(db.fetch(&bad).await);
         let mut name = Probe {
             take: vec![1],
             ..Probe::default()
         };
-        let each = db
-            .fetch_each(&bad, &mut name)
-            .await
-            .map_err(|e| e.to_string());
+        let each = text(db.fetch_each(&bad, &mut name).await);
         assert!(fetched.as_ref().is_err_and(|e| e.contains("`name`")));
         assert_eq!(each, fetched);
         // Inline, a cell nobody reads is never decoded.

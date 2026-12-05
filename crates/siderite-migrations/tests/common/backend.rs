@@ -1,16 +1,35 @@
-//! Which SQLite backend the SQLite tests run against.
+//! The native backends the migration tests run against.
 //!
-//! Tests build their backend with `TestSqlite::connect(url)`. That is the
-//! native backend when this crate's `sqlite-native` feature is on and
-//! SQLx's otherwise, so `cargo test --features sqlite-native` runs every
-//! SQLite test on the native backend. Mirrors
-//! `siderite-backends/tests/common/backend.rs`; the unit tests and suites
-//! without the rest of `common` include this file alone with `#[path]`.
+//! The unit tests and suites without the rest of `common` include this
+//! file alone with `#[path]`.
 
-/// The SQLite backend under test: `NativeSqliteBackend`.
-#[cfg(feature = "sqlite-native")]
-pub type TestSqlite = siderite_backends::sqlite::native::NativeSqliteBackend;
+use siderite_backends::sqlite;
+use siderite_orm::{Backend, BackendError};
+use std::sync::Arc;
 
-/// The SQLite backend under test: `SqliteBackend` (SQLx).
-#[cfg(not(feature = "sqlite-native"))]
-pub type TestSqlite = siderite_backends::sqlite::SqliteBackend;
+/// The SQLite backend under test.
+pub type TestSqlite = sqlite::native::NativeSqliteBackend;
+
+/// A connected backend, or its connection error.
+#[allow(dead_code, reason = "each test binary uses part of this file")]
+pub type Connected = Result<Arc<dyn Backend>, BackendError>;
+
+/// The PostgreSQL backend on `url`.
+///
+/// # Errors
+/// The backend's connection error.
+#[allow(dead_code, reason = "each test binary uses part of this file")]
+pub async fn connect_postgres(url: &str) -> Connected {
+    use siderite_backends::postgres::native::NativePgBackend;
+    Ok(Arc::new(NativePgBackend::connect(url).await?))
+}
+
+/// The MySQL backend on `url`.
+///
+/// # Errors
+/// The backend's connection error.
+#[allow(dead_code, reason = "each test binary uses part of this file")]
+pub async fn connect_mysql(url: &str) -> Connected {
+    use siderite_backends::mysql::native::NativeMySqlBackend;
+    Ok(Arc::new(NativeMySqlBackend::connect(url).await?))
+}

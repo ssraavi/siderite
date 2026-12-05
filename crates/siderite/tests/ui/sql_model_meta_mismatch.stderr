@@ -1,0 +1,24 @@
+error[E0080]: evaluation panicked: query_as! column type does not match ModelMeta (cast in SQL or add `AS "col: Type"`)
+  --> tests/ui/sql_model_meta_mismatch.rs:48:13
+   |
+48 |       let _ = siderite::query_as!(
+   |  _____________^
+49 | |         Todo,
+50 | |         db = "sqlite_test",
+51 | |         "SELECT id FROM todos WHERE id = ?",
+52 | |         1_i64
+53 | |     );
+   | |_____^ evaluation of `main::_` failed inside this call
+   |
+note: inside `siderite::orm::typed::assert_model_columns`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: $WORKSPACE/crates/siderite-orm/src/typed/model_check.rs
+   |
+   | /                 panic!(
+   | |                     "query_as! column type does not match ModelMeta \
+   | |                      (cast in SQL or add `AS \"col: Type\"`)"
+   | |                 );
+   | |_________________- in this macro invocation

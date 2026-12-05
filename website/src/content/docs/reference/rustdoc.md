@@ -14,12 +14,13 @@ version.
 
 | Crate | rustdoc |
 |---|---|
-| `siderite` | [/api/siderite/](/siderite/api/siderite/) |
+| `siderite-web` (`siderite`) | [/api/siderite/](/siderite/api/siderite/) |
 | `siderite-core` | [/api/siderite_core/](/siderite/api/siderite_core/) |
 | `siderite-validation` | [/api/siderite_validation/](/siderite/api/siderite_validation/) |
 | `siderite-orm` | [/api/siderite_orm/](/siderite/api/siderite_orm/) |
 | `siderite-backends` | [/api/siderite_backends/](/siderite/api/siderite_backends/) |
 | `siderite-macros` | [/api/siderite_macros/](/siderite/api/siderite_macros/) |
+| `siderite-sql-macros` | [/api/siderite_sql_macros/](/siderite/api/siderite_sql_macros/) |
 | `siderite-openapi` | [/api/siderite_openapi/](/siderite/api/siderite_openapi/) |
 | `siderite-migrations` | [/api/siderite_migrations/](/siderite/api/siderite_migrations/) |
 | `siderite-config` | [/api/siderite_config/](/siderite/api/siderite_config/) |

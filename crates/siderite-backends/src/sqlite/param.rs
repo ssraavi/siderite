@@ -1,5 +1,5 @@
-//! How a [`Value`] is stored in SQLite, shared by the SQLx and native
-//! backends so both bind every value the same way.
+//! How a [`Value`] is stored in SQLite, so every statement binds values
+//! the same way.
 
 use siderite_orm::Value;
 use siderite_orm::types::canonical_text;

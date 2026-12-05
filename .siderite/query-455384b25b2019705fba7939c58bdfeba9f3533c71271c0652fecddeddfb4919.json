@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "alias": "sqlite_test",
+  "db": "sqlite",
+  "sql": "UPDATE todos SET done = 1 WHERE done = ?",
+  "schema_fingerprint": "sha256:719a74057e6b35710d98d357e44a9cdebaf8b34d7fe23bb1519e91c5a539b7ff",
+  "describe": {
+    "params": [
+      "unknown"
+    ],
+    "columns": []
+  }
+}
