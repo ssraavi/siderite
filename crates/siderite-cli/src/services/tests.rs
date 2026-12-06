@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use crate::fixtures::{ScratchDir, assert_schema_valid};
+use crate::fixtures::ScratchDir;
+#[cfg(unix)]
+use crate::fixtures::assert_schema_valid;
 
 fn args(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| (*w).to_owned()).collect()

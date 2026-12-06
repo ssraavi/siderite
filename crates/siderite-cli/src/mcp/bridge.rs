@@ -9,7 +9,7 @@
 //! cancelled or times out kills the whole group: cargo, rustc and the
 //! app it started.
 
-use crate::process::{self, Group, KillOnDrop};
+use crate::process;
 use crate::project::ReportFile;
 use crate::report::channel::REPORT_PATH_ENV;
 use serde::Serialize;
@@ -65,7 +65,7 @@ impl Bridge {
     }
 
     /// The same bridge running `cargo` from `program`.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn with_cargo(mut self, program: PathBuf) -> Self {
         self.cargo = program;
         self
@@ -125,21 +125,16 @@ impl Bridge {
             .stdin(Stdio::null())
             .stdout(Stdio::from(std::io::stderr()))
             .stderr(Stdio::from(std::io::stderr()));
-        process::own(&mut command);
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("cannot run cargo: {e}"))?;
+        let spawn_error = |e| format!("cannot run cargo: {e}");
+        let (mut child, guard) = process::spawn(command).map_err(spawn_error)?;
         // Dropping this future (cancel, timeout) kills the whole group.
         // A finished wait disarms it: the leader has been reaped, and
         // signalling that process group could hit a reused id.
-        let mut guard = child.id().map(Group::led_by).map(KillOnDrop::new);
         let status = child
             .wait()
             .await
             .map_err(|e| format!("cannot run cargo: {e}"))?;
-        if let Some(guard) = guard.as_mut() {
-            guard.disarm();
-        }
+        guard.finish();
         let Some(text) = report.read(true) else {
             return Err(format!(
                 "the app exited with {status} without its report (build \

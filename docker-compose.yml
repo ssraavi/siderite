@@ -6,7 +6,9 @@
 #   MYSQL_URL=mysql://root:siderite@127.0.0.1:53306/siderite \
 #   MONGODB_URL='mongodb://127.0.0.1:57017/siderite?directConnection=true' \
 #   REDIS_URL=redis://127.0.0.1:56379/15 \
-#   cargo test --workspace --all-features -- --include-ignored
+#   RABBITMQ_URL='amqp://siderite:siderite@127.0.0.1:55672/%2f' \
+#   cargo test --workspace --all-features -- --include-ignored \
+#     --test-threads=1 --skip failover:: --skip tls_certificate_contracts --skip recovery_child
 #
 # MySQL tests create a database per test, so they connect as root. MongoDB
 # runs as a single-node replica set because the tests use transactions.
@@ -41,11 +43,11 @@ services:
     image: mongo:8
     environment:
       GLIBC_TUNABLES: glibc.pthread.rseq=1
-    command: ["--replSet", "rs0", "--bind_ip_all"]
+    command: ["--replSet", "rs0", "--bind_ip_all", "--setParameter", "enableTestCommands=1"]
     ports: ["127.0.0.1:57017:27017"]
     healthcheck:
       # Initiates the replica set on first run, then reports its health.
-      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: '127.0.0.1:27017'}]}).ok }"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: '127.0.0.1:27017'}]}) }; quit(db.hello().isWritablePrimary ? 0 : 1)"]
       interval: 2s
       retries: 30
 
@@ -56,3 +58,14 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: siderite
+      RABBITMQ_DEFAULT_PASS: siderite
+    ports: ["127.0.0.1:55672:5672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      retries: 20

@@ -107,7 +107,10 @@ async fn sessions_work_end_to_end_without_raw_ids_in_keys() {
         assert!(!keys.contains(raw), "raw id in a cache key");
         assert!(keys.contains(&hash_of(cookie)));
     }
-    assert!(!keys.contains("ada"), "user names are hashed in keys");
+    // Compare whole segments: "ada" is valid hex, so a substring check
+    // fails whenever a random id hash happens to contain it.
+    let raw_user = keys.split(['\n', ':']).any(|part| part == "ada");
+    assert!(!raw_user, "user names are hashed in keys");
     assert!(keys.contains("siderite:session:"));
 }
 

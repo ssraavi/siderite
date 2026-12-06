@@ -66,6 +66,36 @@ async fn tls_certificate_contracts_mongodb() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "mongodb-native")]
+#[tokio::test]
+#[ignore = "run with scripts/test_tls.py disposable verified services"]
+async fn tls_certificate_contracts_mongodb_native() -> TestResult {
+    use mongodb::bson::{Document, doc};
+    use siderite_backends::mongodb::{DataPath, MongoBackend};
+    use siderite_orm::QueryPlan;
+
+    let url = std::env::var("SIDERITE_TLS_MONGO")?;
+    let database = "tls_contract_native";
+    let backend = MongoBackend::connect_native(&url, database).await?;
+    assert_eq!(
+        backend.data_path(),
+        DataPath::Native,
+        "{:?}",
+        backend.native_ineligibility()
+    );
+    let db = backend.database();
+    let items = db.collection::<Document>("items");
+    items.insert_one(doc! { "_id": 1_i64, "n": 42_i64 }).await?;
+    let result = backend.fetch(&QueryPlan::from_table("items")).await;
+    db.drop().await?;
+    let result = result?;
+    assert_eq!(
+        result.rows.first().and_then(|row| row.get("n")),
+        Some(&Value::Int(42))
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "run with scripts/test_tls.py disposable verified services"]
 async fn tls_certificate_contracts() -> TestResult {

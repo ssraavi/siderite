@@ -57,6 +57,8 @@ const TRANSACTION_LEVEL: &str = "SELECT \
     FROM performance_schema.events_transactions_current \
     WHERE thread_id = PS_CURRENT_THREAD_ID()";
 
+#[path = "mysql/codec.rs"]
+mod codec;
 #[path = "mysql/fixture.rs"]
 mod fixture;
 #[path = "mysql/returning.rs"]

@@ -5,8 +5,8 @@
 //! Runs only when `MONGODB_FAILOVER_URL` names such a set (it steps the
 //! primary down, so never point it at a shared deployment), for example
 //! `mongodb://127.0.0.1:27031,127.0.0.1:27032,127.0.0.1:27033/`
-//! `?replicaSet=rs7`; without it the tests return after a note. The native
-//! path must fail no more operations than the driver path and must end up
+//! `?replicaSet=rs7`. The native path must fail no more operations than
+//! the driver path and must end up
 //! on the new primary; inserts (retryable writes) must never be applied
 //! twice.
 
@@ -72,15 +72,13 @@ fn insert_note(title: String) -> WritePlan {
     })
 }
 
-/// The URL of the disposable set, if one is configured.
-fn failover_url() -> Option<String> {
-    let url = std::env::var("MONGODB_FAILOVER_URL")
-        .ok()
-        .filter(|u| u.starts_with("mongodb"));
-    if url.is_none() {
-        eprintln!("failover test skipped: set MONGODB_FAILOVER_URL");
-    }
-    url
+/// Require explicit selection of the disposable replica set.
+fn failover_url() -> String {
+    let url = std::env::var("MONGODB_FAILOVER_URL");
+    url.unwrap_or_else(|err| {
+        let hint = "use a disposable three-member replica set";
+        panic!("MONGODB_FAILOVER_URL: {err}. {hint}");
+    })
 }
 
 /// The current primary's address, once the set has one.
@@ -195,9 +193,7 @@ where
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires MONGODB_FAILOVER_URL (a disposable 3-member set)"]
 async fn native_reads_survive_a_step_down_like_the_driver() {
-    let Some(url) = failover_url() else {
-        return;
-    };
+    let url = failover_url();
     let name = format!("siderite_failover_{}", Uuid::new_v4().simple());
     let setup = MongoBackend::connect(&url, &name).await.unwrap();
     let docs: Vec<Document> = (1..=ITEMS).map(item_doc).collect();
@@ -263,9 +259,7 @@ async fn check_inserts(backend: &MongoBackend, tag: &str, outcome: &Outcome) -> 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires MONGODB_FAILOVER_URL (a disposable 3-member set)"]
 async fn native_writes_survive_a_step_down_like_the_driver() {
-    let Some(url) = failover_url() else {
-        return;
-    };
+    let url = failover_url();
     let name = format!("siderite_failover_{}", Uuid::new_v4().simple());
     let write = |backend: Shared, task: usize, seq: usize| async move {
         let tag = path_tag(&backend);

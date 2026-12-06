@@ -5,8 +5,13 @@
 //! as the SQLx backend binds them; `NULL` is declared with type OID 0, so
 //! the server infers it from context. Rows decode by column type into the
 //! matching variant, sharing one column header per result set.
+//! Network addresses (with prefix length) and enum labels decode as text.
+//! Intervals decode as JSON with signed months, days and microseconds.
+//! Domains use their base type. One-dimensional arrays of network
+//! addresses, intervals and enum labels decode as JSON. Other unmapped
+//! types decode as PostgreSQL wire bytes.
 
-use bytes::BytesMut;
+use bytes::{Buf, BytesMut};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use rust_decimal::Decimal;
 use serde_json::Value as Json;
@@ -160,60 +165,111 @@ impl Cells for DriverCells<'_> {
     }
 }
 
-/// Read the cell at `index` as `Option<T>`, converted with `into`.
-fn get<'r, T: FromSql<'r>>(
-    row: &'r tokio_postgres::Row,
-    index: usize,
-    into: impl FnOnce(T) -> Value,
-) -> Result<Value, String> {
-    row.try_get::<_, Option<T>>(index)
-        .map(|cell| cell.map_or(Value::Null, into))
-        .map_err(|e| e.to_string())
-}
+type WireError = Box<dyn Error + Sync + Send>;
 
-/// A one-dimensional array as a JSON array; `NULL` elements become
-/// JSON `null`.
-fn array<'r, T>(row: &'r tokio_postgres::Row, index: usize) -> Result<Value, String>
+/// A one-dimensional array as a JSON array with JSON null elements.
+fn array<'a, T>(ty: &Type, raw: &'a [u8]) -> Result<Value, WireError>
 where
-    T: FromSql<'r>,
+    T: FromSql<'a>,
     Json: From<T>,
 {
-    get::<Vec<Option<T>>>(row, index, |items| {
-        let items = items
-            .into_iter()
-            .map(|item| item.map_or(Json::Null, Json::from));
-        Value::Json(Json::Array(items.collect()))
+    let items = Vec::<Option<T>>::from_sql(ty, raw)?;
+    let items = items
+        .into_iter()
+        .map(|item| item.map_or(Json::Null, Json::from));
+    Ok(Value::Json(Json::Array(items.collect())))
+}
+
+fn cell(row: &tokio_postgres::Row, index: usize) -> Result<Value, String> {
+    row.try_get::<_, Option<Decoded>>(index)
+        .map(|cell| cell.map_or(Value::Null, |value| value.0))
+        .map_err(|error| error.to_string())
+}
+
+pub(super) fn base_type(mut ty: &Type) -> &Type {
+    while let Kind::Domain(base) = ty.kind() {
+        ty = base;
+    }
+    ty
+}
+
+fn is_extended_scalar(ty: &Type) -> bool {
+    let ty = base_type(ty);
+    matches!(*ty, Type::INET | Type::CIDR | Type::INTERVAL) || matches!(ty.kind(), Kind::Enum(_))
+}
+
+pub(super) fn is_extended_array(ty: &Type) -> bool {
+    matches!(ty.kind(), Kind::Array(member) if is_extended_scalar(member))
+}
+
+struct Decoded(Value);
+
+impl FromSql<'_> for Decoded {
+    fn from_sql(ty: &Type, raw: &[u8]) -> Result<Self, WireError> {
+        decode(base_type(ty), raw).map(Self)
+    }
+
+    fn accepts(_: &Type) -> bool {
+        true
+    }
+}
+
+fn decode(ty: &Type, raw: &[u8]) -> Result<Value, WireError> {
+    Ok(match *ty {
+        Type::BOOL => Value::Bool(bool::from_sql(ty, raw)?),
+        Type::INT2 => Value::Int(i64::from(i16::from_sql(ty, raw)?)),
+        Type::INT4 => Value::Int(i64::from(i32::from_sql(ty, raw)?)),
+        Type::INT8 => Value::Int(i64::from_sql(ty, raw)?),
+        Type::FLOAT4 => Value::Float(f64::from(f32::from_sql(ty, raw)?)),
+        Type::FLOAT8 => Value::Float(f64::from_sql(ty, raw)?),
+        Type::NUMERIC => Value::Decimal(Decimal::from_sql(ty, raw)?),
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => {
+            Value::Text(String::from_sql(ty, raw)?)
+        }
+        Type::BYTEA => Value::Bytes(Vec::<u8>::from_sql(ty, raw)?),
+        Type::UUID => Value::Uuid(Uuid::from_sql(ty, raw)?),
+        Type::DATE => Value::Date(NaiveDate::from_sql(ty, raw)?),
+        Type::TIME => Value::Time(NaiveTime::from_sql(ty, raw)?),
+        Type::TIMESTAMPTZ => Value::Timestamp(DateTime::<Utc>::from_sql(ty, raw)?),
+        Type::TIMESTAMP => Value::Timestamp(NaiveDateTime::from_sql(ty, raw)?.and_utc()),
+        Type::JSON | Type::JSONB => Value::Json(Json::from_sql(ty, raw)?),
+        Type::INT2_ARRAY => array::<i16>(ty, raw)?,
+        Type::INT4_ARRAY => array::<i32>(ty, raw)?,
+        Type::INT8_ARRAY => array::<i64>(ty, raw)?,
+        Type::FLOAT8_ARRAY => array::<f64>(ty, raw)?,
+        Type::BOOL_ARRAY => array::<bool>(ty, raw)?,
+        Type::TEXT_ARRAY | Type::VARCHAR_ARRAY => array::<String>(ty, raw)?,
+        Type::INET | Type::CIDR => {
+            let network = postgres_protocol::types::inet_from_sql(raw)?;
+            let (address, prefix) = (network.addr(), network.netmask());
+            Value::Text(format!("{address}/{prefix}"))
+        }
+        Type::INTERVAL => interval(raw)?,
+        _ if matches!(ty.kind(), Kind::Enum(_)) => {
+            Value::Text(std::str::from_utf8(raw)?.to_owned())
+        }
+        _ if is_extended_array(ty) => {
+            let values = Vec::<Option<Decoded>>::from_sql(ty, raw)?;
+            let values: Vec<_> = values
+                .into_iter()
+                .map(|item| item.map(|value| value.0))
+                .collect();
+            Value::Json(serde_json::to_value(values)?)
+        }
+        _ => Value::Bytes(raw.to_vec()),
     })
 }
 
-/// Decode one cell by its column type.
-fn cell(row: &tokio_postgres::Row, index: usize) -> Result<Value, String> {
-    let ty = row.columns()[index].type_().clone();
-    match ty {
-        Type::BOOL => get(row, index, Value::Bool),
-        Type::INT2 => get(row, index, |v: i16| Value::Int(i64::from(v))),
-        Type::INT4 => get(row, index, |v: i32| Value::Int(i64::from(v))),
-        Type::INT8 => get(row, index, Value::Int),
-        Type::FLOAT4 => get(row, index, |v: f32| Value::Float(f64::from(v))),
-        Type::FLOAT8 => get(row, index, Value::Float),
-        Type::NUMERIC => get(row, index, |v: Decimal| Value::Decimal(v)),
-        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => get(row, index, Value::Text),
-        Type::BYTEA => get(row, index, Value::Bytes),
-        Type::UUID => get(row, index, |v: Uuid| Value::Uuid(v)),
-        Type::DATE => get(row, index, |v: NaiveDate| Value::Date(v)),
-        Type::TIME => get(row, index, |v: NaiveTime| Value::Time(v)),
-        Type::TIMESTAMPTZ => get(row, index, |v: DateTime<Utc>| Value::Timestamp(v)),
-        Type::TIMESTAMP => get(row, index, |v: NaiveDateTime| Value::Timestamp(v.and_utc())),
-        Type::JSON | Type::JSONB => get(row, index, Value::Json),
-        Type::INT2_ARRAY => array::<i16>(row, index),
-        Type::INT4_ARRAY => array::<i32>(row, index),
-        Type::INT8_ARRAY => array::<i64>(row, index),
-        Type::FLOAT8_ARRAY => array::<f64>(row, index),
-        Type::BOOL_ARRAY => array::<bool>(row, index),
-        Type::TEXT_ARRAY | Type::VARCHAR_ARRAY => array::<String>(row, index),
-        other => Err(format!(
-            "unsupported PostgreSQL type {}",
-            other.name().to_uppercase()
-        )),
+fn interval(mut raw: &[u8]) -> Result<Value, WireError> {
+    if raw.len() != 16 {
+        return Err("invalid PostgreSQL interval length".into());
     }
+    let microseconds = raw.get_i64();
+    let days = raw.get_i32();
+    let months = raw.get_i32();
+    Ok(Value::Json(serde_json::json!({
+        "months": months,
+        "days": days,
+        "microseconds": microseconds,
+    })))
 }

@@ -4,11 +4,12 @@
 //! straight from a table is `NOT NULL` when `pg_attribute.attnotnull` says
 //! so and no outer join can null it; expressions are nullable.
 
+use super::codec::{base_type, is_extended_array};
 use crate::sql_text::has_outer_join;
 use siderite_orm::typed::{ColumnInfo, Describe, Kind, SchemaHasher};
 use std::collections::HashSet;
 use tokio_postgres::Client;
-use tokio_postgres::types::Type;
+use tokio_postgres::types::{Kind as PgKind, Type};
 
 /// `NOT NULL` flags of table columns, by `(table OID, attribute number)`.
 const NOT_NULL: &str = "SELECT t.r::int8, t.n::int2 \
@@ -54,7 +55,7 @@ pub(super) async fn describe(
             let origin = column.table_oid().zip(column.column_id());
             ColumnInfo {
                 name: column.name().to_owned(),
-                kind: kind_of(column.type_()),
+                kind: result_kind(column.type_()),
                 nullable: !origin.is_some_and(|o| required.contains(&o)),
             }
         })
@@ -65,7 +66,7 @@ pub(super) async fn describe(
     })
 }
 
-/// The value family of a PostgreSQL type, as the backend decodes it.
+/// The value family of a PostgreSQL type used for parameter inference.
 fn kind_of(ty: &Type) -> Kind {
     match *ty {
         Type::BOOL => Kind::Bool,
@@ -88,6 +89,22 @@ fn kind_of(ty: &Type) -> Kind {
         | Type::TEXT_ARRAY
         | Type::VARCHAR_ARRAY => Kind::Json,
         _ => Kind::Unknown,
+    }
+}
+
+/// Extra decode mappings are result-only. Parameter binding still uses the
+/// types declared by the ORM values.
+fn result_kind(ty: &Type) -> Kind {
+    let ty = base_type(ty);
+    match *ty {
+        Type::INET | Type::CIDR => Kind::Text,
+        Type::INTERVAL => Kind::Json,
+        _ if matches!(ty.kind(), PgKind::Enum(_)) => Kind::Text,
+        _ if is_extended_array(ty) => Kind::Json,
+        _ => match kind_of(ty) {
+            Kind::Unknown => Kind::Bytes,
+            kind => kind,
+        },
     }
 }
 

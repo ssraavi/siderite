@@ -2,12 +2,16 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::checks::{FRAMEWORK_MSRV, address_check, rustc_check};
+#[cfg(unix)]
+use super::checks::FRAMEWORK_MSRV;
+use super::checks::{address_check, rustc_check};
 use super::*;
 use crate::fixtures::{ScratchDir, block_on};
+#[cfg(unix)]
 use serde_json::Value;
 use std::path::Path;
 
+#[cfg(unix)]
 const SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../docs/schemas/cli-report-v1.json"

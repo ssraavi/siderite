@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- **CLI.** On macOS, delayed filesystem notifications for unchanged
+  startup files no longer trigger extra `siderite dev` rebuilds.
+- **Typed SQL.** Compile-time `query_as!` model mismatches point directly
+  to the query invocation.
+
 ### Removed
 - **Backends:** SQLx and the SQLx-based `SqliteBackend`, `PgBackend` and
   `MySqlBackend`, with `connection_init::ConnectionInit`, the `from_pool`
@@ -28,11 +34,10 @@
   plus an idle stack checked out in the calling task, `maxPoolSize`
   connections (default 10) opened on demand with `TCP_NODELAY` and reused
   buffers, a bounded wait (`waitQueueTimeoutMS`, default 30 s). Eligibility
-  is decided once at connect: plain `mongodb://` without TLS, credentials,
-  `loadBalanced` or a non-primary read preference, and a writable
-  MongoDB 5.0+ primary found with `hello` from the seed list (honouring
-  `replicaSet`, `connectTimeoutMS`, `directConnection`); otherwise the
-  backend silently uses the driver (`data_path()`,
+  is decided at connect. The pool supports verified TLS, SCRAM-SHA-256
+  and load-balanced endpoints. It finds a writable MongoDB 5.0+ server
+  with `hello` from the seed list and requires a router for non-primary
+  read preferences. Ineligible connections use the driver (`data_path()`,
   `native_ineligibility()`). Transactions, `raw_command` and indexes
   always use the driver (writes: see the next entry). Server errors map to the same
   `BackendError` as on the driver path; network errors and "not primary" /
@@ -75,6 +80,12 @@
   neither path failed a write or applied one twice.
 
 ### Changed
+- **ORM codecs.** Native PostgreSQL reads `INET`, `CIDR` and enum
+  labels as text, intervals and one-dimensional arrays of these types as
+  JSON, domains through their base types, and unmapped types as wire
+  bytes. Reading a network result as `IpAddr` returns the address alone.
+  Native MySQL returns negative and multi-day `TIME` results as signed
+  text. Typed SQL can select `CAST(column AS CHAR)` for duration columns.
 - **ORM (MongoDB):** reads decode each result document straight from the
   raw BSON of the server's reply: `MongoBackend` and its transactions
   implement `Executor::fetch_each`, so `QuerySet::all`/`get` hand every

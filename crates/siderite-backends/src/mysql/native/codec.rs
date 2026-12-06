@@ -120,7 +120,9 @@ pub(super) fn describe(statement: &mysql_async::Statement) -> Describe {
     }
 }
 
-/// The value family a column decodes to, as [`decode_cell`] decodes it.
+/// The value family a column normally decodes to. TIME metadata describes
+/// the column as a clock time even when individual values are durations.
+/// Cast TIME to CHAR in typed queries that can return durations.
 fn kind_of(column: &Column) -> Kind {
     use ColumnType::*;
     match column.column_type() {
@@ -199,15 +201,29 @@ fn decode_cell(column: &Column, cell: Wire) -> Result<Value, String> {
             let (date, time) = datetime(cell)?;
             Ok(Value::Timestamp(date.and_time(time).and_utc()))
         }
-        MYSQL_TYPE_TIME => match cell {
-            Wire::Time(false, 0, h, m, s, micros) => {
-                let clock = time(h, m, s, micros)?;
-                Ok(Value::Time(clock))
-            }
-            _ => Err("MySQL duration is not a clock time".into()),
-        },
+        MYSQL_TYPE_TIME => decode_time(cell),
         other => Err(format!("unsupported MySQL type {other:?}")),
     }
+}
+
+/// Keep clock times typed and return other TIME values as signed text with
+/// total hours and, when present, six fractional digits.
+fn decode_time(cell: Wire) -> Result<Value, String> {
+    let Wire::Time(negative, days, h, m, s, micros) = cell else {
+        return Err("invalid native MySQL time cell".into());
+    };
+    let clock = time(h, m, s, micros)?;
+    if days == 0 && !negative {
+        return Ok(Value::Time(clock));
+    }
+    let sign = if negative { "-" } else { "" };
+    let hours = u64::from(days) * 24 + u64::from(h);
+    let duration = if micros == 0 {
+        format!("{sign}{hours:02}:{m:02}:{s:02}")
+    } else {
+        format!("{sign}{hours:02}:{m:02}:{s:02}.{micros:06}")
+    };
+    Ok(Value::Text(duration))
 }
 
 fn integer(cell: Wire) -> Result<i64, String> {
@@ -253,6 +269,9 @@ fn datetime(cell: Wire) -> Result<(NaiveDate, NaiveTime), String> {
 }
 
 fn time(h: u8, m: u8, s: u8, micros: u32) -> Result<NaiveTime, String> {
+    if micros >= 1_000_000 {
+        return Err(invalid_time());
+    }
     let (h, m, s) = (u32::from(h), u32::from(m), u32::from(s));
     NaiveTime::from_hms_micro_opt(h, m, s, micros).ok_or_else(invalid_time)
 }

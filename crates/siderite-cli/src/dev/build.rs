@@ -4,7 +4,7 @@
 
 use crate::cargo_msg::{self, Artifact, CargoMessage, CompilerDiagnostic};
 use crate::error::CliError;
-use crate::process::{self, Group, KillOnDrop};
+use crate::process;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -45,18 +45,15 @@ pub(crate) async fn build(spec: &BuildSpec) -> Result<Built, CliError> {
         .current_dir(&spec.dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped());
-    process::own(&mut command);
     if let Some(bin) = &spec.bin {
         command.arg("--bin").arg(bin);
     }
     if spec.release {
         command.args(["--release", "--locked"]);
     }
-    let mut child = command
-        .spawn()
+    let (mut child, guard) = process::spawn(command)
         .map_err(|err| crate::workspace::spawn_error("cargo build", &err))?;
     // Dropping this future (shutdown) kills cargo and its rustc children.
-    let mut guard = child.id().map(|pid| KillOnDrop::new(Group::led_by(pid)));
     let mut exes = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         let mut lines = BufReader::new(stdout).lines();
@@ -72,9 +69,7 @@ pub(crate) async fn build(spec: &BuildSpec) -> Result<Built, CliError> {
         .wait()
         .await
         .map_err(|err| CliError::Io(format!("cargo build: {err}")))?;
-    if let Some(guard) = guard.as_mut() {
-        guard.disarm();
-    }
+    guard.finish();
     if !status.success() {
         return Ok(Built::Failed);
     }

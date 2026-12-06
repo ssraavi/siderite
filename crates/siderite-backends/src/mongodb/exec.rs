@@ -93,8 +93,11 @@ impl MongoBackend {
     /// `OP_MSG` path (feature `mongodb-native`; writes are retryable as on
     /// the driver path).
     ///
-    /// The native pool supports verified TLS, SCRAM-SHA-256, and
-    /// load-balanced endpoints. A non-primary read preference requires a
+    /// The native pool supports verified TLS (including `tlsCAFile`),
+    /// SCRAM-SHA-256 credentials and load-balanced endpoints. It tries
+    /// SCRAM-SHA-256 when a username and password are supplied without a
+    /// mechanism. Other mechanisms use the driver path.
+    /// A non-primary read preference requires a
     /// router on the native path. The pool needs a writable MongoDB 5.0+
     /// server reachable from the seed list. If it cannot open, the backend
     /// uses the driver for everything; [`data_path`](Self::data_path)

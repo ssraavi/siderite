@@ -73,9 +73,9 @@ Rules for `isolated`:
 
 Because every test rolls back, tests can share one database and still run independently. Tests that need commits (for example `on_commit` hooks) should use a fresh `sqlite_memory()` each.
 
-## Live database tests
+## Live database and queue tests
 
-The suites for PostgreSQL, MySQL, MongoDB and Redis are gated: each test skips itself (and prints why) when its URL variable is unset or does not name the right scheme. [`docker-compose.yml`](../docker-compose.yml) at the repository root starts all four on offset host ports so they do not collide with local servers.
+Live tests use explicit service URLs and run in the live CI suite. [`docker-compose.yml`](../docker-compose.yml) starts disposable PostgreSQL, MySQL, MongoDB, Redis and RabbitMQ services on offset host ports.
 
 ```bash
 docker compose up -d --wait
@@ -83,7 +83,9 @@ DATABASE_URL=postgres://siderite:siderite@127.0.0.1:55432/siderite \
 MYSQL_URL=mysql://root:siderite@127.0.0.1:53306/siderite \
 MONGODB_URL='mongodb://127.0.0.1:57017/siderite?directConnection=true' \
 REDIS_URL=redis://127.0.0.1:56379/15 \
-cargo test --workspace --all-features -- --include-ignored
+RABBITMQ_URL='amqp://siderite:siderite@127.0.0.1:55672/%2f' \
+cargo test --workspace --all-features -- --include-ignored --test-threads=1 \
+  --skip failover:: --skip tls_certificate_contracts --skip recovery_child
 docker compose down
 ```
 
@@ -93,6 +95,15 @@ docker compose down
 | `MYSQL_URL` (or `DATABASE_URL`) | MySQL (`mysql:8.4`) | connect as **root**: the tests create one database per test |
 | `MONGODB_URL` | MongoDB (`mongo:8`) | runs as a **single-node replica set** (`rs0`, initiated by the health check) because the tests use transactions |
 | `REDIS_URL` | Redis (`redis:7-alpine`) | must select database 15 (the tests refuse anything else); they delete only their own key prefix |
+| `RABBITMQ_URL` | RabbitMQ (`rabbitmq:4-alpine`) | the task queue test creates and deletes a unique durable queue |
+
+CI provisions a separate three-member MongoDB replica set for the failover tests. On a Linux Docker host, run `bash scripts/start_mongo_failover.sh`, then run:
+
+```bash
+MONGODB_FAILOVER_URL='mongodb://127.0.0.1:27031,127.0.0.1:27032,127.0.0.1:27033/?replicaSet=rs7' \
+cargo test -p siderite-backends --all-features --test mongodb failover:: -- --ignored --test-threads=1
+docker rm -f siderite-failover-{27031,27032,27033}
+```
 
 The credentials in the compose file are for local testing only. See [BACKENDS.md](BACKENDS.md) for the live-test status of each backend.
 

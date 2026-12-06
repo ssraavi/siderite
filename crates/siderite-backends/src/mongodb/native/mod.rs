@@ -498,6 +498,8 @@ mod tests {
         assert_eq!(defaults.max_connections, DEFAULT_MAX_CONNECTIONS);
         assert_eq!(defaults.wait_timeout, DEFAULT_WAIT_TIMEOUT);
         assert_eq!(defaults.connect.connect_timeout, DEFAULT_CONNECT_TIMEOUT);
+        let password_uri = spec("mongodb://u:p@a").await.unwrap();
+        assert!(password_uri.connect.auth.is_some());
         assert!(
             spec("mongodb://a/?tls=true")
                 .await
@@ -522,6 +524,25 @@ mod tests {
             "mongodb://a/?tls=true&tlsAllowInvalidCertificates=true",
         ] {
             assert!(spec(url).await.is_err(), "{url}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "run with scripts/test_tls.py disposable verified services"]
+    async fn tls_certificate_contracts_native_socket() {
+        let url = std::env::var("SIDERITE_TLS_MONGO").unwrap();
+        let ca = std::env::var("SIDERITE_TLS_CA").unwrap();
+        let wrong = std::env::var("SIDERITE_TLS_WRONG_CA").unwrap();
+        for invalid in [
+            url.replace("localhost", "127.0.0.1"),
+            url.replace(&ca, &wrong),
+        ] {
+            let spec = spec(&invalid).await.unwrap();
+            let result = conn::Conn::open(&spec.seeds[0], &spec.connect, None);
+            assert!(matches!(
+                result.await,
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidData
+            ));
         }
     }
 

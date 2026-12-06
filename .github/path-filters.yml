@@ -4,6 +4,7 @@ rust:
   - "**/*.rs"
   - "**/Cargo.toml"
   - Cargo.lock
+  - docker-compose.yml
   - clippy.toml
   - deny.toml
   - rustfmt.toml

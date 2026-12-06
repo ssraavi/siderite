@@ -154,7 +154,7 @@ impl Supervisor {
     async fn swap(&mut self, exe: &std::path::Path) -> Result<(), CliError> {
         self.stop().await;
         let exe = runnable(exe)?;
-        let app = App::start(&exe, &self.args, &self.spec.dir)?;
+        let app = App::start(&exe, &self.args, &self.spec.dir).await?;
         log(&format!("started (pid {})", app.pid()));
         self.app = Some(app);
         Ok(())

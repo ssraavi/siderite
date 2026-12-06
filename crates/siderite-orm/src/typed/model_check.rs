@@ -41,8 +41,9 @@ pub trait NoModelMeta {
 impl<T> NoModelMeta for ModelSlot<T> {}
 
 /// Validate `cols` against `meta` in `const` evaluation (`cargo check`
-/// and builds).
+/// and builds). Panics point to the macro invocation.
 #[doc(hidden)]
+#[track_caller]
 pub const fn assert_model_columns(
     meta: &'static ModelMeta,
     // Described SQL columns.

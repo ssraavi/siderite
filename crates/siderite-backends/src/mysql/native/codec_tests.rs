@@ -29,10 +29,9 @@ fn unsigned_range_and_boolean_metadata() -> Result<(), Error> {
 fn clock_and_date_representability() {
     let clock = Column::new(ColumnType::MYSQL_TYPE_TIME);
     for wire in [
-        Wire::Time(true, 0, 1, 0, 0, 0),
-        Wire::Time(false, 1, 0, 0, 0, 0),
         Wire::Time(false, 0, 24, 0, 0, 0),
         Wire::Time(false, 0, 0, 0, 0, 1_000_000),
+        Wire::Time(true, 1, 0, 0, 59, 1_000_000),
     ] {
         assert!(decode_cell(&clock, wire).is_err());
     }
@@ -40,6 +39,22 @@ fn clock_and_date_representability() {
     assert!(decode_cell(&date, Wire::Date(0, 0, 0, 0, 0, 0, 0)).is_err());
     assert!(encode(Value::Date(NaiveDate::MIN)).is_err());
     assert!(encode(Value::Date(NaiveDate::MAX)).is_err());
+}
+
+#[test]
+fn durations_keep_their_sign_total_hours_and_fraction() -> Check {
+    let column = Column::new(ColumnType::MYSQL_TYPE_TIME);
+    for (wire, expected) in [
+        (Wire::Time(true, 0, 1, 2, 3, 4), "-01:02:03.000004"),
+        (Wire::Time(false, 1, 0, 0, 0, 0), "24:00:00"),
+        (Wire::Time(false, 34, 22, 59, 59, 0), "838:59:59"),
+    ] {
+        assert_eq!(
+            decode_cell(&column, wire).map_err(Error::other)?,
+            Value::Text(expected.into()),
+        );
+    }
+    Ok(())
 }
 
 #[test]

@@ -254,7 +254,10 @@ async fn a_cancelled_call_gets_no_answer() {
 mod project {
     use super::*;
     use crate::fixtures::ScratchDir;
-    use crate::mcp::bridge::{Bridge, fingerprint};
+    #[cfg(unix)]
+    use crate::mcp::bridge::Bridge;
+    use crate::mcp::bridge::fingerprint;
+    #[cfg(unix)]
     use std::sync::Arc;
 
     /// A `cargo` that writes a fixed context as the app would, prints
@@ -365,12 +368,18 @@ mod project {
 }
 
 mod checks_and_live {
+    #[cfg(unix)]
     use super::*;
+    #[cfg(unix)]
     use crate::fixtures::ScratchDir;
+    #[cfg(unix)]
     use crate::mcp::bridge::Bridge;
     use crate::mcp::parse;
+    #[cfg(unix)]
     use crate::mcp::tools::{self, App};
+    #[cfg(unix)]
     use std::path::Path;
+    #[cfg(unix)]
     use std::sync::Arc;
 
     fn words(list: &[&str]) -> Vec<String> {

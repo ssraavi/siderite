@@ -1,4 +1,7 @@
 //! Verified TLS for the native connection pool.
+//!
+//! The workspace enables MongoDB's Rustls integration, whose
+//! `TlsOptions` has no programmatic hostname verification override.
 
 use mongodb::options::TlsOptions;
 use rustls::pki_types::pem::{Error as PemError, PemObject};

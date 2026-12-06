@@ -564,7 +564,8 @@ impl App {
         Ok((crate::RouterService::from_root(router), lifespan))
     }
 
-    /// Serve until Ctrl-C or Unix SIGTERM, then drain and clean up resources.
+    /// Serve until an OS shutdown signal, then drain and clean up resources.
+    /// Listens for Ctrl-C, Unix SIGTERM and Windows console events.
     ///
     /// Args:
     ///     addr: Address to bind.
@@ -671,7 +672,37 @@ async fn shutdown_signal() {
             }
         }
     };
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let terminate = windows_shutdown_signal();
+    #[cfg(not(any(unix, windows)))]
     let terminate = std::future::pending::<()>();
     tokio::select! { _ = interrupt => {}, _ = terminate => {} }
+}
+
+#[cfg(windows)]
+async fn windows_shutdown_signal() {
+    use tokio::signal::windows as console;
+
+    macro_rules! listen {
+        ($handler:ident) => {
+            async {
+                match console::$handler() {
+                    Ok(mut signal) => {
+                        signal.recv().await;
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, signal = stringify!($handler),
+                            "cannot listen for Windows console event");
+                        std::future::pending::<()>().await;
+                    }
+                }
+            }
+        };
+    }
+    tokio::select! {
+        _ = listen!(ctrl_break) => {}
+        _ = listen!(ctrl_close) => {}
+        _ = listen!(ctrl_logoff) => {}
+        _ = listen!(ctrl_shutdown) => {}
+    }
 }

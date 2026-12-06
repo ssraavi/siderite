@@ -4,22 +4,30 @@
 //! On Unix each child leads a new process group, so everything it spawns
 //! (rustc under cargo, workers under the app) is stopped with it, and a
 //! terminal Ctrl-C reaches only `siderite`, which then stops the groups
-//! itself. On other platforms only the direct child can be stopped, and
-//! only by force.
+//! itself. Windows uses Job Objects to contain child process trees.
 
 use crate::error::CliError;
+#[cfg(not(windows))]
+use std::io;
+#[cfg(not(windows))]
 use std::path::Path;
+#[cfg(not(windows))]
 use std::process::{ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(windows))]
+use std::time::Instant;
+#[cfg(not(windows))]
 use tokio::process::{Child, Command};
 
 /// How long to wait for a killed group's members to disappear.
 const GONE_BOUND: Duration = Duration::from_secs(2);
 
+#[cfg(not(windows))]
 /// A process group led by a child we started (Unix), else just the child.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Group(u32);
 
+#[cfg(not(windows))]
 impl Group {
     /// The group led by `pid`.
     pub(crate) const fn led_by(pid: u32) -> Self {
@@ -100,47 +108,59 @@ fn live_member(stat: &str, pgid: u32) -> bool {
     state != "Z" && state != "X" && pgrp == Some(pgid)
 }
 
+#[cfg(not(windows))]
 #[derive(Debug, Clone, Copy)]
 enum Signal {
     Term,
     Kill,
 }
 
-/// Put `command` in a new process group (Unix) and tie the child's
-/// lifetime to its handle.
-pub(crate) fn own(command: &mut Command) {
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::{App, spawn};
+
+/// Spawn with a guard that cleans up the process tree if work is cancelled.
+#[cfg(not(windows))]
+pub(crate) fn spawn(mut command: Command) -> io::Result<(Child, KillOnDrop)> {
     command.kill_on_drop(true);
     #[cfg(unix)]
     command.process_group(0);
+    let child = command.spawn()?;
+    let group = child.id().map(Group::led_by);
+    Ok((child, KillOnDrop(group)))
 }
 
 type Started = Result<App, CliError>;
 
 /// A running application process.
+#[cfg(not(windows))]
 #[derive(Debug)]
 pub(crate) struct App {
     child: Child,
-    group: Group,
+    group: KillOnDrop,
     pid: u32,
 }
 
+#[cfg(not(windows))]
 impl App {
     /// Start `exe args` in `dir`, inheriting stdout and stderr.
     ///
     /// Errors:
     ///   [`CliError::Io`] when the program cannot be started.
-    pub(crate) fn start(exe: &Path, args: &[String], dir: &Path) -> Started {
+    pub async fn start(exe: &Path, args: &[String], dir: &Path) -> Started {
         let mut command = Command::new(exe);
         command.args(args).current_dir(dir).stdin(Stdio::null());
-        own(&mut command);
-        let child = command
-            .spawn()
-            .map_err(|err| crate::fsio::io_error("start", exe, &err))?;
+        let io_error = |err| crate::fsio::io_error("start", exe, &err);
+        let (child, guard) = spawn(command).map_err(io_error)?;
         let pid = child
             .id()
             .ok_or_else(|| CliError::Io("the app exited at once".into()))?;
-        let group = Group::led_by(pid);
-        Ok(Self { child, group, pid })
+        Ok(Self {
+            child,
+            group: guard,
+            pid,
+        })
     }
 
     /// The process id.
@@ -159,8 +179,11 @@ impl App {
     pub(crate) async fn stop(mut self, grace: Duration) -> Stopped {
         let how = if let Ok(Some(_)) = self.child.try_wait() {
             Stopped::AlreadyExited
-        } else if self.group.terminate()
-            && tokio::time::timeout(grace, self.child.wait()).await.is_ok()
+        } else if self.group.0.is_some_and(Group::terminate)
+            && matches!(
+                tokio::time::timeout(grace, self.child.wait()).await,
+                Ok(Ok(_))
+            )
         {
             Stopped::Graceful
         } else {
@@ -169,8 +192,10 @@ impl App {
             Stopped::Killed
         };
         // Members the app started must not outlive it.
-        self.group.kill();
-        self.group.gone().await;
+        if let Some(group) = self.group.0.take() {
+            group.kill();
+            group.gone().await;
+        }
         how
     }
 }
@@ -180,29 +205,27 @@ impl App {
 pub(crate) enum Stopped {
     /// It had already exited.
     AlreadyExited,
-    /// It exited within the grace period after SIGTERM.
+    /// It exited within the grace period after the shutdown signal.
     Graceful,
     /// It was killed after the grace period (or could not be asked).
     Killed,
 }
 
-/// Kills a group when dropped before [`Self::disarm`] (a cancelled
+/// Kills a group when dropped before [`Self::finish`] (a cancelled
 /// build must not leave rustc running).
+#[cfg(not(windows))]
 #[derive(Debug)]
 pub(crate) struct KillOnDrop(Option<Group>);
 
+#[cfg(not(windows))]
 impl KillOnDrop {
-    /// Guard `group`.
-    pub(crate) const fn new(group: Group) -> Self {
-        Self(Some(group))
-    }
-
     /// The work finished; do nothing on drop.
-    pub(crate) fn disarm(&mut self) {
+    pub(crate) fn finish(mut self) {
         self.0 = None;
     }
 }
 
+#[cfg(not(windows))]
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
         if let Some(group) = self.0.take() {

@@ -157,6 +157,13 @@ jobs:
       redis:
         image: redis:7-alpine
         ports: ["6379:6379"]
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: siderite
+          RABBITMQ_DEFAULT_PASS: siderite
+        ports: ["5672:5672"]
+        options: --health-cmd "rabbitmq-diagnostics -q check_running" --health-interval 5s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,9 +206,22 @@ jobs:
           MYSQL_URL: mysql://root:siderite@127.0.0.1:3306/siderite
           MONGODB_URL: mongodb://127.0.0.1:27017/siderite?directConnection=true
           REDIS_URL: redis://127.0.0.1:6379/15
+          RABBITMQ_URL: amqp://siderite:siderite@127.0.0.1:5672/%2f
         run: >-
           cargo test --workspace --all-features --locked -- --include-ignored
           --test-threads=1 --skip tls_certificate_contracts --skip recovery_child
+          --skip failover::
+      - name: Start three-member MongoDB replica set
+        id: failover
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: bash scripts/start_mongo_failover.sh
+      - name: Run MongoDB failover tests
+        if: ${{ !cancelled() && steps.failover.outcome == 'success' }}
+        env:
+          MONGODB_FAILOVER_URL: mongodb://127.0.0.1:27031,127.0.0.1:27032,127.0.0.1:27033/?replicaSet=rs7
+        run: >-
+          cargo test -p siderite-backends --all-features --locked
+          --test mongodb failover:: -- --ignored --test-threads=1
       - name: Verify TLS against owned disposable services
         if: ${{ !cancelled() && steps.live.outcome == 'success' }}
         run: python3 scripts/test_tls.py
@@ -250,6 +270,22 @@ jobs:
           if-no-files-found: ignore
       - if: always()
         run: rm -rf target/tests
+
+  windows-process:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: windows-process
+      - run: >-
+          cargo test -p siderite-cli --lib --features mcp --locked
+          process::windows
 
   msrv:
     needs: changes
@@ -310,6 +346,7 @@ jobs:
       - lint
       - test
       - journey
+      - windows-process
       - msrv
       - deny
       - python

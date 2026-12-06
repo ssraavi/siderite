@@ -22,6 +22,10 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+#[cfg(target_os = "macos")]
+#[path = "watch_startup.rs"]
+mod startup;
+
 /// Quiet period that ends a burst of relevant events.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(150);
 
@@ -107,8 +111,12 @@ impl Inputs {
     /// Whether a change to `path` is a change of an input.
     pub(crate) fn matches(&self, path: &Path) -> bool {
         let path = canonical(path);
+        self.matches_canonical(&path)
+    }
+
+    fn matches_canonical(&self, path: &Path) -> bool {
         let in_dir = path.parent().is_some_and(|d| self.dirs.contains(d));
-        self.files.contains(&path) || in_dir
+        self.files.contains(path) || in_dir
     }
 }
 
@@ -162,7 +170,11 @@ fn canonical(path: &Path) -> PathBuf {
         .find_map(|dir| {
             let found = dir.canonicalize().ok()?;
             let rest = path.strip_prefix(dir).ok()?;
-            Some(found.join(rest))
+            if rest.as_os_str().is_empty() {
+                Some(found)
+            } else {
+                Some(found.join(rest))
+            }
         })
         .unwrap_or_else(|| path.to_path_buf())
 }
@@ -211,6 +223,8 @@ pub(crate) struct Watch {
     watcher: RecommendedWatcher,
     watched: BTreeSet<PathBuf>,
     raw: mpsc::UnboundedReceiver<notify::Result<notify::Event>>,
+    #[cfg(target_os = "macos")]
+    startup: Option<startup::Snapshot>,
 }
 
 impl Watch {
@@ -227,12 +241,18 @@ impl Watch {
             watcher,
             watched: BTreeSet::new(),
             raw,
+            #[cfg(target_os = "macos")]
+            startup: None,
         })
     }
 
     /// Watch exactly the directories of `inputs`. Directories that cannot
     /// be watched are reported once and skipped.
     pub(crate) fn set(&mut self, inputs: &Inputs) {
+        #[cfg(target_os = "macos")]
+        self.startup
+            .get_or_insert_with(|| startup::Snapshot::capture(inputs));
+
         let wanted = inputs.watch_dirs();
         for gone in self.watched.difference(&wanted) {
             let _ = self.watcher.unwatch(gone);
@@ -259,12 +279,35 @@ impl Watch {
         self.watched = watched;
     }
 
+    fn is_change(&self, event: &Raw, inputs: &Inputs) -> bool {
+        relevant(event, inputs) && !self.is_startup_replay(event, inputs)
+    }
+
+    /// A queued pre-watch write to a file unchanged since startup.
+    #[cfg(target_os = "macos")]
+    fn is_startup_replay(&self, event: &Raw, inputs: &Inputs) -> bool {
+        let Some(startup) = &self.startup else {
+            return false;
+        };
+        matches!(
+            event,
+            Ok(event) if !event.need_rescan()
+                && startup.is_replay(event, inputs)
+        )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[allow(clippy::unused_self)]
+    fn is_startup_replay(&self, _: &Raw, _: &Inputs) -> bool {
+        false
+    }
+
     /// Wait for the next relevant change and the quiet period after it.
     /// `None` when the watcher has stopped.
     pub(crate) async fn changed(&mut self, inputs: &Inputs) -> Option<Event> {
         loop {
             let event = self.raw.recv().await?;
-            if relevant(&event, inputs) {
+            if self.is_change(&event, inputs) {
                 break;
             }
         }
@@ -275,7 +318,7 @@ impl Watch {
         loop {
             let deadline = quiet.min(started + MAX_BURST);
             match tokio::time::timeout_at(deadline, self.raw.recv()).await {
-                Ok(Some(event)) if relevant(&event, inputs) => {
+                Ok(Some(event)) if self.is_change(&event, inputs) => {
                     quiet = Instant::now() + DEBOUNCE;
                 }
                 Ok(Some(_)) => {}

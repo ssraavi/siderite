@@ -12,6 +12,13 @@ categories.workspace = true
 [lints]
 workspace = true
 
+[features]
+task-redis = [
+    "dep:redis", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots",
+    "dep:rustls",
+]
+task-rabbitmq = ["dep:lapin"]
+
 [dependencies]
 siderite-openapi.workspace = true
 siderite-orm.workspace = true
@@ -29,6 +36,11 @@ http-body.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+lapin = { workspace = true, optional = true }
+redis = { workspace = true, optional = true }
+# Enable Rustls's ring provider for Redis TLS. If another dependency also
+# enables aws-lc-rs, the application must select a process-default provider.
+rustls = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

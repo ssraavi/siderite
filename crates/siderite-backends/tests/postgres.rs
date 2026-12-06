@@ -501,3 +501,56 @@ async fn arrays_keep_null_elements() {
     );
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit DATABASE_URL and an isolated live service"]
+async fn network_interval_enum_and_opaque_cells() {
+    use serde_json::json;
+    use siderite_orm::typed::{Introspect, Kind};
+
+    let t = TestDb::open().await.unwrap();
+    let ddl = "CREATE TYPE mood AS ENUM ('déjà vu'); \
+               CREATE DOMAIN ip_network AS inet";
+    t.db.execute_script(ddl).await.unwrap();
+    let sql = "SELECT '192.0.2.123/24'::ip_network AS host, \
+               '2001:db8::/32'::cidr AS net, \
+               interval '2 mons -3 days 00:00:00.000004' AS span, \
+               'déjà vu'::mood AS label, NULL::mood AS missing, \
+               point(2, 3) AS opaque, \
+               ARRAY['192.0.2.123', NULL]::ip_network[] AS hosts, \
+               ARRAY['2001:db8::/32']::cidr[] AS nets, \
+               ARRAY[interval '1 mon', NULL] AS spans, \
+               ARRAY['déjà vu', NULL]::mood[] AS labels";
+    let result = t.db.raw_sql(sql, vec![]).await.unwrap();
+    let row = &result.rows[0];
+    assert_eq!(row.get("host"), Some(&Value::Text("192.0.2.123/24".into())));
+    let host = std::net::IpAddr::from([192, 0, 2, 123]);
+    assert_eq!(row.get_as::<std::net::IpAddr>("host").unwrap(), host);
+    assert_eq!(row.get("net"), Some(&Value::Text("2001:db8::/32".into())));
+    let span = json!({"months": 2, "days": -3, "microseconds": 4});
+    assert_eq!(row.get("span"), Some(&Value::Json(span)));
+    assert_eq!(row.get("label"), Some(&Value::Text("déjà vu".into())));
+    assert_eq!(row.get("missing"), Some(&Value::Null));
+    let bytes = [2.0_f64.to_be_bytes(), 3.0_f64.to_be_bytes()].concat();
+    assert_eq!(row.get("opaque"), Some(&Value::Bytes(bytes)));
+    for (column, expected) in [
+        ("hosts", json!(["192.0.2.123/32", null])),
+        ("nets", json!(["2001:db8::/32"])),
+        (
+            "spans",
+            json!([{"months": 1, "days": 0, "microseconds": 0}, null]),
+        ),
+        ("labels", json!(["déjà vu", null])),
+    ] {
+        assert_eq!(row.get(column), Some(&Value::Json(expected)));
+    }
+    let describe_sql = format!(
+        "SELECT $1::inet AS host, NULL::{}.ip_network[] AS hosts",
+        t.schema,
+    );
+    let described = t.admin.describe(&describe_sql).await.unwrap();
+    assert_eq!(described.params, [Kind::Unknown]);
+    assert_eq!(described.columns[0].kind, Kind::Text);
+    assert_eq!(described.columns[1].kind, Kind::Json);
+    t.cleanup().await;
+}

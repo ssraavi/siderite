@@ -58,10 +58,14 @@ PostgreSQL stores every `Value` natively. SQLite has fewer storage classes, so t
 | `serde_json::Value` | `jsonb` | text | `JSON` | embedded document (scalars as JSON text) |
 | `Vec<u8>` | `bytea` | blob | `BLOB` | Binary |
 
-Two details matter in practice:
-
 * **Decimals on SQLite.** A `TEXT` column would compare and aggregate `"9.99"` after `"15.00"`. With `NUMERIC` affinity SQLite stores numbers, and the ORM reads them back through `Decimal::from_value`, which accepts integers and floats. Very long decimals lose precision beyond a double.
 * **Numeric results on PostgreSQL.** `SUM` and `AVG` return `numeric`; integer and float types decode a `Decimal` (integral, respectively any), so `row.get_as::<i64>("total")` works on both backends.
+* **Network results on PostgreSQL.** Read `INET` and `CIDR` as `String` to
+  keep the prefix, or as `IpAddr` to get the address alone.
+* **Durations on MySQL.** `TIME` columns keep their inferred `NaiveTime`
+  type in typed SQL. If a column can hold negative or multi-day values,
+  select `CAST(column AS CHAR)` for a `String` in typed SQL. Raw SQL
+  returns a signed text value for durations and a typed value for clocks.
 
 ## Dialect notes
 
@@ -113,7 +117,7 @@ Feature `mongodb-native` (off by default) adds `MongoBackend::connect_native(url
 * `ok: 0` maps to the same `BackendError` as on the driver path. Network errors and "not primary" / shutdown / interrupted replies retire the server's connections, send the pool looking for the primary again, and retry the read once through the driver (only when no row was delivered yet).
 * Writes are the driver's commands (`ordered: true`; `insert` documents in a kind-1 sequence split at `maxWriteBatchSize` / `maxMessageSizeBytes` or `NativeOptions::max_write_batch_size`; `update` `{q, u, multi: true}`, `u` a document or pipeline; `delete` `{q, limit: 0}`) with the database's write concern exactly as the driver serializes it (none when the URL sets none). `w=0` keeps writes on the driver. `writeErrors` / `writeConcernError` become the driver's own error values, so `E11000` / 121 are `Constraint` with the driver's message (minus its `inserted_ids` and labels).
 * Retryable writes as on the driver: `insert` and `findAndModify` carry `lsid` (a native session pool: UUID v4, one command at a time per session, idle `logicalSessionTimeoutMinutes - 1` or network-errored sessions discarded) and an increasing `txnNumber`, unless `retryWrites=false` or the server is a standalone. After a network error or a `RetryableWriteError` / not-primary / shutdown / network / `ExceededTimeLimit` error (also as `writeConcernError`) the generation is retired, the primary rediscovered (waiting up to `serverSelectionTimeoutMS`) and the command resent once with the same `lsid` and `txnNumber`. Multi-document `update` / `delete` are not retried. A write that may have been sent never moves to the driver; one the pool cannot start does. A cancelled write drains its connection and discards its session.
-* Test it with `SIDERITE_MONGO_NATIVE=1 MONGODB_URL=... cargo test -p siderite-backends --features mongodb-native --test mongodb -- --include-ignored --test-threads 1`: the whole live suite runs on the native path (and fails if the deployment does not qualify); `tests/mongodb/native.rs`, `tests/mongodb/native_writes.rs` (its fail-point tests need a server started with `--setParameter enableTestCommands=1`) and the failover tests (`MONGODB_FAILOVER_URL`, a three-member replica set; reads, and inserts checked for duplicates) cover what is specific to it.
+* Test it with `SIDERITE_MONGO_NATIVE=1 MONGODB_URL=... cargo test -p siderite-backends --features mongodb-native --test mongodb -- --include-ignored --test-threads 1 --skip failover::`: the whole live suite runs on the native path (and fails if the deployment does not qualify); `tests/mongodb/native.rs`, `tests/mongodb/native_writes.rs` (its fail-point tests need a server started with `--setParameter enableTestCommands=1`) and the failover tests (`MONGODB_FAILOVER_URL`, a three-member replica set; reads, and inserts checked for duplicates) cover what is specific to it.
 
 ## Redis notes
 

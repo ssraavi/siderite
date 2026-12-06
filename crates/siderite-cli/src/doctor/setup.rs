@@ -123,7 +123,7 @@ fn linker(path: &OsStr, f: &mut Findings) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn steps_for(path: &OsStr, dir: &Path) -> Vec<String> {
     let found = findings(path, dir);
     steps(&found).iter().map(|s| s.join(" ")).collect()

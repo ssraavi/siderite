@@ -161,6 +161,7 @@ fn missing_cargo_is_a_clear_runtime_error() {
 
 /// A `cargo` on PATH that logs `cwd<TAB>arg<TAB>arg...` per call and
 /// delegates `metadata` to the real cargo; everything else is a no-op.
+#[cfg(unix)]
 struct FakeCargo {
     dir: Scratch,
     log: PathBuf,

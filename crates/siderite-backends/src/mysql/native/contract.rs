@@ -113,12 +113,18 @@ async fn exercise(backend: &NativeMySqlBackend, admin: &Admin) -> Check {
     let mut checked = backend.checkout().await?;
     let id = checked.id()?;
     assert!(checked.fetch("SELEC invalid", vec![]).await.is_err());
-    assert!(
-        checked
-            .fetch("SELECT CAST('-00:00:01' AS TIME) AS invalid", vec![],)
-            .await
-            .is_err()
+    let duration = "SELECT CAST('-00:00:01' AS TIME) AS duration";
+    let rows = checked.fetch(duration, vec![]).await?.rows;
+    assert_eq!(
+        rows[0].get("duration"),
+        Some(&Value::Text("-00:00:01".into()))
     );
+    let overflow = "SELECT CAST(18446744073709551615 AS UNSIGNED) AS big";
+    let result = checked.fetch(overflow, vec![]).await;
+    assert!(matches!(
+        result,
+        Err(OrmError::Query(QueryError::Decode { .. }))
+    ));
     checked.fetch("SELECT 9 AS value", vec![]).await?;
     assert_eq!(checked.id()?, id, "drained errors must allow rollback");
     drop(checked);

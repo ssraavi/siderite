@@ -34,6 +34,8 @@ uuid.workspace = true
 rust_decimal.workspace = true
 
 [features]
+task-redis = ["siderite-core/task-redis"]
+task-rabbitmq = ["siderite-core/task-rabbitmq"]
 # Live checks of `query!` and friends against a database at build time;
 # without them only the offline cache in `.siderite/` is read.
 sql-sqlite = ["siderite-sql-macros/sqlite"]

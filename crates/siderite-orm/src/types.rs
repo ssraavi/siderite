@@ -307,10 +307,23 @@ impl DbType for IpAddr {
         Value::Text(self.to_string())
     }
     fn from_value(value: Value) -> Result<Self, String> {
-        match value {
-            Value::Text(s) => s.parse().map_err(|e| format!("invalid ip {s:?}: {e}")),
-            other => Err(mismatch("ip address", &other)),
+        let Value::Text(text) = value else {
+            return Err(mismatch("ip address", &value));
+        };
+        // Native network values include a prefix. IpAddr keeps the host
+        // bits, and String keeps the complete address and prefix.
+        let (host, prefix) = match text.split_once('/') {
+            Some((host, prefix)) => (host, Some(prefix)),
+            None => (text.as_str(), None),
+        };
+        let ip: Self = host
+            .parse()
+            .map_err(|error| format!("invalid ip {text:?}: {error}"))?;
+        let max_prefix = if ip.is_ipv4() { 32 } else { 128 };
+        if prefix.is_some_and(|p| !p.parse::<u8>().is_ok_and(|n| n <= max_prefix)) {
+            return Err(format!("invalid ip prefix in {text:?}"));
         }
+        Ok(ip)
     }
 }
 
@@ -360,6 +373,20 @@ pub fn canonical_text(value: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ip_address_reads_validate_the_network_prefix() {
+        let decode = |text: &str| IpAddr::from_value(Value::Text(text.into()));
+        let host = IpAddr::from([192, 0, 2, 123]);
+        assert_eq!(decode("192.0.2.123/24"), Ok(host));
+        assert_eq!(
+            decode("::1/128"),
+            Ok(IpAddr::from(std::net::Ipv6Addr::LOCALHOST))
+        );
+        for invalid in ["192.0.2.123/33", "::1/129", "::1/", "::1/64/1"] {
+            assert!(decode(invalid).is_err());
+        }
+    }
 
     fn round_trip<T: DbType + PartialEq + std::fmt::Debug>(v: T) {
         let native = v.to_value();

@@ -11,6 +11,7 @@
 //! and verification duration. They are printed, and written as JSON to
 //! the file named by `SIDERITE_JOURNEY_REPORT` when it is set.
 
+#![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
 use std::io::{Read, Write};
@@ -190,7 +191,6 @@ const FIELDS: [&str; 5] = [
     "books",
 ];
 
-#[cfg(unix)]
 #[test]
 #[ignore = "slow: builds and packages a generated project"]
 fn the_journey_needs_no_direct_cargo_command() {

@@ -9,24 +9,30 @@
 //! later tasks in the batch continue. A crash still loses process-local work.
 //!
 //! # Durable queues
-//! [`TaskQueue`] is the interface for a durable backend. Redis / RabbitMQ
-//! adapters are not provided in this phase.
+//! [`TaskQueue`] persists serializable work independently of HTTP requests.
+//! Enable `task-redis` or `task-rabbitmq` to use the corresponding adapter.
 
 use crate::error::ApiError;
 use crate::extract::FromRequestParts;
 use http::request::Parts;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::pin::Pin;
 use thiserror::Error;
 use uuid::Uuid;
 
 mod manager;
+#[cfg(feature = "task-rabbitmq")]
+pub mod rabbitmq;
+#[cfg(feature = "task-redis")]
+pub mod redis;
 mod request;
+mod task_payload;
 pub(crate) use manager::TaskManager;
 pub(crate) use request::RequestGuard;
 use request::RequestTasks;
+pub use task_payload::TaskPayload;
 
 /// Limits for each app's process-local background queue.
 ///
@@ -186,7 +192,8 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// Identifier of an enqueued durable task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct TaskId(pub Uuid);
 
 impl std::fmt::Display for TaskId {
@@ -196,15 +203,12 @@ impl std::fmt::Display for TaskId {
 }
 
 /// A serializable unit of work for a [`TaskQueue`].
-///
-/// Redis / RabbitMQ adapters that persist and execute these types are added
-/// in a later phase.
 pub trait Task: Serialize + DeserializeOwned + Send + 'static {
     /// Stable task type name stored alongside the payload.
     const NAME: &'static str;
 }
 
-/// Failure to enqueue a durable task.
+/// Failure while publishing or handling a durable task.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum TaskQueueError {
@@ -214,11 +218,22 @@ pub enum TaskQueueError {
     /// The backend is unavailable.
     #[error("task queue unavailable: {0}")]
     Unavailable(String),
+    /// A worker could not read or acknowledge a delivery.
+    #[error("task delivery failed: {0}")]
+    Delivery(String),
+    /// An envelope or typed payload could not be decoded.
+    #[error("invalid task payload: {0}")]
+    Payload(String),
 }
 
-/// Durable task queue. Implementations (Redis, RabbitMQ, …) ship later.
+type QueueResult<T> = Result<T, TaskQueueError>;
+
+/// Producer interface for durable tasks.
 pub trait TaskQueue: Send + Sync {
     /// Persist `task` and return its identifier.
+    ///
+    /// A connection failure can leave the outcome unknown. Retrying a
+    /// publish may create another task, so make effects idempotent.
     fn enqueue<T: Task>(
         &self,
         task: T,

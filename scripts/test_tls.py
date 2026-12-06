@@ -173,7 +173,11 @@ def main():
                 "--tlsCertificateKeyFile", "/tmp/server-combined.pem",
                 "--tlsCAFile", "/tmp/ca.pem",
                 "--tlsAllowConnectionsWithoutCertificates",
-            ], {"GLIBC_TUNABLES": "glibc.pthread.rseq=1"})
+            ], {
+                "GLIBC_TUNABLES": "glibc.pthread.rseq=1",
+                "MONGO_INITDB_ROOT_USERNAME": "siderite",
+                "MONGO_INITDB_ROOT_PASSWORD": password,
+            })
             env = os.environ.copy()
             env.update({
                 "SIDERITE_TLS_CA": str(folder / "ca.pem"),
@@ -187,23 +191,26 @@ def main():
                 ),
                 "SIDERITE_TLS_REDIS": f"rediss://localhost:{redis}/15",
                 "SIDERITE_TLS_MONGO": (
-                    f"mongodb://localhost:{mongo}/?tls=true"
+                    f"mongodb://siderite:{password}@localhost:{mongo}/?tls=true"
                     f"&tlsCAFile={folder}/ca.pem"
-                    "&serverSelectionTimeoutMS=2000&connectTimeoutMS=2000"
+                    "&authSource=admin&authMechanism=SCRAM-SHA-256"
+                    "&serverSelectionTimeoutMS=10000&connectTimeoutMS=2000"
                 ),
             })
             print("Disposable TLS services ready; verifying transports.",
                   flush=True)
             result = subprocess.run([
                 "cargo", "test", "-p", "siderite-backends", "--all-features",
-                "--test", "tls_contract", "--", "--ignored",
+                "--lib", "--test", "tls_contract",
+                "tls_certificate_contracts", "--", "--ignored",
             ], cwd=ROOT, env=env)
             evidence = {
                 "verified": result.returncode == 0,
                 "services": ["postgres:17-alpine", "mysql:8.4",
                              "redis:7-alpine", "mongo:8"],
                 "contracts": ["valid trusted TLS", "wrong hostname",
-                              "wrong trust root", "native and SQLx MySQL"],
+                              "wrong trust root", "native MySQL",
+                              "native MongoDB SCRAM-SHA-256"],
                 "fixture_scope": "owned disposable containers only",
             }
             output = ROOT / "target" / "tls-contract.json"
