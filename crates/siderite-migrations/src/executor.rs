@@ -13,6 +13,8 @@ use siderite_orm::{BackendKind, Db, TransactionSupport, Value};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
+type Res<T> = Result<T, MigrationError>;
+
 mod sqlite;
 use sqlite::{
     load_sqlite_rebuild_extras, reject_lossy_sqlite_cast, reject_not_null_violations,
@@ -27,6 +29,8 @@ use progress::{
 };
 mod catalog;
 mod intents;
+#[cfg(feature = "mongodb")]
+mod mongodb;
 pub use intents::MigrationIntent;
 mod recovery;
 pub use recovery::{RecoveryEntry, RecoveryReport};
@@ -51,7 +55,8 @@ pub const HISTORY_TABLE: &str = "siderite_migrations";
 pub struct Report {
     /// Migration ids that would be (or were) applied / unapplied, in order.
     pub planned: Vec<String>,
-    /// Generated SQL, including the history-table DDL when it would be created.
+    /// Generated SQL or MongoDB Extended JSON commands, including history
+    /// creation.
     pub sql: Vec<String>,
     /// Ids actually written to (or deleted from) the history table.
     pub applied: Vec<String>,
@@ -98,10 +103,7 @@ impl<'a> Migrator<'a> {
     ///
     /// # Errors
     /// Zero or a duration that overflows the runtime clock.
-    pub fn with_lock_timeout(
-        mut self,
-        timeout: std::time::Duration,
-    ) -> Result<Self, MigrationError> {
+    pub fn with_lock_timeout(mut self, timeout: std::time::Duration) -> Res<Self> {
         if timeout.is_zero() || tokio::time::Instant::now().checked_add(timeout).is_none() {
             return Err(MigrationError::usage("invalid migration lock timeout"));
         }
@@ -112,9 +114,10 @@ impl<'a> Migrator<'a> {
     /// Ids that would be applied to reach `target` (`None` = all remaining).
     ///
     /// # Errors
-    /// Checksum mismatch, unknown target, graph/state errors, or backend errors
+    /// Checksum mismatch, unknown target, graph/state errors, or backend
+    /// errors
     /// while reading the history table.
-    pub async fn plan_forward(&self, target: Option<&str>) -> Result<Vec<String>, MigrationError> {
+    pub async fn plan_forward(&self, target: Option<&str>) -> Res<Vec<String>> {
         let history = self.load_history().await?;
         self.verify_checksums(&history)?;
         self.forward_plan(&history, target)
@@ -122,15 +125,12 @@ impl<'a> Migrator<'a> {
 
     /// Apply unapplied migrations up to `target` (`None` = all).
     ///
-    /// `dry_run` returns the SQL without executing it (history is still read).
+    /// `dry_run` returns the generated statements without executing them
+    /// (history is still read).
     ///
     /// # Errors
     /// See [`Migrator::plan_forward`]; also statement execution errors.
-    pub async fn migrate(
-        &self,
-        target: Option<&str>,
-        dry_run: bool,
-    ) -> Result<Report, MigrationError> {
+    pub async fn migrate(&self, target: Option<&str>, dry_run: bool) -> Res<Report> {
         self.require_backend()?;
         if dry_run {
             let history = self.load_history().await?;
@@ -153,23 +153,18 @@ impl<'a> Migrator<'a> {
         self.with_lock(|session| {
             let this = self;
             async move {
-                let created_history = if !this.history_table_exists_on(&session).await? {
-                    session
-                        .execute_script(&create_history_sql(this.kind()))
-                        .await?;
-                    true
-                } else {
-                    false
-                };
                 let history = this.load_history_from(&session).await?;
                 this.verify_checksums(&history)?;
                 let plan = this.forward_plan(&history, target)?;
-                // Render under the lock, from the plan re-read here:
-                // `Report.sql` must not disagree with `Report.planned`
-                // about what actually ran.
-                let (mut sql, mut state) = this.plan_sql(&history, &plan)?;
-                if created_history {
-                    sql.insert(0, create_history_sql(this.kind()));
+                // Preflight the complete plan before creating history or
+                // executing any schema operation.
+                let (sql, mut state) = this.plan_sql(&history, &plan)?;
+                #[cfg(feature = "mongodb")]
+                if this.kind() == BackendKind::MongoDb {
+                    mongodb::check_pending(&session, &history, &plan, false).await?;
+                }
+                if !history.table_exists {
+                    this.create_history(&session).await?;
                 }
                 let mut applied = Vec::new();
                 for id in &plan {
@@ -201,7 +196,7 @@ impl<'a> Migrator<'a> {
         target: Option<&str>,
         steps: Option<u32>,
         dry_run: bool,
-    ) -> Result<Report, MigrationError> {
+    ) -> Res<Report> {
         self.require_backend()?;
         if dry_run {
             let history = self.load_history().await?;
@@ -224,20 +219,13 @@ impl<'a> Migrator<'a> {
         self.with_lock(|session| {
             let this = self;
             async move {
-                let created_history = if !this.history_table_exists_on(&session).await? {
-                    session
-                        .execute_script(&create_history_sql(this.kind()))
-                        .await?;
-                    true
-                } else {
-                    false
-                };
                 let history = this.load_history_from(&session).await?;
                 this.verify_checksums(&history)?;
                 let plan = this.rollback_plan(&history, target, steps)?;
-                let mut sql = this.rollback_sql(&history, &plan)?;
-                if created_history {
-                    sql.insert(0, create_history_sql(this.kind()));
+                let sql = this.rollback_sql(&history, &plan)?;
+                #[cfg(feature = "mongodb")]
+                if this.kind() == BackendKind::MongoDb {
+                    mongodb::check_pending(&session, &history, &plan, true).await?;
                 }
                 let mut unapplied = Vec::new();
                 for id in &plan {
@@ -262,7 +250,7 @@ impl<'a> Migrator<'a> {
     ///
     /// # Errors
     /// History-table or checksum errors.
-    pub async fn show(&self) -> Result<Vec<(String, bool)>, MigrationError> {
+    pub async fn show(&self) -> Res<Vec<(String, bool)>> {
         let history = self.load_history().await?;
         self.verify_checksums(&history)?;
         let mut rows = Vec::new();
@@ -290,10 +278,10 @@ impl<'a> Migrator<'a> {
         self.db.capabilities().kind
     }
 
-    async fn with_lock<F, Fut>(&self, f: F) -> Result<Report, MigrationError>
+    async fn with_lock<F, Fut>(&self, f: F) -> Res<Report>
     where
         F: FnOnce(Db) -> Fut,
-        Fut: Future<Output = Result<Report, MigrationError>>,
+        Fut: Future<Output = Res<Report>>,
     {
         // SQLite holds a single `BEGIN IMMEDIATE` transaction for the whole
         // run (the transaction *is* the lock): `migrate`/`rollback` there
@@ -301,6 +289,10 @@ impl<'a> Migrator<'a> {
         // effect. PostgreSQL and MySQL hold a session lock on a
         // non-transactional connection instead, and each migration commits
         // on its own.
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            return mongodb::with_lock(self.db, self.lock_timeout, f).await;
+        }
         let transactional = self.kind() == BackendKind::Sqlite;
         self.db
             .schema_change(transactional, |session| async move {
@@ -318,14 +310,16 @@ impl<'a> Migrator<'a> {
             .await
     }
 
-    fn require_backend(&self) -> Result<(), MigrationError> {
+    fn require_backend(&self) -> Res<()> {
         match self.kind() {
             BackendKind::Postgres | BackendKind::Sqlite | BackendKind::MySql => Ok(()),
+            #[cfg(feature = "mongodb")]
+            BackendKind::MongoDb => Ok(()),
             other => Err(MigrationError::UnsupportedBackend(other)),
         }
     }
 
-    fn require_migration(&self, id: &str) -> Result<&Migration, MigrationError> {
+    fn require_migration(&self, id: &str) -> Res<&Migration> {
         self.graph
             .get(id)
             .ok_or_else(|| MigrationError::usage(format!("unknown migration `{id}`")))
@@ -336,25 +330,17 @@ impl<'a> Migrator<'a> {
     /// Returns the statements and the pre-plan state (callers feed it to
     /// `apply_one`, which advances it migration by migration so rendering
     /// and execution agree).
-    fn plan_sql(
-        &self,
-        history: &History,
-        plan: &[String],
-    ) -> Result<(Vec<String>, ProjectState), MigrationError> {
+    fn plan_sql(&self, history: &History, plan: &[String]) -> Res<(Vec<String>, ProjectState)> {
         let state = replay(self.graph, history)?;
         let mut render = state.clone();
         let mut sql = Vec::new();
         if !history.table_exists {
-            sql.push(create_history_sql(self.kind()));
+            sql.push(self.history_definition()?);
         }
         for id in plan {
             let migration = self.require_migration(id)?;
-            sql.extend(schema_editor::statements(
-                self.kind(),
-                &render,
-                &migration.operations,
-            )?);
             for op in &migration.operations {
+                sql.extend(self.render_operation(&render, op)?);
                 op.apply_to_state(&mut render)?;
             }
         }
@@ -362,25 +348,54 @@ impl<'a> Migrator<'a> {
     }
 
     /// Render reverse SQL for `plan` from `history`.
-    fn rollback_sql(
-        &self,
-        history: &History,
-        plan: &[String],
-    ) -> Result<Vec<String>, MigrationError> {
+    fn rollback_sql(&self, history: &History, plan: &[String]) -> Res<Vec<String>> {
         let mut sql = Vec::new();
         for id in plan {
             let migration = self.require_migration(id)?;
+            #[cfg(feature = "mongodb")]
+            if self.kind() == BackendKind::MongoDb && !history.ids.contains(id) {
+                return Err(MigrationError::state(format!(
+                    "MongoDB migration `{id}` is recorded under its replaced \
+                        ids; roll back with the original migration files"
+                )));
+            }
             let state_before = state_before_migration(self.graph, history, id)?;
-            sql.extend(reverse_sql(self.kind(), migration, &state_before)?);
+            let (mut current, operations) = reverse_operations(migration, &state_before)?;
+            for op in operations {
+                sql.extend(self.render_operation(&current, &op)?);
+                op.apply_to_state(&mut current)?;
+            }
         }
         Ok(sql)
     }
 
-    fn forward_plan(
-        &self,
-        history: &History,
-        target: Option<&str>,
-    ) -> Result<Vec<String>, MigrationError> {
+    fn render_operation(&self, state: &ProjectState, operation: &Operation) -> Res<Vec<String>> {
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            return mongodb::render(self.db, state, operation);
+        }
+        schema_editor::render(self.kind(), operation, state)
+    }
+
+    fn history_definition(&self) -> Res<String> {
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            return Ok(serde_json::to_string(&mongodb::history_definition())?);
+        }
+        Ok(create_history_sql(self.kind()))
+    }
+
+    async fn create_history(&self, db: &Db) -> Res<()> {
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            mongodb::write(db, false, mongodb::history_definition()).await?;
+            return Ok(());
+        }
+        db.execute_script(&create_history_sql(self.kind())).await?;
+        Ok(())
+    }
+
+    fn forward_plan(&self, history: &History, target: Option<&str>) -> Res<Vec<String>> {
         if let Some(id) = target
             && self.graph.get(id).is_none()
         {
@@ -408,7 +423,8 @@ impl<'a> Migrator<'a> {
                 .get(id)
                 .is_some_and(|m| is_applied(m, &history.ids))
         {
-            // Target is a replaced id: applying the squash (already in plan or applied)
+            // Target is a replaced id: applying the squash (already in plan or
+            // applied)
             // is enough; if the squash is not in the visible graph, error.
             if self.graph.replaced_by.contains_key(id) {
                 return Ok(plan);
@@ -425,7 +441,7 @@ impl<'a> Migrator<'a> {
         history: &History,
         target: Option<&str>,
         steps: Option<u32>,
-    ) -> Result<Vec<String>, MigrationError> {
+    ) -> Res<Vec<String>> {
         let applied_visible: Vec<String> = self
             .graph
             .order
@@ -469,7 +485,7 @@ impl<'a> Migrator<'a> {
         Ok(plan)
     }
 
-    fn verify_checksums(&self, history: &History) -> Result<(), MigrationError> {
+    fn verify_checksums(&self, history: &History) -> Res<()> {
         for migration in &self.graph.all {
             if let Some(stored) = history.checksums.get(&migration.id)
                 && stored != &migration.checksum
@@ -484,11 +500,15 @@ impl<'a> Migrator<'a> {
         Ok(())
     }
 
-    async fn load_history(&self) -> Result<History, MigrationError> {
+    async fn load_history(&self) -> Res<History> {
         self.load_history_from(self.db).await
     }
 
-    async fn load_history_from(&self, db: &Db) -> Result<History, MigrationError> {
+    async fn load_history_from(&self, db: &Db) -> Res<History> {
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            return mongodb::history(db).await;
+        }
         if !self.history_table_exists_on(db).await? {
             return Ok(History {
                 ids: HashSet::new(),
@@ -534,20 +554,31 @@ impl<'a> Migrator<'a> {
 
     /// Ask the catalog whether the history table exists, so a failing read
     /// of the table itself is never mistaken for a fresh database.
-    async fn history_table_exists_on(&self, db: &Db) -> Result<bool, MigrationError> {
+    async fn history_table_exists_on(&self, db: &Db) -> Res<bool> {
         self.table_exists_on(db, HISTORY_TABLE).await
     }
 
-    async fn table_exists_on(&self, db: &Db, table: &str) -> Result<bool, MigrationError> {
+    async fn table_exists_on(&self, db: &Db, table: &str) -> Res<bool> {
         catalog::table_exists(db, table).await
     }
 
-    async fn apply_one(
-        &self,
-        db: &Db,
-        migration: &Migration,
-        state: &mut ProjectState,
-    ) -> Result<(), MigrationError> {
+    async fn apply_one(&self, db: &Db, migration: &Migration, state: &mut ProjectState) -> Res<()> {
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            mongodb::execute(
+                db,
+                migration,
+                state.clone(),
+                &migration.operations,
+                &self.registry,
+                false,
+            )
+            .await?;
+            for op in &migration.operations {
+                op.apply_to_state(state)?;
+            }
+            return Ok(());
+        }
         let kind = self.kind();
         let migration = migration.clone();
         let start_state = state.clone();
@@ -582,7 +613,12 @@ impl<'a> Migrator<'a> {
         db: &Db,
         migration: &Migration,
         state_before: &ProjectState,
-    ) -> Result<(), MigrationError> {
+    ) -> Res<()> {
+        #[cfg(feature = "mongodb")]
+        if self.kind() == BackendKind::MongoDb {
+            let (current, ops) = reverse_operations(migration, state_before)?;
+            return mongodb::execute(db, migration, current, &ops, &self.registry, true).await;
+        }
         let kind = self.kind();
         // See `apply_one`: the whole migration travels into the run closure
         // because the reverse direction needs its id, checksum and `atomic`
@@ -738,7 +774,7 @@ async fn execute_one_sql(
     total: usize,
     prior_committed: bool,
     sql: &str,
-) -> Result<(), MigrationError> {
+) -> Res<()> {
     if let Err(err) = db.execute_script(sql).await {
         // With earlier statements committed for good, a re-run replays them
         // and gets stuck, so name the failed statement and what is left
@@ -808,11 +844,7 @@ fn placeholder(kind: BackendKind, index: usize) -> String {
     }
 }
 
-async fn record_history(
-    db: &Db,
-    kind: BackendKind,
-    migration: &Migration,
-) -> Result<(), MigrationError> {
+async fn record_history(db: &Db, kind: BackendKind, migration: &Migration) -> Res<()> {
     let sql = format!(
         "INSERT INTO {} ({}, {}, {}) VALUES ({}, {}, {})",
         quote_star(kind, HISTORY_TABLE),
@@ -836,7 +868,7 @@ async fn record_history(
     Ok(())
 }
 
-async fn delete_history(db: &Db, kind: BackendKind, id: &str) -> Result<(), MigrationError> {
+async fn delete_history(db: &Db, kind: BackendKind, id: &str) -> Res<()> {
     let sql = format!(
         "DELETE FROM {} WHERE {} = {}",
         quote_star(kind, HISTORY_TABLE),
@@ -848,7 +880,7 @@ async fn delete_history(db: &Db, kind: BackendKind, id: &str) -> Result<(), Migr
     Ok(())
 }
 
-fn replay(graph: &MigrationGraph, history: &History) -> Result<ProjectState, MigrationError> {
+fn replay(graph: &MigrationGraph, history: &History) -> Res<ProjectState> {
     let mut state = ProjectState::new();
     for id in &graph.order {
         let Some(migration) = graph.get(id) else {
@@ -868,7 +900,7 @@ fn state_before_migration(
     graph: &MigrationGraph,
     history: &History,
     id: &str,
-) -> Result<ProjectState, MigrationError> {
+) -> Res<ProjectState> {
     let mut state = ProjectState::new();
     for vis in &graph.order {
         if vis == id {
@@ -887,34 +919,30 @@ fn state_before_migration(
     Ok(state)
 }
 
-fn reverse_sql(
-    kind: BackendKind,
+fn reverse_operations(
     migration: &Migration,
     state_before: &ProjectState,
-) -> Result<Vec<String>, MigrationError> {
-    let mut snapshots = vec![state_before.clone()];
+) -> Res<(ProjectState, Vec<Operation>)> {
+    let mut snapshots = Vec::with_capacity(migration.operations.len());
     let mut current = state_before.clone();
     for op in &migration.operations {
-        op.apply_to_state(&mut current)?;
         snapshots.push(current.clone());
+        op.apply_to_state(&mut current)?;
     }
-    let mut sql = Vec::new();
-    current = snapshots
-        .last()
-        .cloned()
-        .unwrap_or_else(|| state_before.clone());
-    for i in (0..migration.operations.len()).rev() {
-        let op = &migration.operations[i];
-        let Some(rev) = op.reverse(&snapshots[i]) else {
-            return Err(MigrationError::Irreversible {
-                id: migration.id.clone(),
-                reason: format!("{} has no reverse", op.summary()),
-            });
-        };
-        sql.extend(schema_editor::render(kind, &rev, &current)?);
-        rev.apply_to_state(&mut current)?;
-    }
-    Ok(sql)
+    let operations = migration
+        .operations
+        .iter()
+        .zip(&snapshots)
+        .rev()
+        .map(|(op, snapshot)| {
+            op.reverse(snapshot)
+                .ok_or_else(|| MigrationError::Irreversible {
+                    id: migration.id.clone(),
+                    reason: format!("{} has no reverse", op.summary()),
+                })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((current, operations))
 }
 
 fn uncertain(report: Report, source: MigrationError) -> MigrationError {

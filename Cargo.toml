@@ -72,6 +72,7 @@ sha2 = "0.11"
 rmcp = { version = "3.5", default-features = false, features = ["server"] }
 serde_path_to_error = "0.1"
 serde_urlencoded = "0.7"
+bson = "2.15"
 mongodb = { version = "3.9", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
 redis = { version = "1.7", default-features = false, features = ["aio", "tokio-comp", "connection-manager", "script"] }
 thiserror = "2"

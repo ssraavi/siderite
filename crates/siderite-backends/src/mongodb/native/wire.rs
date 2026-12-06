@@ -153,6 +153,7 @@ pub(super) struct DocWriter<'a> {
     start: usize,
     /// Next array index, for arrays.
     index: Option<usize>,
+    api_fields: &'a [u8],
 }
 
 impl<'a> DocWriter<'a> {
@@ -164,7 +165,14 @@ impl<'a> DocWriter<'a> {
             buf,
             start,
             index: None,
+            api_fields: &[],
         }
+    }
+
+    /// Append the pre-encoded Stable API fields when closing a command body.
+    pub(super) fn with_api_fields(mut self, fields: &'a [u8]) -> Self {
+        self.api_fields = fields;
+        self
     }
 
     fn key(&mut self, kind: u8, key: &str) -> Res<()> {
@@ -272,6 +280,7 @@ impl<'a> DocWriter<'a> {
 
     /// Close the document and fill in its length.
     pub(super) fn finish(self) -> Res<()> {
+        self.buf.extend_from_slice(self.api_fields);
         self.buf.push(0);
         let len = i32::try_from(self.buf.len() - self.start)
             .map_err(|_| protocol("BSON document too large"))?;

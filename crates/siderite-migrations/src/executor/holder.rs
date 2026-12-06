@@ -89,6 +89,8 @@ impl Migrator<'_> {
             BackendKind::Sqlite => Ok(None),
             BackendKind::Postgres => self.pg_holder().await,
             BackendKind::MySql => self.mysql_holder().await,
+            #[cfg(feature = "mongodb")]
+            BackendKind::MongoDb => super::mongodb::holder(self.db).await,
             other => Err(Error::UnsupportedBackend(other)),
         }
     }

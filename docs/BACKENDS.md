@@ -20,23 +20,23 @@ The PostgreSQL, MySQL, MongoDB and Redis suites were run and passed against dock
 | Feature | PostgreSQL | SQLite | MySQL | MongoDB |
 |---|---|---|---|---|
 | Filtering, ordering, limit, offset, distinct | yes | yes | yes | yes |
-| `DISTINCT ON` | yes | capability error | capability error | capability error |
-| Joins (`join`, `select_related`) | yes | yes | yes | capability error (`Joins`) |
-| Subqueries (`Exists`, `Subquery`, `in` subquery) | yes | yes | yes | capability error (`Subqueries`) |
+| `DISTINCT ON` | yes | capability error | capability error | yes |
+| Joins (`join`, `select_related`) | yes | yes | yes | inner and left joins via `$lookup` |
+| Subqueries (`Exists`, `Subquery`, `in` subquery) | yes | yes | yes | read `EXISTS`, `IN`, and scalars with `LIMIT 1` |
 | Transactions, savepoints | yes | yes | yes | flat transactions only |
 | Isolation levels | read committed, repeatable read, serializable | serializable only | all three | none requestable |
 | Row locking (`select_for_update`) | yes, plus `nowait`, `skip_locked` | capability error before any I/O | yes, plus `nowait`, `skip_locked` | capability error |
-| Window functions | yes | yes (3.25+) | yes | capability error |
+| Window functions | yes | yes (3.25+) | yes | ungrouped subset via `$setWindowFields` |
 | Aggregates: count, sum, avg, min, max | yes | yes | yes | yes (`$group`) |
 | `StdDev`, `Variance` | yes | capability error (`StatisticalAggregates`) | yes | yes |
 | `StringAgg` | `STRING_AGG` | `group_concat` (no `DISTINCT`) | `GROUP_CONCAT(.. SEPARATOR ..)` | `$push` + `$reduce` (order unspecified) |
-| `ArrayAgg` | yes (decoded as a JSON array) | capability error (`Arrays`) | capability error | capability error |
+| `ArrayAgg` | yes (decoded as a JSON array) | capability error (`Arrays`) | capability error | yes (decoded as a JSON array) |
 | Regex lookup | `~` | capability error | `REGEXP_LIKE(x, ?, 'c')` | `$regex` |
 | Case-insensitive lookups | `ILIKE` | `LOWER(x) LIKE LOWER(?)` | `LOWER(x) LIKE LOWER(?)` | `$regex` with `i` |
-| Set operations | yes | yes | yes (`INTERSECT`/`EXCEPT` need 8.0.31) | capability error (`SetOperations`) |
+| Set operations | yes | yes | yes (`INTERSECT`/`EXCEPT` need 8.0.31) | yes, outside transactions |
 | Cursor pagination (`cursor_page`) | yes | yes | yes | non-null ordering columns only (`NullableKeyset`); Redis: capability error (`KeysetPagination`) |
 | `RETURNING` | yes | yes (3.35+) | emulated by the adapter | emulated by the adapter |
-| Raw SQL | yes | yes | yes | capability error (`RawSql`); use `MongoBackend::raw_command` |
+| Raw SQL | yes | yes | yes | capability error (`RawSql`); BSON via `raw_command` or `raw_cursor_command` |
 | Bind parameter limit (`max_params`) | 65535 | 32766 | 65535 | 50000 rows per `insert_many` |
 
 Bulk operations chunk their rows to `max_params`, so a 10 000 row `bulk_create` of a seven-column model is three `INSERT`s on SQLite and two on PostgreSQL.
@@ -107,7 +107,7 @@ Two details matter in practice:
 
 Feature `mongodb-native` (off by default) adds `MongoBackend::connect_native(url, database)` (and `connect_native_with(url, database, NativeOptions)`). Reads (`find` and `aggregate`, with `getMore` / `killCursors`) and writes (`insert`, `update`, `delete`, the key counter's `findAndModify`) outside transactions then go out as `OP_MSG` on a pool of the backend's own; the driver client is still connected and runs every transaction, `raw_command` and index creation, and whatever the native pool cannot start.
 
-* Eligibility is decided once, at connect: a plain `mongodb://` URL without TLS, credentials, `loadBalanced` or a non-primary read preference, and a writable primary (MongoDB 5.0+, `maxWireVersion` >= 13, of the URL's `replicaSet` if named) found with `hello` from the seed list. Otherwise the backend silently uses the driver; `data_path()` returns `DataPath::Native` or `DataPath::Driver`, and `native_ineligibility()` says why. SRV, TLS and authentication are follow-ups.
+* The native pool accepts standard and SRV URLs, verified TLS with optional client certificates, SCRAM-SHA-256, and load-balanced endpoints. Use `connect_native_with_client_options` to declare a Stable API. A router applies non-primary read preferences. Other topologies with a non-primary preference, other auth mechanisms and TLS verification overrides use the driver path. `data_path()` and `native_ineligibility()` report the selected path and fallback reason.
 * The pool holds `maxPoolSize` connections (default 10) besides the driver's, opened on demand with `connectTimeoutMS`; a read waits at most `waitQueueTimeoutMS` (default 30 s) for one, then fails with `BackendError::Connection`. Checkout needs no cross-task hop. A read cancelled while its reply is due hands the connection to a task that finishes reading it (and kills a cursor it opened); one cancelled mid-write closes it.
 * Commands carry no `lsid` / `$clusterTime` (a read outside a session needs neither; causal consistency is not offered outside sessions on either path). Rows decode through the same raw-BSON decoder as the driver path.
 * `ok: 0` maps to the same `BackendError` as on the driver path. Network errors and "not primary" / shutdown / interrupted replies retire the server's connections, send the pool looking for the primary again, and retry the read once through the driver (only when no row was delivered yet).
@@ -140,4 +140,4 @@ Feature `mongodb-native` (off by default) adds `MongoBackend::connect_native(url
 * Window frames (`ROWS BETWEEN ..`).
 * `INNER JOIN` for non-null foreign keys (all traversals use `LEFT JOIN`, which returns the same rows for them).
 * `ArrayAgg` on MySQL (`JSON_ARRAYAGG` has no `DISTINCT`).
-* MongoDB joins (`$lookup`), subqueries and window functions (`$setWindowFields`).
+* Unbounded scalar subqueries and grouped windows on MongoDB

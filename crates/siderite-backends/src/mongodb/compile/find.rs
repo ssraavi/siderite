@@ -22,15 +22,12 @@ pub(super) struct BuiltFind {
 
 /// Compile `plan` to a `find`, or `None` when it needs a pipeline.
 pub(super) fn find(plan: &QueryPlan, keys: &Keys) -> Res<Option<BuiltFind>> {
-    if !is_simple(plan) {
+    if !is_simple(plan) || plan.filter.as_ref().is_some_and(has_subquery) {
         return Ok(None);
     }
     check_name(&plan.source.name)?;
     let pk = keys.pk(&plan.source.name).to_owned();
-    let ctx = Ctx {
-        pk: Some(&pk),
-        root: plan.source.reference().as_ref(),
-    };
+    let ctx = Ctx::new(plan.source.reference().as_ref(), Some(&pk));
 
     let mut columns = Vec::with_capacity(plan.projection.len());
     let mut projection = None;
@@ -109,6 +106,10 @@ pub(super) fn find(plan: &QueryPlan, keys: &Keys) -> Res<Option<BuiltFind>> {
         columns,
         pk,
     }))
+}
+
+fn has_subquery(expr: &Expr) -> bool {
+    expr.subplan().is_some() || expr.children().into_iter().any(has_subquery)
 }
 
 /// Whether the plan's shape fits a `find` (expressions are checked while

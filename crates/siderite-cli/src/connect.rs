@@ -40,6 +40,10 @@ pub async fn connect_url(url: &str) -> Result<Db, MigrationError> {
                 "MySQL URLs require siderite-cli built with \
                  `--features mysql`"
             }
+            BackendKind::MongoDb => {
+                "MongoDB URLs require siderite-cli built with `--features \
+                    mongodb`"
+            }
             _ => "this database URL scheme is not built into siderite-cli",
         }),
         other => MigrationError::usage(other.to_string()),
@@ -126,7 +130,8 @@ mod tests {
         assert!(!text.contains("hunter2"), "{text}");
     }
 
-    /// Needs a server: `MYSQL_URL=mysql://... cargo test -p siderite-cli --features mysql -- --ignored`.
+    /// Needs a server: `MYSQL_URL=mysql://... cargo test -p siderite-cli
+    /// --features mysql -- --ignored`.
     #[cfg(feature = "mysql")]
     #[tokio::test]
     #[ignore = "needs a MySQL server: set MYSQL_URL"]

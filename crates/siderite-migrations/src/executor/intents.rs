@@ -10,7 +10,7 @@ const TABLE: &str = "siderite_migration_intents";
 type Result<T> = std::result::Result<T, Error>;
 type Intents = Vec<MigrationIntent>;
 
-/// Explicit SQL/callback work entered before completion was confirmed.
+/// An SQL script, BSON command, or callback with unconfirmed completion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MigrationIntent {
     /// Migration containing the explicit script or callback.
@@ -21,7 +21,7 @@ pub struct MigrationIntent {
     pub direction: String,
     /// Zero-based operation index in this direction.
     pub operation: usize,
-    /// Callback name; None denotes an explicit RunSQL script.
+    /// Callback name when the operation is a RunRust callback.
     pub callback: Option<String>,
 }
 

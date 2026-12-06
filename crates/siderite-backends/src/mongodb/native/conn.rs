@@ -6,9 +6,35 @@ use ::mongodb::bson::Document;
 use ::mongodb::bson::raw::{Error as RawError, RawBsonRef as Raw, RawDocument};
 use std::fmt;
 use std::io::{Error, ErrorKind};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_rustls::{TlsConnector, client::TlsStream};
+
+enum Stream {
+    Tcp(TcpStream),
+    Tls(Box<TlsStream<TcpStream>>),
+}
+
+impl Stream {
+    async fn write_all(&mut self, bytes: &[u8]) -> Res<()> {
+        match self {
+            Self::Tcp(stream) => stream.write_all(bytes).await,
+            Self::Tls(stream) => {
+                stream.write_all(bytes).await?;
+                stream.flush().await
+            }
+        }
+    }
+
+    async fn read_buf(&mut self, bytes: &mut Vec<u8>) -> Res<usize> {
+        match self {
+            Self::Tcp(stream) => stream.read_buf(bytes).await,
+            Self::Tls(stream) => stream.read_buf(bytes).await,
+        }
+    }
+}
 
 type Res<T> = Result<T, Error>;
 /// A connection and what its handshake reported.
@@ -81,6 +107,7 @@ pub(super) struct Hello {
     /// A standalone server (not a replica set member or `mongos`), which
     /// does not support retryable writes.
     pub(super) standalone: bool,
+    pub(super) router: bool,
 }
 
 impl Hello {
@@ -122,6 +149,7 @@ impl Hello {
                 .and_then(|m| u64::try_from(m).ok())
                 .map(|m| Duration::from_secs(m.saturating_mul(60))),
             standalone,
+            router: mongos,
         })
     }
 
@@ -154,10 +182,15 @@ fn host(entry: Result<Raw<'_>, RawError>) -> Option<String> {
 }
 
 /// Settings for opening connections.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct ConnSpec {
     pub(super) connect_timeout: Duration,
     pub(super) app_name: Option<String>,
+    pub(super) tls: Option<TlsConnector>,
+    pub(super) api_fields: Arc<[u8]>,
+    pub(super) load_balanced: bool,
+    pub(super) router_only: bool,
+    pub(super) auth: Option<Arc<super::auth::Scram>>,
 }
 
 /// Where a connection is in its request/reply exchange.
@@ -175,7 +208,8 @@ pub(super) enum Phase {
 /// One connection. The [`Phase`] records an exchange cut short (its future
 /// dropped), so a connection is only reused at a message boundary.
 pub(super) struct Conn {
-    stream: TcpStream,
+    stream: Stream,
+    api_fields: Arc<[u8]>,
     out: Vec<u8>,
     reply: Vec<u8>,
     request_id: i32,
@@ -192,20 +226,33 @@ pub(super) struct Conn {
 impl Conn {
     /// Connect to `addr` and run the `hello` handshake, within the connect
     /// timeout.
-    pub(super) async fn open(addr: &Address, spec: &ConnSpec) -> Res<Opened> {
-        let handshake = Self::handshake(addr, spec);
+    pub(super) async fn open(
+        addr: &Address,
+        spec: &ConnSpec,
+        set_name: Option<&str>,
+    ) -> Res<Opened> {
+        let handshake = Self::handshake(addr, spec, set_name);
         let why = || format!("connect to {addr}");
         tokio::time::timeout(spec.connect_timeout, handshake)
             .await
             .map_err(|_| Error::new(ErrorKind::TimedOut, why()))?
     }
 
-    async fn handshake(addr: &Address, spec: &ConnSpec) -> Res<Opened> {
+    async fn handshake(addr: &Address, spec: &ConnSpec, set_name: Option<&str>) -> Res<Opened> {
         let host = (addr.host.as_str(), addr.port);
         let stream = TcpStream::connect(host).await?;
         stream.set_nodelay(true)?;
+        let stream = match &spec.tls {
+            Some(connector) => {
+                let name = rustls::pki_types::ServerName::try_from(addr.host.clone())
+                    .map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
+                Stream::Tls(Box::new(connector.connect(name, stream).await?))
+            }
+            None => Stream::Tcp(stream),
+        };
         let mut conn = Self {
             stream,
+            api_fields: Arc::clone(&spec.api_fields),
             out: Vec::with_capacity(512),
             reply: Vec::with_capacity(4096),
             request_id: 0,
@@ -219,6 +266,9 @@ impl Conn {
         let mut cmd = conn.begin();
         cmd.i32("hello", 1)?;
         cmd.bool("helloOk", true)?;
+        if spec.load_balanced {
+            cmd.bool("loadBalanced", true)?;
+        }
         let mut client = cmd.sub("client")?;
         if let Some(name) = &spec.app_name {
             let mut app = client.sub("application")?;
@@ -236,12 +286,28 @@ impl Conn {
         cmd.str("$db", "admin")?;
         cmd.finish()?;
         conn.round_trip().await?;
-        let hello = Hello::parse(conn.reply()?)?;
+        let reply = conn.reply()?;
+        if spec.load_balanced && reply.get_object_id("serviceId").is_err() {
+            return Err(protocol(
+                "load-balanced MongoDB handshake did not return a serviceId",
+            ));
+        }
+        let mut hello = Hello::parse(reply)?;
+        if spec.load_balanced {
+            hello.router = true;
+            hello.standalone = false;
+        }
         conn.max_message_size = hello.max_message_size;
         conn.max_bson_size = hello.max_bson_size;
         conn.max_write_batch_size = hello.max_write_batch_size;
         if !hello.standalone {
             conn.retryable_writes = hello.session_timeout;
+        }
+        if hello.unusable(set_name).is_none()
+            && (!spec.router_only || hello.router)
+            && let Some(auth) = &spec.auth
+        {
+            auth.authenticate(&mut conn).await?;
         }
         Ok((conn, hello))
     }
@@ -268,7 +334,7 @@ impl Conn {
     /// [`round_trip`](Self::round_trip).
     pub(super) fn begin(&mut self) -> DocWriter<'_> {
         wire::begin_request(&mut self.out);
-        DocWriter::begin(&mut self.out)
+        DocWriter::begin(&mut self.out).with_api_fields(&self.api_fields)
     }
 
     /// Start the document sequence `id` after the command document written

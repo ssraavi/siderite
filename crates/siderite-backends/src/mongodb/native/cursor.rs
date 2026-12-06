@@ -48,6 +48,7 @@ pub(super) struct Target<'a> {
     pub(super) db: &'a str,
     pub(super) collection: &'a str,
     pub(super) read_concern: Option<&'a Document>,
+    pub(super) read_preference: Option<&'a Document>,
 }
 
 /// Run `read` on the pool's primary, handing each document to `each`.
@@ -352,6 +353,9 @@ fn write_pipeline(c: &mut Conn, at: &Target<'_>, p: &[Document]) -> Res<()> {
 fn finish_read(mut cmd: DocWriter<'_>, at: &Target<'_>) -> Res<()> {
     if let Some(read_concern) = at.read_concern {
         cmd.doc("readConcern", read_concern)?;
+    }
+    if let Some(preference) = at.read_preference {
+        cmd.doc("$readPreference", preference)?;
     }
     cmd.str("$db", at.db)?;
     cmd.finish()

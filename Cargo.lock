@@ -3347,6 +3347,7 @@ dependencies = [
  "mongodb",
  "mysql_async",
  "redis",
+ "ring",
  "rusqlite",
  "rust_decimal",
  "rustix",
@@ -3354,6 +3355,7 @@ dependencies = [
  "serde",
  "serde_json",
  "siderite-orm",
+ "stringprep",
  "thiserror",
  "tokio",
  "tokio-postgres",
@@ -3489,6 +3491,7 @@ name = "siderite-migrations"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bson",
  "chrono",
  "serde",
  "serde_json",
@@ -3517,6 +3520,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64",
+ "bson",
  "chrono",
  "rust_decimal",
  "serde",

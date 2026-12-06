@@ -1,13 +1,16 @@
-//! DDL generation for PostgreSQL, SQLite and MySQL.
+//! Schema commands for PostgreSQL, SQLite, MySQL, and feature-gated MongoDB.
 //!
 //! PostgreSQL and SQLite identifiers are double-quoted (embedded `"`
 //! doubled). SQLite `AlterField` / `RemoveField` / constraint changes rebuild
 //! the table (create new, copy, drop, rename); the migrator disables
 //! foreign keys on the connection before `BEGIN`. MySQL has its own dialect
 //! (backticks, `AUTO_INCREMENT`, `MODIFY COLUMN`, no transactional DDL); see
-//! the [`mysql`] module. Other backends return
+//! the [`mysql`] module. The `mongodb` feature renders BSON commands as
+//! Extended JSON. Unsupported backends return
 //! [`MigrationError::UnsupportedBackend`] before any I/O.
 
+#[cfg(feature = "mongodb")]
+pub mod mongodb;
 pub mod mysql;
 
 use crate::error::MigrationError;
@@ -17,6 +20,8 @@ use crate::state::{
     SqlType, auto_index_name,
 };
 use siderite_orm::BackendKind;
+
+type Res<T> = Result<T, MigrationError>;
 
 /// Quote `ident` with double quotes; embed a quote by doubling it.
 pub fn quote_ident(ident: &str) -> String {
@@ -59,14 +64,16 @@ pub fn quote_string(value: &str) -> String {
 /// later ops see earlier ones (needed for SQLite rebuilds).
 ///
 /// # Errors
-/// [`MigrationError::UnsupportedBackend`] for anything other than PostgreSQL,
-/// SQLite or MySQL, or [`MigrationError::State`] when an op cannot be rendered.
+/// [`MigrationError::UnsupportedBackend`] for an unsupported backend, or
+/// [`MigrationError::State`] when an operation cannot be rendered.
 pub fn statements(
     kind: BackendKind,
     state: &ProjectState,
     operations: &[Operation],
-) -> Result<Vec<String>, MigrationError> {
-    require_sql(kind)?;
+) -> Res<Vec<String>> {
+    if !cfg!(feature = "mongodb") || kind != BackendKind::MongoDb {
+        require_sql(kind)?;
+    }
     let mut current = state.clone();
     let mut out = Vec::new();
     for op in operations {
@@ -76,15 +83,19 @@ pub fn statements(
     Ok(out)
 }
 
-/// Render a single operation against the current schema `state` (before the op).
+/// Render a single operation against the current schema `state` (before the
+/// op).
 ///
 /// # Errors
 /// See [`statements`].
-pub fn render(
-    kind: BackendKind,
-    op: &Operation,
-    state: &ProjectState,
-) -> Result<Vec<String>, MigrationError> {
+pub fn render(kind: BackendKind, op: &Operation, state: &ProjectState) -> Res<Vec<String>> {
+    #[cfg(feature = "mongodb")]
+    if kind == BackendKind::MongoDb {
+        return mongodb::commands("<database>", state, op)?
+            .iter()
+            .map(|command| Ok(serde_json::to_string(command)?))
+            .collect();
+    }
     require_sql(kind)?;
     if kind == BackendKind::MySql {
         return mysql::render(op, state);
@@ -140,7 +151,7 @@ pub fn render(
     }
 }
 
-fn require_sql(kind: BackendKind) -> Result<(), MigrationError> {
+fn require_sql(kind: BackendKind) -> Res<()> {
     match kind {
         BackendKind::Postgres | BackendKind::Sqlite | BackendKind::MySql => Ok(()),
         other => Err(MigrationError::UnsupportedBackend(other)),
@@ -348,11 +359,7 @@ fn create_index_sql(table: &str, index: &crate::state::IndexState) -> String {
     )
 }
 
-fn add_field_sql(
-    kind: BackendKind,
-    model: &ModelState,
-    field: &FieldState,
-) -> Result<Vec<String>, MigrationError> {
+fn add_field_sql(kind: BackendKind, model: &ModelState, field: &FieldState) -> Res<Vec<String>> {
     if kind == BackendKind::Sqlite && (field.unique || field.primary_key) {
         let mut new_model = model.clone();
         new_model.fields.push(field.clone());
@@ -376,11 +383,7 @@ fn add_field_sql(
     Ok(stmts)
 }
 
-fn remove_field_sql(
-    kind: BackendKind,
-    model: &ModelState,
-    name: &str,
-) -> Result<Vec<String>, MigrationError> {
+fn remove_field_sql(kind: BackendKind, model: &ModelState, name: &str) -> Res<Vec<String>> {
     let field = model.field(name).ok_or_else(|| {
         MigrationError::state(format!("field `{name}` not on model `{}`", model.name))
     })?;
@@ -404,7 +407,7 @@ fn alter_field_sql(
     model: &ModelState,
     name: &str,
     field: &FieldState,
-) -> Result<Vec<String>, MigrationError> {
+) -> Res<Vec<String>> {
     let old = model.field(name).ok_or_else(|| {
         MigrationError::state(format!("field `{name}` not on model `{}`", model.name))
     })?;
@@ -446,7 +449,10 @@ fn alter_field_sql(
             ));
         }
         let new_type = sql_type_name(kind, field);
-        let mut stmt = format!("ALTER TABLE {table} ALTER COLUMN {col} TYPE {new_type}");
+        let mut stmt = format!(
+            "ALTER TABLE {table} ALTER COLUMN {col} TYPE \
+            {new_type}"
+        );
         // Postgres has no implicit assignment cast for e.g. text -> integer,
         // so spell out the cast. It fails loudly on bad data (fail-closed).
         // Length/precision-only changes keep the cast implicit.
@@ -499,9 +505,13 @@ fn rename_field_sql(
     model: &ModelState,
     old_name: &str,
     new_name: &str,
-) -> Result<Vec<String>, MigrationError> {
+) -> Res<Vec<String>> {
     let field = model.field(old_name).ok_or_else(|| {
-        MigrationError::state(format!("field `{old_name}` not on model `{}`", model.name))
+        MigrationError::state(format!(
+            "field `{old_name}` not on model \
+            `{}`",
+            model.name
+        ))
     })?;
     if field.column == old_name && old_name != new_name {
         return Ok(vec![format!(
@@ -518,7 +528,7 @@ fn add_constraint_sql(
     kind: BackendKind,
     model: &ModelState,
     constraint: &ConstraintState,
-) -> Result<Vec<String>, MigrationError> {
+) -> Res<Vec<String>> {
     if kind == BackendKind::Sqlite {
         let mut new_model = model.clone();
         new_model.constraints.push(constraint.clone());
@@ -531,11 +541,7 @@ fn add_constraint_sql(
     )])
 }
 
-fn delete_constraint_sql(
-    kind: BackendKind,
-    model: &ModelState,
-    name: &str,
-) -> Result<Vec<String>, MigrationError> {
+fn delete_constraint_sql(kind: BackendKind, model: &ModelState, name: &str) -> Res<Vec<String>> {
     if kind == BackendKind::Sqlite {
         let mut new_model = model.clone();
         new_model.constraints.retain(|c| c.name() != name);
@@ -578,7 +584,8 @@ pub fn sqlite_lossy_cast_checks(state: &ProjectState, op: &Operation) -> Vec<Sql
         return Vec::new();
     }
     let sql = format!(
-        "SELECT 1 AS siderite_lossy FROM {} WHERE {} IS NOT NULL AND CAST({} AS {}) IS NOT {} LIMIT 1",
+        "SELECT 1 AS siderite_lossy FROM {} WHERE {} IS NOT NULL AND CAST({} \
+            AS {}) IS NOT {} LIMIT 1",
         quote_ident(&current.table),
         quote_ident(&old.column),
         quote_ident(&old.column),

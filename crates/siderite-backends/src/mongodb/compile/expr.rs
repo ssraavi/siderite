@@ -53,20 +53,25 @@ pub(super) fn expr_bson(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
                 return expr_bson(e, scope);
             }
             return Err(invalid(format!(
-                "column `{}` must appear in the grouping or inside an aggregate",
+                "column `{}` must appear in the grouping or inside an \
+                    aggregate",
                 c.name
             )));
         }
     }
+    let queries = scope.ctx.subqueries;
+    if let Some(index) = queries.iter().position(|known| known == expr) {
+        return Ok(super::subqueries::result(expr, index));
+    }
     match expr {
-        Expr::Column(c) => Ok(Bson::String(format!("${}", scope.ctx.field(c)?))),
+        Expr::Column(c) => scope.ctx.field_expression(c),
         Expr::Value(Value::Null) => Ok(Bson::Null),
         Expr::Value(v) => Ok(literal(to_bson(v)?)),
         Expr::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, scope),
         Expr::Unary { op, expr } => {
             let x = expr_bson(expr, scope)?;
             Ok(match op {
-                UnaryOp::Neg => Bson::Document(doc! { "$multiply": [x, -1_i64] }),
+                UnaryOp::Neg => Bson::from(doc! { "$multiply": [x, -1_i64] }),
                 UnaryOp::Not => let_in(
                     "v",
                     x,
@@ -102,21 +107,43 @@ pub(super) fn expr_bson(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
                 doc! { "$switch": { "branches": cases, "default": default } },
             ))
         }
-        Expr::DatePart { part, expr } => date_part(*part, &expr_bson(expr, scope)?),
+        Expr::DatePart { part, expr } => {
+            let input = expr_bson(expr, scope)?;
+            date_part(*part, &input)
+        }
         Expr::Aggregate(_) => Err(invalid(
-            "aggregates are only allowed in the projection, HAVING or ordering of a grouped query",
+            "aggregates are only allowed in the projection, HAVING or ordering \
+                of a grouped query",
         )),
-        Expr::Window(_) => Err(unsupported(Feature::WindowFunctions)),
+        Expr::Window(window) => scope
+            .ctx
+            .windows
+            .iter()
+            .position(|known| known == window.as_ref())
+            .map(|index| Bson::String(format!("$window{index}")))
+            .ok_or_else(|| unsupported(Feature::WindowFunctions)),
         Expr::Exists(_) | Expr::Subquery(_) => Err(unsupported(Feature::Subqueries)),
         Expr::Related(_) => Err(unsupported(Feature::Joins)),
-        Expr::OuterRef(_) => Err(invalid("OuterRef is only valid inside a subquery")),
+        Expr::OuterRef(column) => {
+            let outer = scope.ctx.correlation.ok_or_else(|| {
+                invalid(
+                    "OuterRef is only valid inside a \
+                    subquery",
+                )
+            })?;
+            Ok(Bson::String(format!("$$outerRow.{}", outer.field(column)?)))
+        }
     }
 }
 
 fn binary(op: BinaryOp, lhs: &Expr, rhs: &Expr, scope: &Scope<'_>) -> Res<Bson> {
     let a = expr_bson(lhs, scope)?;
     let b = expr_bson(rhs, scope)?;
-    let arithmetic = |key: &str| Bson::Document(doc! { key: [a.clone(), b.clone()] });
+    let arithmetic = |key: &str| {
+        Bson::from(doc! {
+            key: [a.clone(), b.clone()],
+        })
+    };
     let key = match op {
         BinaryOp::Add => return Ok(arithmetic("$add")),
         BinaryOp::Sub => return Ok(arithmetic("$subtract")),
@@ -152,8 +179,10 @@ fn binary(op: BinaryOp, lhs: &Expr, rhs: &Expr, scope: &Scope<'_>) -> Res<Bson> 
     let cmp = Bson::Document(doc! { key: [a, b] });
     Ok(match guards.len() {
         0 => cmp,
-        1 => Bson::Document(doc! { "$cond": [guards.remove(0), Bson::Null, cmp] }),
-        _ => Bson::Document(doc! { "$cond": [ { "$or": guards }, Bson::Null, cmp ] }),
+        1 => Bson::from(doc! { "$cond": [guards.remove(0), Bson::Null, cmp] }),
+        _ => Bson::from(doc! {
+            "$cond": [ { "$or": guards }, Bson::Null, cmp ]
+        }),
     })
 }
 
@@ -183,7 +212,10 @@ fn kleene(items: &[Expr], scope: &Scope<'_>, or: bool) -> Res<Bson> {
 
 fn text_pattern(lookup: &Lookup) -> Res<Option<(String, bool)>> {
     Ok(match lookup {
-        Lookup::IExact(Value::Text(t)) => Some((format!("^{}\\z", escape_regex(t)?), true)),
+        Lookup::IExact(Value::Text(t)) => {
+            let text = escape_regex(t)?;
+            Some((format!("^{text}\\z"), true))
+        }
         Lookup::Contains {
             needle,
             case_insensitive,
@@ -227,7 +259,8 @@ fn lookup_bson(target: &Expr, lookup: &Lookup, scope: &Scope<'_>) -> Res<Bson> {
         }
         Lookup::IExact(Value::Null) => isnull(x),
         Lookup::IExact(v) => {
-            let inner = Bson::Document(doc! { "$eq": [x.clone(), literal(to_bson(v)?)] });
+            let value = literal(to_bson(v)?);
+            let inner = Bson::from(doc! { "$eq": [x.clone(), value] });
             null_guard(&x, inner)
         }
         Lookup::In(values) => {
@@ -239,7 +272,8 @@ fn lookup_bson(target: &Expr, lookup: &Lookup, scope: &Scope<'_>) -> Res<Bson> {
             if list.is_empty() {
                 Bson::Boolean(false)
             } else {
-                let inner = Bson::Document(doc! { "$in": [x.clone(), literal(Bson::Array(list))] });
+                let list = literal(Bson::Array(list));
+                let inner = Bson::from(doc! { "$in": [x.clone(), list] });
                 null_guard(&x, inner)
             }
         }
@@ -312,13 +346,16 @@ fn function(func: Function, args: &[Expr], scope: &Scope<'_>) -> Res<Bson> {
         Function::Substr => {
             arity(func, args, 2..=3)?;
             let x = compiled.remove(0);
-            let start = Bson::Document(doc! { "$subtract": [compiled.remove(0), 1_i64] });
+            let index = compiled.remove(0);
+            let start = Bson::from(doc! { "$subtract": [index, 1_i64] });
             let len = if compiled.is_empty() {
                 Bson::Int64(i64::from(i32::MAX))
             } else {
                 compiled.remove(0)
             };
-            let inner = Bson::Document(doc! { "$substrCP": [x.clone(), start, len] });
+            let inner = Bson::from(doc! {
+                "$substrCP": [x.clone(), start, len]
+            });
             null_guard(&x, inner)
         }
         Function::Replace => {
@@ -326,7 +363,9 @@ fn function(func: Function, args: &[Expr], scope: &Scope<'_>) -> Res<Bson> {
             let x = compiled.remove(0);
             let from = compiled.remove(0);
             let to = compiled.remove(0);
-            Bson::Document(doc! { "$replaceAll": { "input": x, "find": from, "replacement": to } })
+            Bson::from(doc! {
+                "$replaceAll": { "input": x, "find": from, "replacement": to },
+            })
         }
     })
 }
@@ -356,7 +395,11 @@ fn cast(expr: &Expr, ty: SqlType, scope: &Scope<'_>) -> Res<Bson> {
 fn as_date(x: &Bson) -> Bson {
     Bson::Document(doc! { "$cond": [
         { "$eq": [ { "$type": x.clone() }, "string" ] },
-        { "$dateFromString": { "dateString": x.clone(), "onError": Bson::Null, "onNull": Bson::Null } },
+        { "$dateFromString": {
+            "dateString": x.clone(),
+            "onError": Bson::Null,
+            "onNull": Bson::Null,
+        } },
         x.clone(),
     ] })
 }
@@ -379,14 +422,15 @@ fn date_part(part: DatePart, x: &Bson) -> Res<Bson> {
         DatePart::Month => Bson::Document(doc! { "$month": date }),
         DatePart::Day => Bson::Document(doc! { "$dayOfMonth": date }),
         DatePart::Week => Bson::Document(doc! { "$isoWeek": date }),
-        DatePart::Quarter => Bson::Document(doc! { "$toInt": { "$ceil": { "$divide": [
+        DatePart::Quarter => Bson::from(doc! {
+            "$toInt": { "$ceil": { "$divide": [
             { "$month": date }, 3_i64
         ] } } }),
         DatePart::Hour => clock(0, "$hour"),
         DatePart::Minute => clock(3, "$minute"),
         DatePart::Second => clock(6, "$second"),
-        DatePart::Date => {
-            Bson::Document(doc! { "$dateToString": { "format": "%Y-%m-%d", "date": date } })
-        }
+        DatePart::Date => Bson::from(doc! {
+            "$dateToString": { "format": "%Y-%m-%d", "date": date },
+        }),
     })
 }

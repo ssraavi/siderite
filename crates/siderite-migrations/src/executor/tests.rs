@@ -34,7 +34,8 @@ fn run_sql_migration_with(id: &str, bodies: &[(&str, &str)], atomic: bool) -> Mi
 async fn has_progress_table(db: &Db) -> bool {
     !db.raw_sql(
         &format!(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '{PROGRESS_TABLE}'"
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = \
+                '{PROGRESS_TABLE}'"
         ),
         Vec::new(),
     )
@@ -233,7 +234,8 @@ async fn mysql_resume_skips_committed_statements_of_one_operation() {
         .unwrap();
     let index = db
         .raw_sql(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'mm_code_idx'",
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = \
+                'mm_code_idx'",
             Vec::new(),
         )
         .await
@@ -412,7 +414,8 @@ fn on_failure_follows_backend_and_atomic() {
         assert_eq!(
             OnFailure::of(BackendKind::Sqlite, atomic),
             OnFailure::Rollback,
-            "the SQLite run is the lock's transaction, so `atomic` changes nothing"
+            "the SQLite run is the lock's transaction, so `atomic` changes \
+                nothing"
         );
     }
 }
@@ -628,4 +631,16 @@ async fn corrupt_resume_indices_cannot_skip_unexecuted_work() {
             .unwrap();
         assert!(history.rows.is_empty());
     }
+}
+
+#[tokio::test]
+async fn empty_rollback_leaves_history_absent() {
+    let db = memory_db().await;
+    let graph = MigrationGraph::build(Vec::new()).unwrap();
+    let report = Migrator::new(&db, &graph)
+        .rollback(None, Some(1), false)
+        .await
+        .unwrap();
+    assert!(report.applied.is_empty() && report.sql.is_empty());
+    assert!(!catalog::table_exists(&db, HISTORY_TABLE).await.unwrap());
 }

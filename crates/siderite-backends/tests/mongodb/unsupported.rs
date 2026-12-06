@@ -1,11 +1,11 @@
-use crate::common::{Author, Book};
+use crate::common::Book;
 use crate::fixtures::{TestDb, is_capability};
 use siderite_backends::mongodb::MongoBackend;
 use siderite_orm::Model as _;
-use siderite_orm::{BackendError, Db, Feature, IsolationLevel, OrmError, RowNumber};
+use siderite_orm::{BackendError, Db, Feature, IsolationLevel, OrmError};
 
 #[tokio::test]
-#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+#[ignore = "requires explicit live-suite selection"]
 async fn unsupported_features_fail_before_any_io() {
     // Nothing listens here: any I/O would fail with a connection error.
     let client = mongodb::Client::with_uri_str(
@@ -23,38 +23,6 @@ async fn unsupported_features_fail_before_any_io() {
         is_capability(&r, Feature::RowLocking) || is_capability(&r, Feature::LockModifiers),
         "{r:?}"
     );
-    let r = books()
-        .filter(Book::author.join(Author::name).eq("Ann"))
-        .all()
-        .await;
-    assert!(is_capability(&r, Feature::Joins), "{r:?}");
-    let r = books().select_related(Book::author_relation()).all().await;
-    assert!(is_capability(&r, Feature::Joins), "{r:?}");
-    let r = books().annotate("rn", RowNumber::new()).all().await;
-    assert!(is_capability(&r, Feature::WindowFunctions), "{r:?}");
-    let r = books().distinct_on([Book::author.expr()]).all().await;
-    assert!(is_capability(&r, Feature::DistinctOn), "{r:?}");
-    let r = books()
-        .filter(Book::author.in_subquery(Author::objects(&db).subquery(Author::id.select())))
-        .all()
-        .await;
-    assert!(is_capability(&r, Feature::Subqueries), "{r:?}");
-    let r = books()
-        .filter(Author::objects(&db).exists_expr())
-        .count()
-        .await;
-    assert!(is_capability(&r, Feature::Subqueries), "{r:?}");
-    let r = books().union(books()).unwrap().all().await;
-    assert!(is_capability(&r, Feature::SetOperations), "{r:?}");
-    let r = books()
-        .annotate("arr", siderite_orm::ArrayAgg::of(Book::title))
-        .all()
-        .await;
-    assert!(r.is_err());
-    let r = books()
-        .aggregate([("a", siderite_orm::ArrayAgg::of(Book::title))])
-        .await;
-    assert!(is_capability(&r, Feature::Arrays), "{r:?}");
     for r in [
         db.raw_sql("SELECT 1", vec![]).await.map(|_| ()),
         db.raw_execute("DELETE FROM x", vec![]).await.map(|_| ()),
@@ -90,5 +58,46 @@ async fn raw_commands_reach_the_server() {
         .await
         .unwrap();
     assert_eq!(reply.get_f64("ok").unwrap(), 1.0);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn raw_cursor_command_fetches_more_batches() {
+    let Some(t) = TestDb::open().await else {
+        return;
+    };
+    t.backend
+        .raw_command(mongodb::bson::doc! {
+            "insert": "items", "documents": [{ "_id": 1 }, { "_id": 2 }],
+        })
+        .await
+        .unwrap();
+    let mut cursor = t
+        .backend
+        .raw_cursor_command(mongodb::bson::doc! {
+            "find": "items", "sort": { "_id": 1 }, "batchSize": 1,
+        })
+        .await
+        .unwrap();
+    assert!(cursor.advance().await.unwrap());
+    assert_eq!(
+        cursor
+            .deserialize_current()
+            .unwrap()
+            .get_i32("_id")
+            .unwrap(),
+        1
+    );
+    assert!(cursor.advance().await.unwrap());
+    assert_eq!(
+        cursor
+            .deserialize_current()
+            .unwrap()
+            .get_i32("_id")
+            .unwrap(),
+        2
+    );
+    assert!(!cursor.advance().await.unwrap());
     t.cleanup().await;
 }

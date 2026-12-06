@@ -18,6 +18,7 @@ const TARGET: Target<'static> = Target {
     db: "test",
     collection: "items",
     read_concern: None,
+    read_preference: None,
 };
 
 /// One socket with scripted replies so a request can be dropped after the
@@ -40,6 +41,11 @@ impl Peer {
             connect: ConnSpec {
                 connect_timeout: WAIT,
                 app_name: None,
+                tls: None,
+                api_fields: Arc::from([]),
+                load_balanced: false,
+                router_only: false,
+                auth: None,
             },
         };
         let handshake = async {
@@ -212,6 +218,7 @@ async fn cancelled_insert_drains_the_reply_before_reusing_the_connection() {
         pool,
         db: TARGET.db.into(),
         read_concern: None,
+        read_preference: None,
         writes: WriteSpec {
             enabled: true,
             write_concern: None,

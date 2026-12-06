@@ -26,17 +26,18 @@ cargo run -p blog_postgres -- showmigrations
 The standalone `siderite` binary runs `migrate`, `rollback`,
 `showmigrations`, and `squashmigrations` from JSON files plus
 `--database-url`. It cannot see your models, so it cannot run
-`makemigrations`. `--dry-run` prints SQL (or operations) and executes
+`makemigrations`. `--dry-run` prints SQL, MongoDB Extended JSON commands,
+or planned operations and executes
 nothing. `migrate` and `rollback` take a backend lock before re-reading
 history (PostgreSQL `pg_advisory_lock`, MySQL `GET_LOCK`, SQLite
-`BEGIN IMMEDIATE`) so concurrent replicas cannot double-apply.
+`BEGIN IMMEDIATE`, or a MongoDB lock document) so concurrent replicas cannot double-apply.
 Waiting is bounded by `--lock-timeout-ms` (default 30 s); on
 `MigrationError::LockTimeout` the command prints the holding session
 (`Migrator::lock_holder()`). A run whose lock release cannot be confirmed
 fails with `MigrationError::LockReleaseUncertain`, listing the migrations
 it applied or unapplied.
 
-MongoDB and Redis return `MigrationError::UnsupportedBackend` before I/O.
+Redis returns `MigrationError::UnsupportedBackend` before I/O.
 
 ## File format
 
@@ -297,8 +298,62 @@ CREATE TABLE IF NOT EXISTS "siderite_migrations" (
 
 `applied_at` is UTC text (`%Y-%m-%dT%H:%M:%S%.6fZ`).
 
-Automatic rename detection, MongoDB/Redis migrations, and data migrations
-beyond `RunSQL` / `RunRust` are not implemented.
+## MongoDB
+
+Enable the `mongodb` feature on `siderite-cli` for CLI use or on
+`siderite-migrations` for an embedded migrator. The CLI URL must name a
+database.
+
+```bash
+cargo run -p siderite-cli --features mongodb -- \
+  --database-url mongodb://127.0.0.1:27017/my_app migrate --dry-run
+```
+
+The same JSON files and checksums drive `migrate`, `rollback`,
+`showmigrations`, and `inspectmigrations`. Dry runs display BSON commands
+as Extended JSON. Migration history is stored in `siderite_migrations`,
+with the migration id as `_id`. Migrations require the MongoDB primary and
+persist metadata with majority write concern.
+
+- Models map to collections. One declared primary key maps to `_id`.
+  Configure custom key columns on the application adapter with `Keys`.
+  MongoDB migrations cannot add or remove an existing collection's primary key.
+- Field changes use validators and document updates. The migrator checks
+  existing documents before installing a new validator. It converts scalar
+  text and numeric values only when they round-trip losslessly. Backfill
+  other representations with `RunRust`.
+- Defaults backfill missing values on `AddField`. Future inserts must
+  supply those values because MongoDB validators cannot assign defaults.
+- MongoDB supports named indexes and unique constraints. Nullable
+  unique keys use partial indexes so records with null keys can coexist.
+  Foreign keys, SQL check expressions, and `RunSQL` are rejected.
+  Reversible `RunRust` callbacks can use `Db::mongo_command` for BSON operations.
+- As with SQL, reversing a dropped collection or field recreates its
+  schema and cannot recover dropped values. Roll back a squash recorded
+  under its replaced ids using the original migration files.
+
+MongoDB runs schema commands outside transactions regardless of `atomic`.
+Pause application writers during schema changes, especially field
+rewrites and collection renames. The migration lock serializes migrators,
+and collection renames copy the reserved ID counter to the destination.
+Restart writers after a rename so their pools discard cached counters
+and use the new collection name.
+
+A failed validation probe can be repaired and retried. If a process stops
+during a BSON command, `inspectmigrations` reports the uncertain operation
+and its command position. Before retrying, reconcile the live catalog with
+the dry-run commands. The journal is the `_id: "active"` document in
+`siderite_migration_progress`. After verifying a command was never applied
+or undoing its partial effects, set `started` to `false` to replay it. If
+the command is already complete, also advance `step` by one. Preserve the
+migration id, checksum, direction, and other journal fields.
+
+A crashed or cancelled migrator can leave an owner document in
+`siderite_migration_lock`. Confirm the owner is stopped and its outstanding
+commands have completed before removing that owner document. Locks do not
+expire automatically while schema commands may still be running.
+
+Automatic rename detection and migrations on Redis are unsupported.
 
 ## See also
 

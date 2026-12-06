@@ -18,6 +18,37 @@ pub enum MigrationError {
         /// Zero-based operation index.
         operation: usize,
     },
+    /// A BSON schema command was entered but its completion could not be
+    /// confirmed.
+    #[error(
+        "MongoDB migration `{id}` has an unconfirmed command at operation \
+            {operation}, command {statement} (zero-based); inspect and \
+            reconcile the journal before retrying"
+    )]
+    UncertainMongoStep {
+        /// Migration id.
+        id: String,
+        /// Zero-based operation index in the recorded direction.
+        operation: usize,
+        /// Zero-based command index within the operation.
+        statement: usize,
+    },
+    /// A BSON schema command failed after the journal recorded its intent.
+    #[error(
+        "MongoDB migration `{id}` failed at operation {operation}, command \
+            {statement} (zero-based): {source}"
+    )]
+    MongoCommand {
+        /// Migration id.
+        id: String,
+        /// Zero-based operation index in the recorded direction.
+        operation: usize,
+        /// Zero-based command index within the operation.
+        statement: usize,
+        /// Error returned by MongoDB.
+        #[source]
+        source: Box<MigrationError>,
+    },
     /// A non-transactional callback may have committed unrecorded effects.
     #[error(
         "migration `{id}` has uncertain RunRust `{callback}` at operation \
@@ -70,7 +101,8 @@ pub enum MigrationError {
     },
     /// More than one leaf (unmerged heads).
     #[error(
-        "multiple migration heads: {}. Create a merge migration or run squashmigrations",
+        "multiple migration heads: {}. Create a merge migration or run \
+            squashmigrations",
         .heads.join(", ")
     )]
     MultipleHeads {
@@ -79,7 +111,10 @@ pub enum MigrationError {
     },
     /// An applied migration's file no longer matches the checksum recorded in
     /// the history table.
-    #[error("checksum mismatch for applied migration `{id}` (history {history}, file {file})")]
+    #[error(
+        "checksum mismatch for applied migration `{id}` (history \
+        {history}, file {file})"
+    )]
     ChecksumMismatch {
         /// Migration id.
         id: String,
@@ -108,13 +143,16 @@ pub enum MigrationError {
     /// A requested SQL feature is not supported by this backend.
     #[error(transparent)]
     Capability(#[from] BackendCapabilityError),
-    /// Schema migrations are only implemented for PostgreSQL, SQLite and MySQL.
+    /// Schema migrations are only implemented for PostgreSQL, SQLite and
+    /// MySQL.
     #[error("schema migrations are not supported by {0:?}")]
     UnsupportedBackend(BackendKind),
-    /// The operation does not apply to the current [`crate::state::ProjectState`].
+    /// The operation does not apply to the current
+    /// [`crate::state::ProjectState`].
     #[error("{0}")]
     State(String),
-    /// A named `RunRust` operation is not in the [`crate::registry::MigrationRegistry`].
+    /// A named `RunRust` operation is not in the
+    /// [`crate::registry::MigrationRegistry`].
     #[error("unregistered RunRust operation `{0}`")]
     UnregisteredRust(String),
     /// Command-line usage error.
@@ -122,7 +160,9 @@ pub enum MigrationError {
     Usage(String),
     /// MySQL DDL committed earlier statements, then a later one failed.
     #[error(
-        "MySQL migration `{id}` failed on statement {index} of {total} after earlier DDL committed (repair the schema by hand, then re-run): {source}"
+        "MySQL migration `{id}` failed on statement {index} of {total} after \
+            earlier DDL committed (repair the schema by hand, then re-run): \
+            {source}"
     )]
     MysqlPartial {
         /// Migration id.
@@ -137,7 +177,9 @@ pub enum MigrationError {
     },
     /// A MySQL data operation failed after earlier statements committed.
     #[error(
-        "MySQL migration `{id}` failed in operation {index} of {total} ({summary}) after earlier statements committed (repair the schema by hand, then re-run): {source}"
+        "MySQL migration `{id}` failed in operation {index} of {total} \
+            ({summary}) after earlier statements committed (repair the schema \
+            by hand, then re-run): {source}"
     )]
     MysqlOpPartial {
         /// Migration id.
@@ -155,7 +197,11 @@ pub enum MigrationError {
     /// A non-transactional PostgreSQL migration (`atomic: false`) failed on a
     /// statement after earlier statements committed.
     #[error(
-        "PostgreSQL migration `{id}` (atomic: false) failed on statement {index} of {total} after earlier statements committed; they ran outside a transaction and cannot be rolled back (repair the schema by hand, then re-run `migrate` to resume at the failed statement): {source}"
+        "PostgreSQL migration `{id}` (atomic: false) failed on statement \
+            {index} of {total} after earlier statements committed; they ran \
+            outside a transaction and cannot be rolled back (repair the \
+            schema by hand, then re-run `migrate` to resume at the failed \
+            statement): {source}"
     )]
     PostgresPartial {
         /// Migration id.
@@ -171,7 +217,11 @@ pub enum MigrationError {
     /// A `RunRust` step of a non-transactional PostgreSQL migration
     /// (`atomic: false`) failed after earlier statements committed.
     #[error(
-        "PostgreSQL migration `{id}` (atomic: false) failed in operation {index} of {total} ({summary}) after earlier statements committed; they ran outside a transaction and cannot be rolled back (repair the schema by hand, then re-run `migrate` to resume at the failed operation): {source}"
+        "PostgreSQL migration `{id}` (atomic: false) failed in operation \
+            {index} of {total} ({summary}) after earlier statements \
+            committed; they ran outside a transaction and cannot be rolled \
+            back (repair the schema by hand, then re-run `migrate` to resume \
+            at the failed operation): {source}"
     )]
     PostgresOpPartial {
         /// Migration id.

@@ -2,6 +2,8 @@
 **/*.rs.bk
 .env
 *.db
+*.db-shm
+*.db-wal
 AGENTS.md
 CLAUDE.md
 website/node_modules

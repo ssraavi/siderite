@@ -266,6 +266,7 @@ fn missing_feature(name: &str, kind: BackendKind, f: &mut Findings) {
     );
     let feature = match kind {
         BackendKind::MySql => "mysql",
+        BackendKind::MongoDb => "mongodb",
         _ => "postgres",
     };
     let hint = format!(
@@ -279,7 +280,8 @@ fn missing_feature(name: &str, kind: BackendKind, f: &mut Findings) {
 fn compiled(kind: BackendKind) -> bool {
     let pg = kind == BackendKind::Postgres && !cfg!(feature = "postgres");
     let my = kind == BackendKind::MySql && !cfg!(feature = "mysql");
-    !(pg || my)
+    let mongo = kind == BackendKind::MongoDb && !cfg!(feature = "mongodb");
+    !(pg || my || mongo)
 }
 
 fn clients(probe: &Probe, f: &mut Findings) {

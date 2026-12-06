@@ -1,18 +1,20 @@
 //! Set operations: `union`, `union_all`, `intersection`, `difference`.
 
-use super::QuerySet;
+use super::{QuerySet, model_projection};
+use crate::BackendKind;
 use crate::error::QueryError;
 use crate::expr::Expr;
 use crate::model::Model;
-use crate::plan::{Compound, QueryPlan, SetOp};
+use crate::plan::{Compound, DistinctMode, QueryPlan, SelectExpr, SetOp};
 
 impl<M: Model> QuerySet<M> {
     /// Rows in either queryset, duplicates removed (`UNION`).
     ///
     /// Both querysets must project the same columns (same names, same
     /// order). Order and limit the *combined* result by calling `order_by` /
-    /// `limit` on the returned queryset; ordering inside `other` is dropped,
-    /// and `order_by` terms must name output columns.
+    /// `limit` on the returned queryset. On MongoDB, a `distinct_on` member
+    /// keeps the ordering that selects its rows. Final `order_by` terms
+    /// must name output columns.
     ///
     /// # Errors
     /// [`QueryError::InvalidPlan`] if the projections differ or the querysets
@@ -51,7 +53,9 @@ impl<M: Model> QuerySet<M> {
         other.ready()?;
         if !self.db.same_database(&other.db) {
             return Err(QueryError::InvalidPlan(
-                "querysets bound to different databases cannot be combined".into(),
+                "querysets bound to different databases cannot be \
+                    combined"
+                    .into(),
             ));
         }
         let (mut base, mut member) = (self.materialize_empty(), other.materialize_empty());
@@ -60,7 +64,32 @@ impl<M: Model> QuerySet<M> {
                 "set operation members must project the same columns".into(),
             ));
         }
-        member.plan.ordering.clear();
+        if base.db.capabilities().kind == BackendKind::MongoDb {
+            for plan in [&mut base.plan, &mut member.plan] {
+                if plan.projection.is_empty() {
+                    plan.projection = model_projection::<M>();
+                }
+            }
+            if matches!(base.plan.distinct, DistinctMode::On(_)) {
+                for (name, expr) in &mut base.annotations {
+                    if base
+                        .plan
+                        .projection
+                        .iter()
+                        .any(|select| select.alias.as_ref() == Some(name))
+                    {
+                        *expr = Expr::col(name.clone());
+                    }
+                }
+                base.plan = distinct_member(base.plan);
+                base.default_ordering = false;
+            }
+            if !matches!(member.plan.distinct, DistinctMode::On(_)) {
+                member.plan.ordering.clear();
+            }
+        } else {
+            member.plan.ordering.clear();
+        }
         base.plan.compound.push(Compound {
             op,
             plan: member.plan,
@@ -77,6 +106,30 @@ impl<M: Model> QuerySet<M> {
         }
         self
     }
+}
+
+/// Keep the member's selection order separate from the combined result's
+/// order.
+fn distinct_member(mut inner: QueryPlan) -> QueryPlan {
+    let limit = inner.limit.take();
+    let offset = inner.offset.take();
+    let projection = inner
+        .projection
+        .iter()
+        .enumerate()
+        .map(|(i, select)| {
+            let name = select.alias.clone().unwrap_or_else(|| match &select.expr {
+                Expr::Column(column) => column.name.clone(),
+                _ => format!("col{i}").into(),
+            });
+            SelectExpr::new(Expr::col(name), None)
+        })
+        .collect();
+    let mut plan = QueryPlan::from_subquery(inner, "distinct_member");
+    plan.projection = projection;
+    plan.limit = limit;
+    plan.offset = offset;
+    plan
 }
 
 /// Output column names of `plan`.

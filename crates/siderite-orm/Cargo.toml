@@ -25,6 +25,11 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
+bson = { workspace = true, optional = true }
+
+[features]
+mongodb = ["dep:bson"]
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["sync"] }
 tracing-subscriber.workspace = true

@@ -223,9 +223,10 @@ impl BackendCapabilities {
 
     /// Capabilities of MongoDB (5.0+; transactions need a replica set).
     ///
-    /// The plan is compiled to filters and aggregation pipelines: no joins,
-    /// row locking, window functions, arrays, `DISTINCT ON`, subqueries, set
-    /// operations or raw SQL. `RETURNING` is emulated by the adapter.
+    /// Plans compile to filters and aggregation pipelines. Joins, windows,
+    /// subqueries and set operations have MongoDB-specific limits enforced by
+    /// the compiler. Row locks and raw SQL are unavailable. Arrays from
+    /// `ARRAY_AGG` are decoded as JSON. `RETURNING` is emulated.
     /// Transactions are flat (no savepoints) and no isolation level can be
     /// requested. `max_params` bounds the rows per `insert_many` batch.
     pub const fn mongodb() -> Self {
@@ -233,12 +234,12 @@ impl BackendCapabilities {
             kind: BackendKind::MongoDb,
             transactions: TransactionSupport::Flat,
             row_locking: RowLocking::None,
-            joins: false,
+            joins: true,
             returning: true,
-            window_functions: false,
+            window_functions: true,
             regex: true,
-            arrays: false,
-            distinct_on: false,
+            arrays: true,
+            distinct_on: true,
             ilike: false,
             statistical_aggregates: true,
             max_params: 50_000,
@@ -285,7 +286,8 @@ impl BackendCapabilities {
             Feature::StatisticalAggregates => self.statistical_aggregates,
             Feature::DistinctOn => self.distinct_on,
             // Relational backends emulate this with LOWER(x) LIKE LOWER(?)
-            // when native ILIKE is absent, MongoDB with a case-insensitive `$regex`.
+            // when native ILIKE is absent, MongoDB with a case-insensitive
+            // `$regex`.
             // Redis has no LIKE.
             Feature::CaseInsensitiveLike => {
                 self.ilike
@@ -299,10 +301,8 @@ impl BackendCapabilities {
             }
             Feature::Savepoints => self.transactions >= TransactionSupport::Savepoints,
             Feature::Isolation(level) => self.isolation_levels.contains(&level),
-            // Query languages other than SQL cannot express these.
-            Feature::Subqueries | Feature::SetOperations | Feature::RawSql => {
-                !matches!(self.kind, BackendKind::MongoDb | BackendKind::Redis)
-            }
+            Feature::SetOperations | Feature::Subqueries => self.kind != BackendKind::Redis,
+            Feature::RawSql => !matches!(self.kind, BackendKind::MongoDb | BackendKind::Redis),
             Feature::KeysetPagination => self.kind != BackendKind::Redis,
             // MongoDB sorts null first; the computed sort key that would
             // place it like the SQL backends is not verified yet.
@@ -393,20 +393,20 @@ mod tests {
     fn mongodb_declares_its_subset() {
         let caps = BackendCapabilities::mongodb();
         for f in [
-            Feature::Joins,
             Feature::RowLocking,
-            Feature::WindowFunctions,
-            Feature::Arrays,
-            Feature::DistinctOn,
             Feature::Savepoints,
-            Feature::Subqueries,
-            Feature::SetOperations,
             Feature::RawSql,
             Feature::Isolation(IsolationLevel::Serializable),
         ] {
             assert!(!caps.supports(f), "{f:?}");
         }
         for f in [
+            Feature::Joins,
+            Feature::WindowFunctions,
+            Feature::Arrays,
+            Feature::DistinctOn,
+            Feature::Subqueries,
+            Feature::SetOperations,
             Feature::Returning,
             Feature::Regex,
             Feature::StatisticalAggregates,

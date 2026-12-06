@@ -26,7 +26,7 @@ pub struct Migration {
     ///
     /// No effect on SQLite: the whole `migrate`/`rollback` run is already
     /// one transaction there (the lock), so a run is all-or-nothing. MySQL
-    /// never wraps DDL regardless of this flag.
+    /// and MongoDB never wrap DDL regardless of this flag.
     #[serde(default = "default_true")]
     pub atomic: bool,
     /// Ids this squash replaces. The loader treats this migration as applied
@@ -124,7 +124,8 @@ pub fn parse_sequence(id: &str) -> Option<u32> {
     }
 }
 
-/// Next id: max existing sequence + 1, zero-padded to at least 4 digits, plus `slug`.
+/// Next id: max existing sequence + 1, zero-padded to at least 4 digits, plus
+/// `slug`.
 pub fn next_id(existing: &[Migration], slug: &str) -> String {
     let max = existing
         .iter()
@@ -170,9 +171,13 @@ pub fn slug_from_operations(operations: &[Operation], is_first: bool) -> String 
         return "initial".to_owned();
     }
     match &operations[0] {
-        Operation::CreateModel { model } => format!("create_{}", snake(&model.name)),
+        Operation::CreateModel { model } => {
+            format!("create_{}", snake(&model.name))
+        }
         Operation::DeleteModel { name } => format!("delete_{}", snake(name)),
-        Operation::RenameModel { new_name, .. } => format!("rename_{}", snake(new_name)),
+        Operation::RenameModel { new_name, .. } => {
+            format!("rename_{}", snake(new_name))
+        }
         Operation::AddField { model, field } => {
             format!("add_{}_{}", snake(model), snake(&field.name))
         }

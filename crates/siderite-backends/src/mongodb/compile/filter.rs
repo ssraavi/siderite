@@ -2,10 +2,10 @@
 
 use super::super::value::to_bson;
 use super::expr::expr_bson;
-use super::{Ctx, Res, Scope, invalid, unsupported};
+use super::{Ctx, Res, Scope, invalid};
 use ::mongodb::bson::{Bson, Document, doc};
 use siderite_orm::expr::{BinaryOp, Lookup, UnaryOp};
-use siderite_orm::{Expr, Feature, Value};
+use siderite_orm::{Expr, Value};
 fn false_doc() -> Document {
     doc! { "$expr": false }
 }
@@ -214,7 +214,9 @@ fn regex_bson(pattern: &str, insensitive: bool) -> Bson {
 fn regex_doc(field: &str, pattern: &str, insensitive: bool, neg: bool) -> Document {
     if neg {
         // `$not` alone would also match NULL and missing values.
-        doc! { field: { "$ne": Bson::Null, "$not": regex_bson(pattern, insensitive) } }
+        doc! {
+            field: { "$ne": Bson::Null, "$not": regex_bson(pattern, insensitive) }
+        }
     } else if insensitive {
         doc! { field: { "$regex": pattern, "$options": "i" } }
     } else {
@@ -283,6 +285,6 @@ fn lookup_doc(field: &str, lookup: &Lookup, neg: bool) -> Res<Option<Document>> 
                 doc! { field: { "$gte": to_bson(lo)?, "$lte": to_bson(hi)? } }
             }
         }
-        Lookup::InSubquery(_) => return Err(unsupported(Feature::Subqueries)),
+        Lookup::InSubquery(_) => return Ok(None),
     }))
 }

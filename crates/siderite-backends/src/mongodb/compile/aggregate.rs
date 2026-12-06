@@ -1,10 +1,10 @@
 //! Aggregate functions and their `$group` accumulators.
 
 use super::expr::{expr_bson, isnull, let_in};
-use super::{Ctx, Res, Scope, invalid, unsupported};
+use super::{Ctx, Res, Scope, invalid};
 use ::mongodb::bson::{Bson, doc};
+use siderite_orm::Expr;
 use siderite_orm::expr::{AggFunc, Aggregate};
-use siderite_orm::{Expr, Feature};
 
 pub(super) struct AggPlan {
     /// `$group` fields for this aggregate.
@@ -38,9 +38,13 @@ pub(super) fn aggregate_plan(i: usize, agg: &Aggregate, ctx: &Ctx<'_>) -> Res<Ag
         Some(f) => Some(expr_bson(f, &row)?),
         None => None,
     };
+    if agg.func == AggFunc::ArrayAgg {
+        let raw = raw.ok_or_else(|| invalid("ARRAY_AGG needs an argument"))?;
+        return Ok(array_agg(&main, raw, filter.as_ref(), agg.distinct));
+    }
     // Rows failing FILTER contribute NULL, which every accumulator ignores.
     let arg = raw.map(|a| match &filter {
-        Some(f) => Bson::Document(doc! { "$cond": [f.clone(), a, Bson::Null] }),
+        Some(f) => Bson::from(doc! { "$cond": [f.clone(), a, Bson::Null] }),
         None => a,
     });
     let func = &agg.func;
@@ -48,7 +52,9 @@ pub(super) fn aggregate_plan(i: usize, agg: &Aggregate, ctx: &Ctx<'_>) -> Res<Ag
         return match func {
             AggFunc::Count if !agg.distinct => {
                 let one = match &filter {
-                    Some(f) => Bson::Document(doc! { "$cond": [f.clone(), 1_i64, 0_i64] }),
+                    Some(f) => Bson::from(doc! {
+                        "$cond": [f.clone(), 1_i64, 0_i64],
+                    }),
                     None => Bson::Int64(1),
                 };
                 Ok(AggPlan {
@@ -98,7 +104,9 @@ pub(super) fn aggregate_plan(i: usize, agg: &Aggregate, ctx: &Ctx<'_>) -> Res<Ag
                 acc(
                     &num,
                     "$sum",
-                    Bson::Document(doc! { "$cond": [ { "$isNumber": arg }, 1_i64, 0_i64 ] }),
+                    Bson::from(doc! {
+                        "$cond": [{ "$isNumber": arg }, 1_i64, 0_i64],
+                    }),
                 ),
             ],
             finish: Bson::Document(doc! { "$cond": [
@@ -153,9 +161,13 @@ pub(super) fn aggregate_plan(i: usize, agg: &Aggregate, ctx: &Ctx<'_>) -> Res<Ag
                     { "$eq": [ { "$size": "$$arr" }, 0_i64 ] },
                     Bson::Null,
                     { "$reduce": {
-                        "input": { "$slice": ["$$arr", 1_i64, { "$size": "$$arr" }] },
+                        "input": { "$slice": [
+                            "$$arr", 1_i64, { "$size": "$$arr" },
+                        ] },
                         "initialValue": { "$arrayElemAt": ["$$arr", 0_i64] },
-                        "in": { "$concat": ["$$value", separator.as_str(), "$$this"] },
+                        "in": { "$concat": [
+                            "$$value", separator.as_str(), "$$this",
+                        ] },
                     } },
                 ] }),
             );
@@ -164,8 +176,38 @@ pub(super) fn aggregate_plan(i: usize, agg: &Aggregate, ctx: &Ctx<'_>) -> Res<Ag
                 finish: joined,
             }
         }
-        AggFunc::ArrayAgg => return Err(unsupported(Feature::Arrays)),
+        AggFunc::ArrayAgg => {
+            return Err(invalid("ARRAY_AGG needs an argument"));
+        }
     })
+}
+
+/// Wrap input so a real NULL survives, while rows excluded by FILTER
+/// can be removed from the result.
+fn array_agg(name: &str, input: Bson, filter: Option<&Bson>, distinct: bool) -> AggPlan {
+    let item = Bson::from(doc! {
+        "value": { "$ifNull": [input, Bson::Null] },
+    });
+    let item = match filter {
+        Some(condition) => Bson::from(doc! {
+            "$cond": [condition.clone(), item, Bson::Null],
+        }),
+        None => item,
+    };
+    let op = if distinct { "$addToSet" } else { "$push" };
+    let items = non_null_items(&format!("${name}"));
+    AggPlan {
+        accumulators: vec![acc(name, op, item)],
+        finish: let_in(
+            "items",
+            items,
+            Bson::Document(doc! { "$cond": [
+                { "$eq": [{ "$size": "$$items" }, 0_i32] },
+                Bson::Null,
+                { "$map": { "input": "$$items", "in": "$$this.value" } },
+            ] }),
+        ),
+    }
 }
 
 /// Collect every distinct aggregate of `expr` (not descending into their

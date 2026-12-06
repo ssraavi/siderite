@@ -4,14 +4,13 @@
 use super::compile::{CompiledQuery, CompiledWrite, FindQuery, Keys, Read};
 use super::compile::{UpdateSpec, compile_query, compile_write};
 use ::mongodb::bson::{Bson, Document, Regex, doc};
-use siderite_orm::ArrayAgg;
 use siderite_orm::BackendCapabilityError as CapError;
 use siderite_orm::WritePlan;
 use siderite_orm::expr::{Column, DatePart, Field};
 use siderite_orm::functions::{lower, substr};
 use siderite_orm::{Count, DeletePlan, DistinctMode, Expr, Feature, InsertPlan};
-use siderite_orm::{JoinKind, LockMode, Max, OrderDirection, OrmError, QueryPlan};
-use siderite_orm::{QuerySource, SetOp, Sum, UpdatePlan, Value, Window, WindowFunc};
+use siderite_orm::{LockMode, Max, OrderDirection, OrmError, QueryPlan};
+use siderite_orm::{Sum, UpdatePlan, Value};
 
 struct T;
 #[allow(non_upper_case_globals)]
@@ -402,43 +401,12 @@ fn unsupported_plans_are_rejected_at_compile_time() {
         }
         _ => None,
     };
-    let joined = base().join(
-        JoinKind::Inner,
-        QuerySource::table("teams"),
-        Expr::col("a").eq(Expr::col("b")),
-    );
-    assert_eq!(feature(&joined), Some(Feature::Joins));
     assert_eq!(
         feature(&base().lock(LockMode::ForUpdate)),
         Some(Feature::RowLocking)
     );
-    assert_eq!(
-        feature(&base().distinct(DistinctMode::On(vec![Expr::col("a")]))),
-        Some(Feature::DistinctOn)
-    );
-    let mut union = base();
-    union.compound.push(siderite_orm::Compound {
-        op: SetOp::Union,
-        plan: base(),
-    });
-    assert_eq!(feature(&union), Some(Feature::SetOperations));
-    let window = base().select(
-        Expr::Window(Box::new(Window::over(WindowFunc::RowNumber))),
-        Some("rn"),
-    );
-    assert_eq!(feature(&window), Some(Feature::WindowFunctions));
-    assert_eq!(
-        feature(&base().filter(Expr::exists(base()))),
-        Some(Feature::Subqueries)
-    );
-    assert_eq!(
-        feature(&base().filter(Expr::col("a").in_subquery(base()))),
-        Some(Feature::Subqueries)
-    );
-    assert_eq!(
-        feature(&base().select(ArrayAgg::of(Expr::col("a")), Some("x"))),
-        Some(Feature::Arrays)
-    );
+    let scalar = base().select(Expr::Subquery(Box::new(base())), Some("scalar"));
+    assert_eq!(feature(&scalar), Some(Feature::Subqueries));
     // Structural problems are InvalidPlan, not capability errors.
     let outer = base().filter(Expr::outer("a").eq(1_i64));
     assert!(feature(&outer).is_none());
@@ -553,4 +521,153 @@ fn writes_compile_with_key_mapping() {
         compile_write(&WritePlan::Delete(sub_delete), &keys),
         Err(OrmError::Capability(_))
     ));
+}
+
+#[test]
+fn join_predicate_requires_qualified_columns() {
+    use siderite_orm::{JoinKind, QuerySource};
+
+    let join = |on| base().join(JoinKind::Left, QuerySource::table("teams"), on);
+    let stages = pipeline(&join(
+        Expr::Column(Column::qualified("users", "team"))
+            .eq(Expr::Column(Column::qualified("teams", "id"))),
+    ));
+    let lookup = stages[1].get_document("$lookup").unwrap();
+    assert_eq!(lookup.get_str("from").unwrap(), "teams");
+    assert_eq!(
+        lookup.get_document("let").unwrap(),
+        &doc! { "outer": "$$ROOT" }
+    );
+    let predicate = lookup.get_array("pipeline").unwrap()[0].to_string();
+    assert!(predicate.contains("$$outer.root.team"), "{predicate}");
+    assert!(predicate.contains("$_id"), "{predicate}");
+    assert!(
+        compile_query(
+            &join(Expr::col("team").eq(Expr::col("id"))),
+            &Keys::default(),
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("requires a source")
+    );
+}
+
+#[test]
+fn distinct_on_collects_aggregates_used_only_as_keys() {
+    let mut plan = base()
+        .select(Expr::col("team"), None)
+        .distinct(DistinctMode::On(vec![Sum::of(T::age).into()]));
+    plan.grouping = vec![Expr::col("team")];
+    let stages = pipeline(&plan);
+    assert_eq!(
+        stages[0]
+            .get_document("$group")
+            .unwrap()
+            .get_document("a0")
+            .unwrap(),
+        &doc! { "$sum": "$age" },
+    );
+    assert!(
+        stages[1]
+            .get_document("$replaceWith")
+            .unwrap()
+            .get_document("key")
+            .unwrap()
+            .get("k0")
+            .unwrap()
+            .to_string()
+            .contains("$a0")
+    );
+}
+
+#[test]
+fn set_operation_orders_before_choosing_left_distinct_rows() {
+    use siderite_orm::{Compound, SetOp};
+
+    let mut plan = base()
+        .select(Expr::col("id"), None)
+        .distinct(DistinctMode::On(vec![Expr::col("team")]))
+        .order_by(Expr::col("id"), OrderDirection::Desc);
+    plan.compound.push(Compound {
+        op: SetOp::Union,
+        plan: base().select(Expr::col("id"), None),
+    });
+    let stages = pipeline(&plan);
+    assert_eq!(stages[2], doc! { "$sort": { "sort.s0": -1_i32 } });
+    assert_eq!(
+        stages[3],
+        doc! { "$group": { "_id": "$key", "row": { "$first": "$row" } } }
+    );
+    assert!(stages.iter().any(|stage| stage.contains_key("$unionWith")));
+    assert_eq!(stages.last().unwrap(), &doc! { "$sort": { "id": -1_i32 } });
+}
+
+#[test]
+fn window_subquery_and_array_agg_have_offline_pipeline_coverage() {
+    use siderite_orm::{ArrayAgg, RowNumber};
+
+    let window = RowNumber::new().order_by([Expr::col("id").desc()]);
+    let stages = pipeline(&base().select(window, Some("position")));
+    let window = stages
+        .iter()
+        .find_map(|stage| stage.get_document("$setWindowFields").ok())
+        .unwrap();
+    assert_eq!(
+        window.get_document("output").unwrap(),
+        &doc! { "window0": { "$documentNumber": {} } }
+    );
+
+    let inner = QueryPlan::from_table("teams")
+        .limit(1)
+        .select(Expr::col("id"), None);
+    let stages = pipeline(&base().select(Expr::Subquery(Box::new(inner)), Some("team")));
+    let lookup = stages[1].get_document("$lookup").unwrap();
+    assert_eq!(lookup.get_str("from").unwrap(), "teams");
+    assert_eq!(
+        lookup.get_array("pipeline").unwrap()[0],
+        Bson::Document(doc! { "$limit": 1_i64 })
+    );
+
+    let stages = pipeline(&base().select(ArrayAgg::of(T::age), Some("ages")));
+    let accumulator = stages[0]
+        .get_document("$group")
+        .unwrap()
+        .get_document("a0")
+        .unwrap();
+    assert_eq!(
+        accumulator,
+        &doc! { "$push": { "value": { "$ifNull": ["$age", Bson::Null] } } }
+    );
+}
+
+#[test]
+fn qualified_set_order_follows_the_left_projection() {
+    use siderite_orm::{Compound, SetOp};
+
+    let inner = base()
+        .select(Expr::col("name"), Some("display_name"))
+        .distinct(DistinctMode::On(vec![Expr::col("team")]))
+        .order_by(Expr::col("age"), OrderDirection::Desc);
+    let mut plan = QueryPlan::from_subquery(inner, "distinct_member")
+        .select(Expr::col("display_name"), None)
+        .order_by(
+            Expr::Column(Column::qualified("users", "name")),
+            OrderDirection::Asc,
+        );
+    plan.compound.push(Compound {
+        op: SetOp::Union,
+        plan: base().select(Expr::col("name"), Some("display_name")),
+    });
+    let stages = pipeline(&plan);
+    assert_eq!(stages[2], doc! { "$sort": { "sort.s0": -1_i32 } });
+    assert_eq!(
+        stages.last().unwrap(),
+        &doc! { "$sort": { "display_name": 1_i32 } }
+    );
+
+    for (source, column) in [("other", "name"), ("users", "age")] {
+        plan.ordering[0].expr = Expr::Column(Column::qualified(source, column));
+        let error = compile_query(&plan, &Keys::default()).unwrap_err();
+        assert!(error.to_string().contains("must reference its output"));
+    }
 }

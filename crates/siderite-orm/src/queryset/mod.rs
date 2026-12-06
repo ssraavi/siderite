@@ -190,7 +190,10 @@ impl<M: Model> QuerySet<M> {
     pub fn filter(self, predicate: Expr) -> Self {
         let predicate = self.resolve(predicate);
         if predicate.contains_window() {
-            return self.fail("cannot filter on a window function; wrap the query as a subquery");
+            return self.fail(
+                "cannot filter on a window function; wrap the \
+                query as a subquery",
+            );
         }
         self.with_plan(|mut plan| {
             if predicate.contains_aggregate() {
@@ -267,8 +270,8 @@ impl<M: Model> QuerySet<M> {
         self.with_plan(|p| p.distinct(DistinctMode::All))
     }
 
-    /// Keep the first row per distinct value of `exprs` (`DISTINCT ON`,
-    /// PostgreSQL only; combine with a matching `order_by`).
+    /// Keep the first row per distinct value of `exprs` (`DISTINCT ON` on
+    /// PostgreSQL and MongoDB). Use `order_by` to select the first row.
     #[must_use]
     pub fn distinct_on<E: Into<Expr>>(self, exprs: impl IntoIterator<Item = E>) -> Self {
         let exprs = exprs.into_iter().map(|e| self.resolve(e.into())).collect();
@@ -333,7 +336,10 @@ impl<M: Model> QuerySet<M> {
 
     fn name_expression(mut self, name: Ident, expr: Expr, selected: bool) -> Self {
         if M::META.column(&name).is_some() || self.annotations.iter().any(|(n, _)| *n == name) {
-            return self.fail(format!("annotation `{name}` clashes with an existing name"));
+            return self.fail(format!(
+                "annotation `{name}` clashes with an \
+                existing name"
+            ));
         }
         let expr = self.resolve(expr);
         self.annotations.push((name.clone(), expr.clone()));

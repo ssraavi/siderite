@@ -364,3 +364,40 @@ async fn transactions_read_through_the_driver() {
     );
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn native_stable_api_handles_cursor_batches() {
+    use mongodb::options::{ClientOptions, ServerApi, ServerApiVersion};
+
+    let t = items(110).await;
+    let mut client = ClientOptions::parse(url()).await.unwrap();
+    client.server_api = Some(
+        ServerApi::builder()
+            .version(ServerApiVersion::V1)
+            .strict(true)
+            .build(),
+    );
+    let backend = MongoBackend::connect_native_with_client_options(
+        client,
+        t.backend.database().name(),
+        NativeOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        backend.data_path(),
+        DataPath::Native,
+        "{:?}",
+        backend.native_ineligibility()
+    );
+    let write = WritePlan::Insert(InsertPlan {
+        table: "items".into(),
+        columns: vec!["id".into(), "n".into()],
+        rows: vec![vec![Value::Int(111), Value::Int(111)]],
+        returning: Vec::new(),
+    });
+    assert_eq!(backend.execute(&write).await.unwrap().rows_affected, 1);
+    assert_eq!(backend.fetch(&all_items()).await.unwrap().rows.len(), 111);
+    t.cleanup().await;
+}

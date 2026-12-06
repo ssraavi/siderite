@@ -204,3 +204,191 @@ async fn aggregates_grouping_and_having() {
     assert_eq!(parts, ["Async", "Rust"]);
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn joins_windows_and_distinct_on() {
+    use siderite_orm::RowNumber;
+
+    let (t, _) = TestDb::seeded().await.unwrap();
+    let books = || Book::objects(&t.db);
+    let joined = books()
+        .filter(Book::author.join(Author::name).eq("Ann"))
+        .select_related(Book::author_relation())
+        .order_by([Book::id.asc()])
+        .all()
+        .await
+        .unwrap();
+    assert_eq!(titles(&joined), ["Rust", "Async"]);
+
+    let winners = books()
+        .distinct_on([Book::author.expr()])
+        .order_by([Book::author.asc(), Book::likes.desc()])
+        .all()
+        .await
+        .unwrap();
+    assert_eq!(titles(&winners), ["Rust", "SQL", "Zig"]);
+
+    let ranked = books()
+        .annotate(
+            "row_number",
+            RowNumber::new()
+                .partition_by([Book::author.expr()])
+                .order_by([Book::likes.desc()]),
+        )
+        .order_by([Book::id.asc()])
+        .all_annotated()
+        .await
+        .unwrap();
+    let numbers: Vec<i64> = ranked
+        .iter()
+        .map(|(_, row)| row.get_as("row_number").unwrap())
+        .collect();
+    assert_eq!(numbers, [1, 2, 1, 2, 1]);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn array_aggregate_preserves_nulls_and_applies_filter() {
+    use siderite_orm::ArrayAgg;
+
+    let (t, _) = TestDb::seeded().await.unwrap();
+    let row = Book::objects(&t.db)
+        .aggregate([
+            ("pages", ArrayAgg::of(Book::pages).filter(Book::likes.ge(5))),
+            (
+                "empty",
+                ArrayAgg::of(Book::pages).filter(Book::likes.gt(100)),
+            ),
+        ])
+        .await
+        .unwrap();
+    let mut values: Vec<Option<i32>> =
+        serde_json::from_value(row.get_as("pages").unwrap()).unwrap();
+    values.sort_unstable();
+    assert_eq!(values, [None, Some(150), Some(300)]);
+    assert_eq!(
+        row.get_as::<Option<serde_json::Value>>("empty").unwrap(),
+        None
+    );
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn correlated_subqueries_and_set_operations() {
+    let (t, _) = TestDb::seeded().await.unwrap();
+    let books = || Book::objects(&t.db);
+    let authors = || Author::objects(&t.db);
+    let has_book = books()
+        .filter(Book::author.expr().eq(Expr::outer("id")))
+        .exists_expr();
+    assert_eq!(authors().filter(has_book).count().await.unwrap(), 3);
+    let over_25 = authors()
+        .filter(Author::age.gt(Some(25)))
+        .subquery(Author::id.select());
+    assert_eq!(
+        books()
+            .filter(Book::author.in_subquery(over_25))
+            .count()
+            .await
+            .unwrap(),
+        4
+    );
+    let ages = authors().subquery(Author::age.select());
+    assert_eq!(
+        books()
+            .filter(!Book::pages.in_subquery(ages))
+            .count()
+            .await
+            .unwrap(),
+        0
+    );
+
+    let top_book = books()
+        .filter(Book::author.expr().eq(Expr::outer("id")))
+        .order_by([Book::likes.desc()])
+        .limit(1)
+        .subquery(Book::title.select());
+    let names = authors()
+        .order_by([Author::id.asc()])
+        .values_list::<Option<String>, _>([("top_book", Expr::Subquery(Box::new(top_book)))])
+        .await
+        .unwrap();
+    assert_eq!(
+        names,
+        [
+            Some("Rust".into()),
+            Some("SQL".into()),
+            None,
+            Some("Zig".into())
+        ]
+    );
+
+    let popular = || books().filter(Book::likes.ge(5));
+    let long = || books().filter(Book::pages.gt(Some(175)));
+    assert_eq!(
+        popular()
+            .clone()
+            .union(long())
+            .unwrap()
+            .count()
+            .await
+            .unwrap(),
+        4
+    );
+    assert_eq!(
+        popular()
+            .clone()
+            .union_all(long())
+            .unwrap()
+            .count()
+            .await
+            .unwrap(),
+        5
+    );
+    let both = popular().intersection(long()).unwrap().all().await.unwrap();
+    assert_eq!(titles(&both), ["Rust"]);
+    let diff = popular()
+        .difference(long())
+        .unwrap()
+        .order_by([Book::id.asc()])
+        .all()
+        .await
+        .unwrap();
+    assert_eq!(titles(&diff), ["Async", "SQL"]);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn distinct_set_members_keep_their_own_ordering() {
+    let (t, _) = TestDb::seeded().await.unwrap();
+    let books = || Book::objects(&t.db);
+    let winners = || {
+        books()
+            .distinct_on([Book::author.expr()])
+            .order_by([Book::likes.desc()])
+    };
+    let other = || books().filter(Book::title.eq("Async"));
+    use siderite_orm::expr::Column;
+
+    let left = winners()
+        .union(other())
+        .unwrap()
+        .order_by([Expr::Column(Column::qualified("books", "title")).asc()])
+        .all()
+        .await
+        .unwrap();
+    let right = other()
+        .union(winners())
+        .unwrap()
+        .order_by([Book::title.asc()])
+        .all()
+        .await
+        .unwrap();
+    assert_eq!(titles(&left), ["Async", "Rust", "SQL", "Zig"]);
+    assert_eq!(titles(&right), titles(&left));
+    t.cleanup().await;
+}

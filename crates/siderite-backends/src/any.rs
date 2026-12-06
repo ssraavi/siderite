@@ -1,4 +1,4 @@
-//! Pick a SQL backend at runtime from a database URL.
+//! Pick a backend at runtime from a database URL.
 //!
 //! The URL scheme (matched in any letter case) selects the backend; the
 //! build must enable its feature:
@@ -8,6 +8,7 @@
 //! | `sqlite:` | `NativeSqliteBackend` | `sqlite-native` |
 //! | `postgres://`, `postgresql://` | `NativePgBackend` | `postgres-native` |
 //! | `mysql://`, `mariadb://` | `NativeMySqlBackend` | `mysql-native` |
+//! | `mongodb://`, `mongodb+srv://` | `MongoBackend` | `mongodb` |
 //!
 //! Every backend still compiles plans for its own dialect, so a
 //! [`QuerySet`](siderite_orm::QuerySet) runs unchanged on any of them. Raw
@@ -27,7 +28,7 @@ use std::sync::Arc;
 pub enum AnyError {
     /// The URL has no `scheme:` prefix.
     NoScheme,
-    /// The scheme names no SQL backend.
+    /// The scheme names no backend for this operation.
     Unsupported {
         /// The scheme, lowercased.
         scheme: String,
@@ -47,8 +48,8 @@ impl fmt::Display for AnyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoScheme => f.write_str(
-                "database URL has no scheme (expected sqlite:, postgres:// or \
-                 mysql://)",
+                "database URL has no scheme (expected sqlite:, postgres://, \
+                 mysql:// or mongodb://)",
             ),
             Self::Unsupported { scheme } => write!(
                 f,
@@ -117,7 +118,7 @@ pub fn backend_kind(url: &str) -> Option<BackendKind> {
     }
 }
 
-/// Connect the SQL backend `url` names.
+/// Connect the backend `url` names.
 ///
 /// Args:
 ///     url: `sqlite:`, `postgres://` or `mysql://` URL.
@@ -136,6 +137,7 @@ pub async fn connect_backend(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
         Some(BackendKind::Sqlite) => sqlite(url).await,
         Some(BackendKind::Postgres) => postgres(url).await,
         Some(BackendKind::MySql) => mysql(url).await,
+        Some(BackendKind::MongoDb) => mongo(url).await,
         _ => Err(AnyError::Unsupported { scheme }),
     }
 }
@@ -252,10 +254,35 @@ async fn mysql(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
 #[cfg(not(all(
     feature = "sqlite-native",
     feature = "postgres-native",
-    feature = "mysql-native"
+    feature = "mysql-native",
+    feature = "mongodb"
 )))]
 fn disabled(kind: BackendKind, feature: &'static str) -> AnyError {
     AnyError::Disabled { kind, feature }
+}
+
+#[cfg(feature = "mongodb")]
+async fn mongo(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
+    use crate::mongodb::MongoBackend;
+    use mongodb::{Client, options::ClientOptions};
+
+    let options = ClientOptions::parse(url)
+        .await
+        .map_err(|error| BackendError::Connection(error.to_string()))?;
+    let database = options
+        .default_database
+        .clone()
+        .ok_or_else(|| BackendError::Connection("MongoDB URLs must name a database".into()))?;
+    let client = Client::with_options(options)
+        .map_err(|error| BackendError::Connection(error.to_string()))?;
+    Ok(Arc::new(
+        MongoBackend::connect_client(client, &database).await?,
+    ))
+}
+
+#[cfg(not(feature = "mongodb"))]
+async fn mongo(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
+    Err(disabled(BackendKind::MongoDb, "mongodb"))
 }
 
 #[cfg(test)]

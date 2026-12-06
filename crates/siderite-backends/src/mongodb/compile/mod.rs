@@ -17,7 +17,10 @@ mod aggregate;
 mod expr;
 mod filter;
 mod find;
+mod joins;
 mod pipeline;
+mod subqueries;
+mod windows;
 
 use expr::expr_bson;
 use filter::filter_doc;
@@ -327,10 +330,7 @@ fn compile_insert(plan: &InsertPlan, keys: &Keys) -> Res<CompiledInsert> {
 fn compile_update(plan: &UpdatePlan, keys: &Keys) -> Res<CompiledUpdate> {
     check_name(&plan.table)?;
     let pk = keys.pk(&plan.table).to_owned();
-    let ctx = Ctx {
-        pk: Some(&pk),
-        root: plan.table.as_ref(),
-    };
+    let ctx = Ctx::new(plan.table.as_ref(), Some(&pk));
     if plan.assignments.is_empty() {
         return Err(invalid("an update needs at least one assignment"));
     }
@@ -375,10 +375,7 @@ fn compile_update(plan: &UpdatePlan, keys: &Keys) -> Res<CompiledUpdate> {
 fn compile_delete(plan: &DeletePlan, keys: &Keys) -> Res<CompiledDelete> {
     check_name(&plan.table)?;
     let pk = keys.pk(&plan.table).to_owned();
-    let ctx = Ctx {
-        pk: Some(&pk),
-        root: plan.table.as_ref(),
-    };
+    let ctx = Ctx::new(plan.table.as_ref(), Some(&pk));
     let filter = match &plan.filter {
         Some(f) => filter_doc(f, false, &ctx)?,
         None => Document::new(),
@@ -408,28 +405,73 @@ fn check_name(name: &str) -> Res<()> {
 
 /// Naming context of one pipeline level.
 struct Ctx<'a> {
-    /// Column stored as `_id`; `None` for the output of a derived table.
     pk: Option<&'a str>,
-    /// Name the plan uses for its source (table or alias).
     root: &'a str,
+    wrapped: bool,
+    joins: &'a [joins::Source<'a>],
+    lookup_outer: Option<&'a Ctx<'a>>,
+    windows: &'a [siderite_orm::Window],
+    correlation: Option<&'a Ctx<'a>>,
+    subqueries: &'a [Expr],
 }
 
-impl Ctx<'_> {
-    fn field(&self, column: &Column) -> Res<String> {
-        if let Some(source) = &column.source
-            && source.as_ref() != self.root
-        {
-            return Err(invalid(format!(
-                "column `{source}.{}` refers to a source other than `{}`",
-                column.name, self.root
-            )));
+impl<'a> Ctx<'a> {
+    fn new(root: &'a str, pk: Option<&'a str>) -> Self {
+        Self {
+            pk,
+            root,
+            wrapped: false,
+            joins: &[],
+            lookup_outer: None,
+            windows: &[],
+            correlation: None,
+            subqueries: &[],
         }
-        if self.pk == Some(column.name.as_ref()) {
-            return Ok("_id".into());
-        }
-        check_name(&column.name)?;
-        Ok(column.name.to_string())
     }
+
+    fn field(&self, column: &Column) -> Res<String> {
+        let source = column.source.as_deref().unwrap_or(self.root);
+        if source == self.root {
+            let field = stored_name(column, self.pk)?;
+            return Ok(if self.wrapped {
+                format!("root.{field}")
+            } else {
+                field
+            });
+        }
+        if let Some(join) = self.joins.iter().find(|join| join.alias == source) {
+            return Ok(format!(
+                "{}.{}",
+                join.field,
+                stored_name(column, Some(join.pk))?
+            ));
+        }
+        Err(invalid(format!("unknown MongoDB source `{source}`")))
+    }
+
+    fn field_expression(&self, column: &Column) -> Res<Bson> {
+        if let Some(outer) = self.lookup_outer {
+            let source = column.source.as_deref().ok_or_else(|| {
+                invalid(format!(
+                    "MongoDB join condition requires a source for column `{}`",
+                    column.name
+                ))
+            })?;
+            if source != self.root {
+                let field = outer.field(column)?;
+                return Ok(Bson::String(format!("$$outer.{field}")));
+            }
+        }
+        Ok(Bson::String(format!("${}", self.field(column)?)))
+    }
+}
+
+fn stored_name(column: &Column, pk: Option<&str>) -> Res<String> {
+    if pk == Some(column.name.as_ref()) {
+        return Ok("_id".into());
+    }
+    check_name(&column.name)?;
+    Ok(column.name.to_string())
 }
 
 /// Post-`$group` naming: group keys and aggregates replace source columns.

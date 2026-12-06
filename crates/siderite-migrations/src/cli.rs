@@ -256,7 +256,7 @@ async fn cmd_migrate(db: &Db, dir: &Path, parsed: &Parsed) -> Result<ExitCode, M
     let target = parsed.positional.first().map(String::as_str);
     let report = migrator.migrate(target, parsed.dry_run).await;
     let report = name_lock_holder(&migrator, report).await?;
-    print_report("Applying", &report);
+    print_report("Applying", &report, db.capabilities().kind);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -269,7 +269,7 @@ async fn cmd_rollback(db: &Db, dir: &Path, parsed: &Parsed) -> Result<ExitCode, 
         .rollback(target, parsed.steps, parsed.dry_run)
         .await;
     let report = name_lock_holder(&migrator, report).await?;
-    print_report("Unapplying", &report);
+    print_report("Unapplying", &report, db.capabilities().kind);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -362,7 +362,7 @@ fn load_graph(dir: &Path) -> Result<MigrationGraph, MigrationError> {
     MigrationGraph::build(loader::load_dir(dir)?)
 }
 
-fn print_report(verb: &str, report: &Report) {
+fn print_report(verb: &str, report: &Report, kind: siderite_orm::BackendKind) {
     if report.planned.is_empty() {
         println!("No migrations to apply.");
         return;
@@ -373,7 +373,11 @@ fn print_report(verb: &str, report: &Report) {
             println!("  {id}");
         }
         for sql in &report.sql {
-            println!("{sql};");
+            if kind == siderite_orm::BackendKind::MongoDb {
+                println!("{sql}");
+            } else {
+                println!("{sql};");
+            }
         }
         return;
     }

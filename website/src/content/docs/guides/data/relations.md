@@ -91,8 +91,8 @@ the struct (no slot to hold the children); use
 `ManyToManyManager::queryset()` or a filtered `QuerySet`. Multi-hop
 prefetch is also deferred — use `select_related` for those.
 
-MongoDB rejects joins (`Feature::Joins`) with a capability error before any
-I/O.
+MongoDB compiles relation traversals and `select_related` to
+`$lookup` and `$unwind` stages.
 
 ## Across crates
 

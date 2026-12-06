@@ -1,8 +1,8 @@
 //! [`QueryPlan`]: the backend-neutral intermediate representation.
 //!
 //! Every high-level query API compiles into a `QueryPlan`; backends compile a
-//! plan into SQL, a MongoDB pipeline, etc. Relational-only parts (joins,
-//! locking, `DISTINCT ON`) are reported through
+//! plan into SQL, a MongoDB pipeline, etc. Optional features such as joins,
+//! locking, and `DISTINCT ON` are reported through
 //! [`QueryPlan::required_features`] so they can be checked against
 //! [`BackendCapabilities`] before execution.
 
@@ -123,7 +123,7 @@ pub enum DistinctMode {
     None,
     /// `DISTINCT`.
     All,
-    /// `DISTINCT ON (...)` (PostgreSQL only).
+    /// Keep the first row per key (`DISTINCT ON (...)`).
     On(Vec<Expr>),
 }
 
@@ -285,7 +285,8 @@ impl QueryPlan {
         self
     }
 
-    /// Add a join.
+    /// Add a join. MongoDB requires column references in `on` to use
+    /// their table names or aliases.
     #[must_use]
     pub fn join(mut self, kind: JoinKind, source: QuerySource, on: Expr) -> Self {
         self.joins.push(JoinExpr { kind, source, on });
@@ -369,7 +370,8 @@ impl QueryPlan {
     pub fn resolve_relations(mut self) -> Self {
         let root = self.source.reference().clone();
         let mut joins = std::mem::take(&mut self.joins);
-        // Resolving a join's `ON` may append joins; index so the list can grow.
+        // Resolving a join's `ON` may append joins; index so the list can
+        // grow.
         for i in 0..joins.len() {
             let mut on = std::mem::replace(&mut joins[i].on, Expr::Or(Vec::new()));
             resolve_expr(&mut on, &root, &mut joins);
@@ -407,16 +409,7 @@ impl QueryPlan {
         if self.origin.is_some_and(|o| o != origin) {
             return true;
         }
-        let exprs = self
-            .projection
-            .iter()
-            .map(|s| &s.expr)
-            .chain(self.filter.iter())
-            .chain(self.having.iter())
-            .chain(self.grouping.iter())
-            .chain(self.ordering.iter().map(|o| &o.expr))
-            .chain(self.joins.iter().map(|j| &j.on));
-        exprs.into_iter().any(|e| e.has_foreign_origin(origin))
+        self.exprs().any(|expr| expr.has_foreign_origin(origin))
             || self
                 .compound
                 .iter()

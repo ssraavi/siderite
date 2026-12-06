@@ -83,8 +83,8 @@
 //!   distinct / grouped querysets)
 //! - `projection`: final `$project` (`_id: 0`, one computed field per output
 //!   name); empty = whole documents with `_id` renamed to the key column
-//! - `joins`: capability error `Feature::Joins` (also `select_related` /
-//!   `Related` columns)
+//! - `joins`: correlated `$lookup` + `$unwind` for inner and left joins
+//!   against collections, including `select_related`
 //! - `filter`: leading `$match`: query operators where a predicate has a query
 //!   form, otherwise `{$expr: ..}`
 //! - `grouping`: `$group` with `_id: {k0: .., k1: ..}` (`_id: null` when only
@@ -96,9 +96,11 @@
 //! - `limit` / `offset`: `$limit` / `$skip`
 //! - `distinct: All`: `$group` on the projected fields, then `$replaceRoot`;
 //!   ordering must then use projected expressions
-//! - `distinct: On`: capability error `Feature::DistinctOn`
+//! - `distinct: On`: sort, keep the first document for each key, then sort the
+//!   result
 //! - `lock`: capability error `Feature::RowLocking` / `LockModifiers`
-//! - `compound` (set operations): capability error `Feature::SetOperations`
+//! - `compound`: `$unionWith` with grouping for distinct sets. Requires
+//!   explicit projections and runs outside transactions
 //!
 //! A grouped plan needs an explicit projection, and every non-aggregate
 //! expression in it, in `having` and in `ordering` must be a grouping key or
@@ -168,10 +170,10 @@
 //! - `Lookup::IsNull`
 //!   - Query: `{f: null}` / `{f: {$ne: null}}`
 //!   - Expression: `$eq: [{$ifNull: [x, null]}, null]`
-//! - `Lookup::InSubquery`, `Exists`, `Subquery`: capability error
-//!   `Feature::Subqueries`
-//! - `OuterRef`: `InvalidPlan` (only valid inside a subquery)
-//! - `Related`: capability error `Feature::Joins`
+//! - `Lookup::InSubquery`, `Exists`, and scalar subqueries limited to at
+//!   most one row: correlated `$lookup` on reads
+//! - `OuterRef`: binds a column of the immediately enclosing read
+//! - `Related`: resolved to joined columns by the QuerySet
 //! - `Func::Lower` / `Upper` / `Length` / `Trim`
 //!   - Query: via `$expr`
 //!   - Expression: `$toLower`, `$toUpper`, `$strLenCP`, `$trim` (NULL in, NULL
@@ -214,10 +216,12 @@
 //!   is `$pow` of the deviation by 2 (statistical aggregates are supported)
 //! - `Aggregate::StringAgg`: `$push` (or `$addToSet`) then `$reduce` with
 //!   `$concat` (element order is unspecified)
-//! - `Aggregate::ArrayAgg`: capability error `Feature::Arrays`
+//! - `Aggregate::ArrayAgg`: `$push` or `$addToSet`, preserving NULL elements
 //! - `Aggregate` `filter`: the argument becomes `{$cond: [filter, x, null]}`,
 //!   which every accumulator ignores
-//! - `Window`: capability error `Feature::WindowFunctions`
+//! - `Window`: `$setWindowFields` for ungrouped row number, single-key
+//!   rank and dense rank, lag and lead with literal defaults, first value,
+//!   and unordered last value. Transactions require MongoDB 5.3+
 //!
 //! # Values
 //!
@@ -256,8 +260,8 @@
 //! # Raw access
 //!
 //! `raw_sql`, `raw_execute` and `execute_script` are capability errors
-//! (`Feature::RawSql`); [`MongoBackend::raw_command`] runs a database
-//! command instead.
+//! (`Feature::RawSql`). [`MongoBackend::raw_command`] runs a BSON command
+//! and [`MongoBackend::raw_cursor_command`] streams BSON query results.
 //!
 //! # Native data path
 //!
@@ -271,19 +275,16 @@
 //! transaction, admin command (`raw_command`) and index creation, and any
 //! operation the native pool cannot start.
 //!
-//! **Eligibility** is decided once, at connect: a plain `mongodb://` URL
-//! (not `mongodb+srv://`) without TLS, credentials, `loadBalanced` or a
-//! declared server API, with the primary read preference (the default),
-//! and a writable primary reachable from the seed list. The primary is
-//! found with `hello` on native connections (following each member's
-//! `primary` and `hosts`, except with `directConnection=true`, which allows
-//! only the seed itself); it must report `maxWireVersion` 13 or later
-//! (MongoDB 5.0) and, when the URL names a `replicaSet`, that `setName`. A
-//! standalone server or `mongos` that reports itself writable qualifies
-//! when the URL names no replica set. Otherwise the backend silently uses
-//! the driver for everything; `MongoBackend::data_path` says which path is
-//! active and `MongoBackend::native_ineligibility` why native was not.
-//! SRV, TLS and authentication are planned follow-ups.
+//! **Eligibility** is decided once, at connect. The native pool accepts TCP
+//! seeds from standard and SRV URLs, verified TLS with optional client
+//! certificates, SCRAM-SHA-256, and load-balanced endpoints. Configure the
+//! Stable API with `MongoBackend::connect_native_with_client_options`.
+//! The pool finds a writable MongoDB 5.0+ server with `hello` and checks the
+//! configured replica-set name. A router applies non-primary read
+//! preferences. Other topologies use driver selection for those preferences.
+//! The driver also handles other authentication mechanisms and TLS
+//! verification overrides. `data_path` and `native_ineligibility` report
+//! the result of the native connection attempt.
 //!
 //! **Reads**: `Read::Find` and `Read::Pipeline` (the `find` / `aggregate`
 //! commands of [`compile::Read`]) run by `fetch`, `fetch_each` and the
@@ -364,12 +365,12 @@
 //! retried once through the driver, which selects the new primary itself
 //! (only if no row was delivered yet; reads are idempotent), and a
 //! retryable write natively as above. While no primary is known, reads and
-//! writes use the driver.
+//! writes use the driver. A load-balanced connection failure closes the
+//! affected socket and leaves other sockets available.
 //!
-//! **Limitations**: no SRV, TLS, authentication, compression or server API
-//! versioning; no `$clusterTime` gossip (outside sessions it orders
-//! nothing on either path); no idle-connection reaping
-//! (`maxIdleTimeMS`), no background monitoring (a primary change is
+//! **Limitations**: the native path omits compression, `$clusterTime`
+//! gossip, and idle-connection reaping (`maxIdleTimeMS`). It does not run
+//! background monitoring (a primary change is
 //! noticed through errors); the two pools together may hold up to twice
 //! `maxPoolSize` connections.
 

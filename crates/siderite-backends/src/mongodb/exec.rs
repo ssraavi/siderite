@@ -8,10 +8,13 @@ use super::decode::{Collect, Decoder, doc_to_row, raw_id};
 use super::keys::Counters;
 use super::keys::KeyAllocator;
 #[cfg(feature = "mongodb-native")]
-use super::native::{DataPath, Native, NativeOptions, NativeState, try_write};
+use super::native::{DataPath, Native, NativeOptions, NativeState, try_write, url_millis};
 use ::mongodb::bson::raw::RawDocument;
 use ::mongodb::bson::{Bson, Document, doc};
 use ::mongodb::error::{Error as DriverError, ErrorKind};
+#[cfg(feature = "mongodb-native")]
+use ::mongodb::options::ClientOptions;
+use ::mongodb::options::{CollectionOptions, ReadPreference, SelectionCriteria};
 use ::mongodb::{Client, ClientSession, Collection, Database};
 use async_trait::async_trait;
 use siderite_orm::{
@@ -21,6 +24,8 @@ use siderite_orm::{
 };
 use std::sync::Arc;
 use tokio::sync::Mutex;
+
+type Res<T> = Result<T, OrmError>;
 
 /// MongoDB adapter: compiles plans to `find` commands, filters and
 /// pipelines and runs them.
@@ -56,6 +61,13 @@ impl MongoBackend {
         let client = Client::with_uri_str(url)
             .await
             .map_err(|e| BackendError::Connection(e.to_string()))?;
+        Self::connect_client(client, database).await
+    }
+
+    pub(crate) async fn connect_client(
+        client: Client,
+        database: &str,
+    ) -> Result<Self, BackendError> {
         client
             .database("admin")
             .run_command(doc! { "ping": 1_i32 })
@@ -81,11 +93,11 @@ impl MongoBackend {
     /// `OP_MSG` path (feature `mongodb-native`; writes are retryable as on
     /// the driver path).
     ///
-    /// Eligibility is decided once, here: a plain `mongodb://` URL without
-    /// TLS, credentials, `loadBalanced` or a non-primary read preference,
-    /// and a writable primary (MongoDB 5.0+, of the URL's `replicaSet` when
-    /// it names one) reachable from the seed list. Otherwise the backend
-    /// silently uses the driver for everything; [`data_path`](Self::data_path)
+    /// The native pool supports verified TLS, SCRAM-SHA-256, and
+    /// load-balanced endpoints. A non-primary read preference requires a
+    /// router on the native path. The pool needs a writable MongoDB 5.0+
+    /// server reachable from the seed list. If it cannot open, the backend
+    /// uses the driver for everything; [`data_path`](Self::data_path)
     /// and [`native_ineligibility`](Self::native_ineligibility) say which
     /// path is active and why. The driver client is set up either way and
     /// runs transactions, admin commands, index creation and whatever the
@@ -112,9 +124,40 @@ impl MongoBackend {
         database: &str,
         options: NativeOptions,
     ) -> Connected {
-        let mut backend = Self::connect(url, database).await?;
-        let native = NativeState::connect(url, &backend.db, &options);
-        backend.native = native.await;
+        let parsed = ClientOptions::parse(url)
+            .await
+            .map_err(|e| BackendError::Connection(e.to_string()))?;
+        let wait_timeout = url_millis(url, "waitQueueTimeoutMS");
+        Self::connect_native_options(parsed, database, options, wait_timeout).await
+    }
+
+    /// Open the native data path using parsed driver options, including a
+    /// programmatically configured Stable API.
+    ///
+    /// # Errors
+    /// [`BackendError::Connection`] if the driver options are invalid or
+    /// the driver cannot reach the deployment.
+    #[cfg(feature = "mongodb-native")]
+    pub async fn connect_native_with_client_options(
+        client_options: ClientOptions,
+        database: &str,
+        options: NativeOptions,
+    ) -> Connected {
+        Self::connect_native_options(client_options, database, options, None).await
+    }
+
+    #[cfg(feature = "mongodb-native")]
+    async fn connect_native_options(
+        parsed: ClientOptions,
+        database: &str,
+        options: NativeOptions,
+        wait_timeout: Option<std::time::Duration>,
+    ) -> Connected {
+        let client = Client::with_options(parsed.clone())
+            .map_err(|e| BackendError::Connection(e.to_string()))?;
+        let mut backend = Self::connect_client(client, database).await?;
+        let db = &backend.db;
+        backend.native = NativeState::connect(&parsed, wait_timeout, db, &options).await;
         Ok(backend)
     }
 
@@ -171,11 +214,28 @@ impl MongoBackend {
     ///
     /// # Errors
     /// [`BackendError`] when the server rejects the command.
-    pub async fn raw_command(&self, command: Document) -> Result<Document, OrmError> {
+    pub async fn raw_command(&self, command: Document) -> Res<Document> {
         self.db
             .run_command(command)
             .await
             .map_err(|e| map_error(&e).into())
+    }
+
+    /// Run a raw MongoDB query command and stream its result documents.
+    ///
+    /// Use this for commands that return a cursor, such as `find` and
+    /// `aggregate`. The driver manages batches and cursor cleanup.
+    ///
+    /// # Errors
+    /// [`BackendError`] when the server rejects the command or the response
+    /// does not contain a cursor.
+    pub async fn raw_cursor_command(&self, command: Document) -> Res<::mongodb::Cursor<Document>> {
+        let run = self.db.run_cursor_command(command);
+        let run = match self.db.selection_criteria() {
+            Some(criteria) => run.selection_criteria(criteria.clone()),
+            None => run,
+        };
+        run.await.map_err(|e| map_error(&e).into())
     }
 
     /// Create a unique index on `column` of `collection`, so duplicate
@@ -184,11 +244,7 @@ impl MongoBackend {
     ///
     /// # Errors
     /// [`BackendError`] when the index cannot be created.
-    pub async fn create_unique_index(
-        &self,
-        collection: &str,
-        column: &str,
-    ) -> Result<(), OrmError> {
+    pub async fn create_unique_index(&self, collection: &str, column: &str) -> Res<()> {
         let field = if column == self.keys.pk(collection) {
             "_id"
         } else {
@@ -215,7 +271,7 @@ impl MongoBackend {
         plan: &QueryPlan,
         session: Option<&mut ClientSession>,
         sink: &mut dyn RowSink,
-    ) -> Result<(), OrmError> {
+    ) -> Res<()> {
         let compiled = compile_query(plan, &self.keys)?;
         self.io(session).query(compiled, sink).await
     }
@@ -224,7 +280,7 @@ impl MongoBackend {
         &self,
         plan: &WritePlan,
         session: Option<&mut ClientSession>,
-    ) -> Result<ExecResult, OrmError> {
+    ) -> Res<ExecResult> {
         let compiled = compile_write(plan, &self.keys)?;
         self.io(session).write(compiled).await
     }
@@ -246,7 +302,8 @@ impl MongoBackend {
 type Connected = Result<MongoBackend, BackendError>;
 
 fn raw_unsupported() -> OrmError {
-    BackendCapabilityError::from_feature(BackendKind::MongoDb, Feature::RawSql).into()
+    let kind = BackendKind::MongoDb;
+    BackendCapabilityError::from_feature(kind, Feature::RawSql).into()
 }
 
 #[async_trait]
@@ -255,40 +312,76 @@ impl Executor for MongoBackend {
         BackendCapabilities::mongodb()
     }
 
-    async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
+    async fn fetch(&self, plan: &QueryPlan) -> Res<QueryResult> {
         let mut rows = Collect::default();
         self.run_fetch(plan, None, &mut rows).await?;
         Ok(QueryResult { rows: rows.rows })
     }
 
     /// Decodes each document straight from the driver's reply.
-    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Res<()> {
         self.run_fetch(plan, None, sink).await
     }
 
-    async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
+    async fn execute(&self, plan: &WritePlan) -> Res<ExecResult> {
         self.run_execute(plan, None).await
     }
 
-    async fn fetch_raw(&self, _sql: &str, _params: Vec<Value>) -> Result<QueryResult, OrmError> {
+    fn mongo_database_name(&self) -> Option<&str> {
+        Some(self.db.name())
+    }
+
+    async fn mongo_command(&self, command: Document, admin: bool) -> Res<Document> {
+        let db = if admin {
+            self.client.database("admin")
+        } else {
+            self.db.clone()
+        };
+        let reply = db
+            .run_command(command)
+            .selection_criteria(SelectionCriteria::ReadPreference(ReadPreference::Primary))
+            .await
+            .map_err(|error| db_err(&error))?;
+        // runCommand checks top-level `ok`. Write commands can also return
+        // acknowledged command replies containing write or concern failures.
+        check_command_writes(&reply)?;
+        Ok(reply)
+    }
+
+    async fn mongo_query(&self, command: Document) -> Res<Vec<Document>> {
+        let mut cursor = self
+            .db
+            .run_cursor_command(command)
+            .selection_criteria(SelectionCriteria::ReadPreference(ReadPreference::Primary))
+            .await
+            .map_err(|error| db_err(&error))?;
+        let mut documents = Vec::new();
+        while cursor.advance().await.map_err(|error| db_err(&error))? {
+            documents.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|error| db_err(&error))?,
+            );
+        }
+        Ok(documents)
+    }
+
+    async fn fetch_raw(&self, _sql: &str, _params: Vec<Value>) -> Res<QueryResult> {
         Err(raw_unsupported())
     }
 
-    async fn execute_raw(&self, _sql: &str, _params: Vec<Value>) -> Result<u64, OrmError> {
+    async fn execute_raw(&self, _sql: &str, _params: Vec<Value>) -> Res<u64> {
         Err(raw_unsupported())
     }
 
-    async fn execute_script(&self, _sql: &str) -> Result<(), OrmError> {
+    async fn execute_script(&self, _sql: &str) -> Res<()> {
         Err(raw_unsupported())
     }
 }
 
 #[async_trait]
 impl Backend for MongoBackend {
-    async fn begin(
-        &self,
-        isolation: Option<IsolationLevel>,
-    ) -> Result<Box<dyn Transaction>, OrmError> {
+    async fn begin(&self, isolation: Option<IsolationLevel>) -> Res<Box<dyn Transaction>> {
         if let Some(level) = isolation {
             self.capabilities().require(Feature::Isolation(level))?;
         }
@@ -330,14 +423,22 @@ impl Executor for MongoTransaction {
         BackendCapabilities::mongodb()
     }
 
-    async fn fetch(&self, plan: &QueryPlan) -> Result<QueryResult, OrmError> {
+    async fn fetch(&self, plan: &QueryPlan) -> Res<QueryResult> {
         let mut rows = Collect::default();
         self.fetch_each(plan, &mut rows).await?;
         Ok(QueryResult { rows: rows.rows })
     }
 
     /// Decodes each document straight from the driver's reply.
-    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Result<(), OrmError> {
+    async fn fetch_each(&self, plan: &QueryPlan, sink: &mut dyn RowSink) -> Res<()> {
+        // MongoDB prohibits $unionWith inside transactions.
+        if plan.required_features().contains(&Feature::SetOperations) {
+            return Err(BackendCapabilityError::from_feature(
+                BackendKind::MongoDb,
+                Feature::SetOperations,
+            )
+            .into());
+        }
         // Compile before locking: unsupported plans fail without I/O.
         let compiled = compile_query(plan, &self.backend.keys)?;
         let mut guard = self.session.lock().await;
@@ -345,29 +446,29 @@ impl Executor for MongoTransaction {
         self.backend.io(Some(session)).query(compiled, sink).await
     }
 
-    async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
+    async fn execute(&self, plan: &WritePlan) -> Res<ExecResult> {
         let compiled = compile_write(plan, &self.backend.keys)?;
         let mut guard = self.session.lock().await;
         let session = guard.as_mut().ok_or(QueryError::TransactionClosed)?;
         self.backend.io(Some(session)).write(compiled).await
     }
 
-    async fn fetch_raw(&self, _sql: &str, _params: Vec<Value>) -> Result<QueryResult, OrmError> {
+    async fn fetch_raw(&self, _sql: &str, _params: Vec<Value>) -> Res<QueryResult> {
         Err(raw_unsupported())
     }
 
-    async fn execute_raw(&self, _sql: &str, _params: Vec<Value>) -> Result<u64, OrmError> {
+    async fn execute_raw(&self, _sql: &str, _params: Vec<Value>) -> Res<u64> {
         Err(raw_unsupported())
     }
 
-    async fn execute_script(&self, _sql: &str) -> Result<(), OrmError> {
+    async fn execute_script(&self, _sql: &str) -> Res<()> {
         Err(raw_unsupported())
     }
 }
 
 #[async_trait]
 impl Transaction for MongoTransaction {
-    async fn commit(&self) -> Result<(), OrmError> {
+    async fn commit(&self) -> Res<()> {
         let mut session = self.take().await?;
         session
             .commit_transaction()
@@ -375,7 +476,7 @@ impl Transaction for MongoTransaction {
             .map_err(|e| map_error(&e).into())
     }
 
-    async fn rollback(&self) -> Result<(), OrmError> {
+    async fn rollback(&self) -> Res<()> {
         let mut session = self.take().await?;
         session
             .abort_transaction()
@@ -388,7 +489,8 @@ impl Transaction for MongoTransaction {
 /// constraint violations; connection-level failures are connection errors.
 pub(super) fn map_error(e: &DriverError) -> BackendError {
     let message = e.to_string();
-    if message.contains("E11000")
+    if matches!(e.kind.as_ref(), ErrorKind::Command(command) if matches!(command.code, 11000 | 121))
+        || message.contains("E11000")
         || message.contains("code: 11000")
         || message.contains("code: 121")
     {
@@ -401,6 +503,29 @@ pub(super) fn map_error(e: &DriverError) -> BackendError {
         | ErrorKind::Authentication { .. } => BackendError::Connection(message),
         _ => BackendError::Database(message),
     }
+}
+
+fn check_command_writes(reply: &Document) -> Res<()> {
+    if let Ok(error) = reply.get_document("writeConcernError") {
+        return Err(BackendError::Database(format!(
+            "MongoDB write concern failed: \
+                {error}"
+        ))
+        .into());
+    }
+    if let Ok(errors) = reply.get_array("writeErrors")
+        && let Some(error) = errors.first().and_then(Bson::as_document)
+    {
+        let msg = error
+            .get_str("errmsg")
+            .unwrap_or("MongoDB write command failed");
+        return Err(match error.get_i32("code") {
+            Ok(11000) => BackendError::Constraint(format!("E11000: {msg}")).into(),
+            Ok(121) => BackendError::Constraint(msg.to_owned()).into(),
+            _ => BackendError::Database(msg.to_owned()).into(),
+        });
+    }
+    Ok(())
 }
 
 fn db_err(e: &DriverError) -> OrmError {
@@ -433,15 +558,21 @@ impl Io<'_> {
     /// `each` with a connection error or a "not primary" reply (or that the
     /// native pool cannot serve right now) runs once more on the driver,
     /// which selects the server itself.
-    async fn each<F>(&mut self, collection: &str, read: Read, mut each: F) -> Result<(), OrmError>
+    async fn each<F>(
+        &mut self,
+        collection: &str,
+        read: Read,
+        primary_only: bool,
+        mut each: F,
+    ) -> Res<()>
     where
-        F: FnMut(&RawDocument) -> Result<(), OrmError> + Send,
+        F: FnMut(&RawDocument) -> Res<()> + Send,
     {
         #[cfg(feature = "mongodb-native")]
         if let Some(native) = self.native {
             let mut delivered = false;
             match native
-                .read(collection, &read, &mut each, &mut delivered)
+                .read(collection, &read, primary_only, &mut each, &mut delivered)
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -449,7 +580,14 @@ impl Io<'_> {
                 Err(e) => return Err(e.into_orm()),
             }
         }
-        let coll = self.coll(collection);
+        let coll = if primary_only {
+            let options = CollectionOptions::builder()
+                .selection_criteria(SelectionCriteria::ReadPreference(ReadPreference::Primary))
+                .build();
+            self.db.collection_with_options(collection, options)
+        } else {
+            self.coll(collection)
+        };
         match self.session() {
             Some(session) => {
                 let mut cursor = match read {
@@ -493,10 +631,13 @@ impl Io<'_> {
         }
     }
 
-    async fn insert_many(&mut self, collection: &str, docs: &[Document]) -> Result<(), OrmError> {
+    async fn insert_many(&mut self, collection: &str, docs: &[Document]) -> Res<()> {
         #[cfg(feature = "mongodb-native")]
-        if let Some(done) = try_write(self.native, |n| n.insert(collection, docs)).await {
-            return done.map(|_| ());
+        {
+            let native = self.native;
+            if let Some(done) = try_write(native, |n| n.insert(collection, docs)).await {
+                return done.map(|_| ());
+            }
         }
         let coll = self.coll(collection);
         match self.session() {
@@ -512,11 +653,13 @@ impl Io<'_> {
         collection: &str,
         filter: Document,
         update: UpdateSpec,
-    ) -> Result<u64, OrmError> {
+    ) -> Res<u64> {
         #[cfg(feature = "mongodb-native")]
-        if let Some(done) = try_write(self.native, |n| n.update(collection, &filter, &update)).await
         {
-            return done;
+            let native = try_write(self.native, |n| n.update(collection, &filter, &update));
+            if let Some(done) = native.await {
+                return done;
+            }
         }
         let coll = self.coll(collection);
         let result = match (update, self.session()) {
@@ -528,10 +671,13 @@ impl Io<'_> {
         result.map(|r| r.matched_count).map_err(|e| db_err(&e))
     }
 
-    async fn delete_many(&mut self, collection: &str, filter: Document) -> Result<u64, OrmError> {
+    async fn delete_many(&mut self, collection: &str, filter: Document) -> Res<u64> {
         #[cfg(feature = "mongodb-native")]
-        if let Some(done) = try_write(self.native, |n| n.delete(collection, &filter)).await {
-            return done;
+        {
+            let native = try_write(self.native, |n| n.delete(collection, &filter));
+            if let Some(done) = native.await {
+                return done;
+            }
         }
         let coll = self.coll(collection);
         match self.session() {
@@ -542,11 +688,7 @@ impl Io<'_> {
         .map_err(|e| db_err(&e))
     }
 
-    async fn query(
-        &mut self,
-        compiled: CompiledQuery,
-        sink: &mut dyn RowSink,
-    ) -> Result<(), OrmError> {
+    async fn query(&mut self, compiled: CompiledQuery, sink: &mut dyn RowSink) -> Res<()> {
         let CompiledQuery {
             collection,
             read,
@@ -559,7 +701,7 @@ impl Io<'_> {
             Read::Pipeline(_) => Decoder::for_pipeline(columns, pk),
         };
         let mut seen = false;
-        self.each(&collection, read, |doc| {
+        self.each(&collection, read, false, |doc| {
             seen = true;
             Ok(decoder.push(doc, sink)?)
         })
@@ -570,7 +712,7 @@ impl Io<'_> {
         Ok(())
     }
 
-    async fn write(&mut self, compiled: CompiledWrite) -> Result<ExecResult, OrmError> {
+    async fn write(&mut self, compiled: CompiledWrite) -> Res<ExecResult> {
         match compiled {
             CompiledWrite::Insert(p) => self.insert(p).await,
             CompiledWrite::Update(p) => self.update(p).await,
@@ -578,7 +720,7 @@ impl Io<'_> {
         }
     }
 
-    async fn insert(&mut self, plan: CompiledInsert) -> Result<ExecResult, OrmError> {
+    async fn insert(&mut self, plan: CompiledInsert) -> Res<ExecResult> {
         let CompiledInsert {
             collection,
             pk,
@@ -625,7 +767,7 @@ impl Io<'_> {
         Ok(result)
     }
 
-    async fn update(&mut self, plan: CompiledUpdate) -> Result<ExecResult, OrmError> {
+    async fn update(&mut self, plan: CompiledUpdate) -> Res<ExecResult> {
         let CompiledUpdate {
             collection,
             pk,
@@ -650,7 +792,7 @@ impl Io<'_> {
         let matched = self.update_many(&collection, by_id.clone(), update).await?;
         let mut rows = Collect::default();
         let mut decoder = Decoder::new(returning, pk);
-        self.each(&collection, find_read(by_id, None), |doc| {
+        self.each(&collection, find_read(by_id, None), true, |doc| {
             Ok(decoder.push(doc, &mut rows)?)
         })
         .await?;
@@ -660,7 +802,7 @@ impl Io<'_> {
         })
     }
 
-    async fn delete(&mut self, plan: CompiledDelete) -> Result<ExecResult, OrmError> {
+    async fn delete(&mut self, plan: CompiledDelete) -> Res<ExecResult> {
         let CompiledDelete {
             collection,
             pk,
@@ -678,7 +820,7 @@ impl Io<'_> {
         let mut ids = Vec::new();
         let mut rows = Collect::default();
         let mut decoder = Decoder::new(returning, pk);
-        self.each(&collection, find_read(filter, None), |doc| {
+        self.each(&collection, find_read(filter, None), true, |doc| {
             ids.extend(raw_id(doc)?);
             Ok(decoder.push(doc, &mut rows)?)
         })
@@ -695,14 +837,10 @@ impl Io<'_> {
         })
     }
 
-    async fn matching_ids(
-        &mut self,
-        collection: &str,
-        filter: Document,
-    ) -> Result<Vec<Bson>, OrmError> {
+    async fn matching_ids(&mut self, collection: &str, filter: Document) -> Res<Vec<Bson>> {
         let mut ids = Vec::new();
         let read = find_read(filter, Some(doc! { "_id": 1_i32 }));
-        self.each(collection, read, |doc| {
+        self.each(collection, read, true, |doc| {
             ids.extend(raw_id(doc)?);
             Ok(())
         })

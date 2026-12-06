@@ -19,7 +19,7 @@ page covers how to connect, dialect notes, and Redis.
 | PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; live suite against `postgres:17` |
 | MySQL 8 | `mysql-native` | `NativeMySqlBackend` | mysql_async; 8.0.31+; live suite against `mysql:8.4` |
 | MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |
-| MongoDB (native) | `mongodb-native` | `MongoBackend::connect_native` | Opt-in `OP_MSG` reads and retryable writes outside transactions; plain `mongodb://` without TLS or credentials |
+| MongoDB (native) | `mongodb-native` | `MongoBackend::connect_native` | Opt-in `OP_MSG` reads and retryable writes outside transactions; verified TLS, SCRAM-SHA-256, and load-balanced endpoints |
 | Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |
 
 DynamoDB is a design note only; it is not planned for v1.
@@ -247,8 +247,14 @@ let db = Db::new(backend);
   error.
 - No foreign keys or cascades. Only `_id` is unique, plus indexes made with
   `MongoBackend::create_unique_index`.
-- Joins, subqueries, set operations, window functions, row locking,
-  `DISTINCT ON`, and array aggregates are capability errors (HTTP 501).
+- Inner and left joins, `DISTINCT ON`, `ArrayAgg`, and read `EXISTS` and
+  `IN` subqueries compile to aggregation pipelines. Scalar subqueries
+  need an explicit limit of at most one row. Set operations run
+  outside transactions. Ungrouped windows support row number, single-key
+  rank and dense rank, lag and lead with literal defaults, first value, and
+  unordered last value. Windows in transactions require MongoDB 5.3+.
+- Row locking, unbounded scalar subqueries, and subqueries in writes return capability
+  errors.
 
 ### Native MongoDB path
 
@@ -266,11 +272,13 @@ assert_eq!(backend.data_path(), DataPath::Native);
 let db = Db::new(backend);
 ```
 
-Eligibility is decided at connect: a plain `mongodb://` URL without TLS,
-credentials, `loadBalanced` or a non-primary read preference, and a writable
-MongoDB 5.0+ primary reachable from the seed list. Otherwise the backend
-quietly uses the driver; `native_ineligibility()` says why. The pool has
-`maxPoolSize` connections (default 10, besides the driver's) and waits at
+The native pool accepts standard and SRV URLs, verified TLS with optional
+client certificates, SCRAM-SHA-256, and load-balanced endpoints. Use
+`connect_native_with_client_options` to declare a Stable API. MongoDB
+routers apply non-primary read preferences. Other topologies with a
+non-primary preference, other auth mechanisms, and TLS verification
+overrides use the driver path. `native_ineligibility()` gives the reason.
+The pool has `maxPoolSize` connections (default 10, besides the driver's) and waits at
 most `waitQueueTimeoutMS` (default 30 s) for one. After a network error or a
 "not primary" reply it looks for the primary again and retries the read once
 through the driver. Writes send the URL's write concern as the driver does and
@@ -279,7 +287,7 @@ session id and transaction number and are retried once, natively and with the
 same pair, after a network or "not primary" error, so the server applies them
 at most once (`retryWrites=false` turns this off; multi-document updates and
 deletes are never retried). Duplicate keys are `BackendError::Constraint` with
-the driver's message. SRV, TLS and authentication are planned follow-ups.
+the driver's message.
 
 ## Redis
 
@@ -312,8 +320,8 @@ the driver's message. SRV, TLS and authentication are planned follow-ups.
 `Db::raw_execute` returns the affected row count. Values are always bound;
 never format untrusted input into the SQL text.
 
-MongoDB rejects raw SQL (`Feature::RawSql`); use
-`MongoBackend::raw_command`.
+MongoDB accepts BSON commands through `MongoBackend::raw_command` and
+cursor queries through `MongoBackend::raw_cursor_command`.
 
 ## See also
 

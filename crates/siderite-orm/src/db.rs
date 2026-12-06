@@ -104,7 +104,9 @@ impl Db {
     fn ensure_local(&self, foreign: bool) -> Result<(), OrmError> {
         if foreign {
             return Err(QueryError::InvalidPlan(
-                "a subquery built against another database cannot run here".into(),
+                "a subquery built against another database cannot run \
+                    here"
+                    .into(),
             )
             .into());
         }
@@ -225,7 +227,48 @@ impl Db {
         result
     }
 
-    /// Raw SQL returning rows (`db.raw_sql("SELECT .. WHERE id = ?", params![id])`).
+    /// Name of the MongoDB database, if this handle uses MongoDB.
+    #[cfg(feature = "mongodb")]
+    pub fn mongo_database_name(&self) -> Option<&str> {
+        self.pool().mongo_database_name()
+    }
+
+    /// Execute a BSON command on the MongoDB primary. Set `admin` for
+    /// commands that require the admin database.
+    ///
+    /// # Errors
+    /// A backend error, or an invalid-plan error on a non-MongoDB or scoped
+    /// handle.
+    #[cfg(feature = "mongodb")]
+    pub async fn mongo_command(
+        &self,
+        command: bson::Document,
+        admin: bool,
+    ) -> Result<bson::Document, OrmError> {
+        let mut executor = self.executor()?;
+        let result = executor.as_ref().mongo_command(command, admin).await;
+        executor.finish();
+        result
+    }
+
+    /// Execute a BSON cursor command on the MongoDB primary.
+    ///
+    /// # Errors
+    /// A backend error, or an invalid-plan error on a non-MongoDB or scoped
+    /// handle.
+    #[cfg(feature = "mongodb")]
+    pub async fn mongo_query(
+        &self,
+        command: bson::Document,
+    ) -> Result<Vec<bson::Document>, OrmError> {
+        let mut executor = self.executor()?;
+        let result = executor.as_ref().mongo_query(command).await;
+        executor.finish();
+        result
+    }
+
+    /// Raw SQL returning rows (`db.raw_sql("SELECT .. WHERE id = ?",
+    /// params![id])`).
     ///
     /// Placeholders follow the backend (`?` on SQLite, `$1` on PostgreSQL).
     /// Parameters are always bound; never format untrusted input into `sql`.

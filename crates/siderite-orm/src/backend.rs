@@ -155,7 +155,8 @@ pub struct ExecResult {
 
 /// Runs plans and raw statements on a pool or inside a transaction.
 ///
-/// Implementations **must** check plans against [`capabilities`](Self::capabilities)
+/// Implementations **must** check plans against
+/// [`capabilities`](Self::capabilities)
 /// (`QueryPlan::check` / `WritePlan::check`) before any I/O and return a
 /// capability error instead of ignoring unsupported features.
 #[async_trait]
@@ -188,6 +189,33 @@ pub trait Executor: Send + Sync + 'static {
 
     /// Execute a write plan.
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError>;
+
+    /// Name of the database for fully qualified MongoDB commands.
+    #[cfg(feature = "mongodb")]
+    fn mongo_database_name(&self) -> Option<&str> {
+        None
+    }
+
+    /// Run a BSON command in the current database, or in `admin`.
+    #[cfg(feature = "mongodb")]
+    async fn mongo_command(
+        &self,
+        _command: bson::Document,
+        _admin: bool,
+    ) -> Result<bson::Document, OrmError> {
+        Err(crate::QueryError::InvalidPlan(
+            "BSON commands require a MongoDB \
+            pool"
+                .into(),
+        )
+        .into())
+    }
+
+    /// Run a BSON cursor command on the primary and collect its documents.
+    #[cfg(feature = "mongodb")]
+    async fn mongo_query(&self, _command: bson::Document) -> Result<Vec<bson::Document>, OrmError> {
+        Err(crate::QueryError::InvalidPlan("BSON queries require a MongoDB pool".into()).into())
+    }
 
     /// Run raw SQL returning rows. `params` are bound, never interpolated.
     async fn fetch_raw(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError>;
@@ -253,7 +281,8 @@ pub trait Backend: Executor {
     /// When `transactional` is true this is a transaction, same as
     /// [`begin`](Self::begin) with no isolation override. SQLite turns
     /// `PRAGMA foreign_keys` off on that connection *before* `BEGIN` (the
-    /// pragma is a no-op inside a transaction), runs `PRAGMA foreign_key_check`
+    /// pragma is a no-op inside a transaction), runs `PRAGMA
+    /// foreign_key_check`
     /// before commit, and restores the previous pragma value afterwards.
     /// Other backends ignore the SQLite-specific work.
     ///
@@ -264,7 +293,9 @@ pub trait Backend: Executor {
     async fn begin_schema(&self, transactional: bool) -> Result<Box<dyn Transaction>, OrmError> {
         if !transactional {
             return Err(QueryError::InvalidPlan(
-                "this backend does not support a non-transactional schema connection".into(),
+                "this backend does not support a non-transactional schema \
+                    connection"
+                    .into(),
             )
             .into());
         }

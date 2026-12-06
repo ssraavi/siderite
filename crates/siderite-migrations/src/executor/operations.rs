@@ -86,7 +86,8 @@ pub(super) async fn apply_ops_in_order(
             for (stmt_no, sql) in stmts.into_iter().enumerate() {
                 sql_index += 1;
                 if stmt_no < resume_stmt {
-                    // Committed by an earlier attempt: count it, do not replay.
+                    // Committed by an earlier attempt: count it, do not
+                    // replay.
                     prior_ddl |= is_implicit_commit(&sql);
                     prior_committed = true;
                     continue;
@@ -168,26 +169,7 @@ pub(super) async fn unapply_ops_in_order(
     registry: &crate::registry::MigrationRegistry,
 ) -> Result<(), MigrationError> {
     let operations = &migration.operations;
-    let mut snapshots = vec![state_before.clone()];
-    let mut current = state_before.clone();
-    for op in operations {
-        op.apply_to_state(&mut current)?;
-        snapshots.push(current.clone());
-    }
-    current = snapshots
-        .last()
-        .cloned()
-        .unwrap_or_else(|| state_before.clone());
-    let mut rev_ops = Vec::new();
-    for i in (0..operations.len()).rev() {
-        let Some(rev) = operations[i].reverse(&snapshots[i]) else {
-            return Err(MigrationError::Irreversible {
-                id: migration.id.clone(),
-                reason: format!("{} has no reverse", operations[i].summary()),
-            });
-        };
-        rev_ops.push(rev);
-    }
+    let (mut current, rev_ops) = reverse_operations(migration, state_before)?;
     let total_sql = {
         let mut n = 0;
         let mut walk = current.clone();
@@ -199,7 +181,8 @@ pub(super) async fn unapply_ops_in_order(
     };
     let mut sql_index = 0usize;
     // See `apply_ops_in_order`: reversing a MySQL migration, or a PostgreSQL
-    // one with `atomic: false`, cannot roll its earlier statements back either.
+    // one with `atomic: false`, cannot roll its earlier statements back
+    // either.
     let failure = OnFailure::of(kind, migration.atomic);
     let resumable = failure.resumes();
     let mut resume = Progress::default();

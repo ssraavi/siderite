@@ -53,7 +53,7 @@ fn unavailable(why: impl Into<String>) -> Checkout {
 }
 
 /// Settings of a pool.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct PoolSpec {
     pub(super) seeds: Vec<Address>,
     /// Whether discovery may follow the members a seed reports (not with
@@ -179,6 +179,13 @@ impl Pool {
 
     /// Why `hello` rules its server out as the pool's primary.
     fn unusable(&self, hello: &Hello) -> Option<String> {
+        if self.spec.connect.router_only && !hello.router {
+            return Some(
+                "non-primary read preference requires a MongoDB router on the \
+                    native path"
+                    .into(),
+            );
+        }
         hello.unusable(self.spec.set_name.as_deref())
     }
 
@@ -187,7 +194,10 @@ impl Pool {
         let Some(address) = self.primary() else {
             return self.discover().await;
         };
-        match Conn::open(&address, &self.spec.connect).await {
+        let spec = &self.spec;
+        let set_name = spec.set_name.as_deref();
+        let socket = Conn::open(&address, &spec.connect, set_name);
+        match socket.await {
             Ok((mut conn, hello)) => match self.unusable(&hello) {
                 None => {
                     conn.generation = generation;
@@ -235,7 +245,10 @@ impl Pool {
             if !seen.insert(address.clone()) {
                 continue;
             }
-            match Conn::open(&address, &self.spec.connect).await {
+            let spec = &self.spec;
+            let set_name = spec.set_name.as_deref();
+            let socket = Conn::open(&address, &spec.connect, set_name);
+            match socket.await {
                 Ok((mut conn, hello)) => match self.unusable(&hello) {
                     None => {
                         conn.generation = generation;
@@ -259,9 +272,18 @@ impl Pool {
         Err(Checkout::Unavailable(format!("no primary: {last}")))
     }
 
+    pub(super) fn load_balanced(&self) -> bool {
+        self.spec.connect.load_balanced
+    }
+
     /// Retire every connection of `generation` (if it is still current)
     /// and forget the primary, so the next checkout looks for it again.
     pub(super) fn retire(&self, generation: u64) {
+        // Losing a socket behind a load balancer does not imply a new
+        // primary election or invalidate sockets to other routers.
+        if self.load_balanced() {
+            return;
+        }
         if self
             .generation
             .compare_exchange(
@@ -336,15 +358,23 @@ impl Drop for Lease<'_> {
                 runtime.spawn(async move {
                     let remaining = cursor::drain(&pool, conn, cursor).await;
                     pool.permits.add_permits(1);
-                    if let Some(cursor) = remaining {
+                    if let Some(cursor) = remaining
+                        && !pool.load_balanced()
+                    {
                         cursor.kill(&pool).await;
                     }
                 });
                 return;
             }
+            if self.pool.load_balanced() && cursor.is_some() {
+                // A cursor belongs to the pinned socket. Close it if the
+                // cursor could not be killed there.
+                return;
+            }
             self.pool.give_back(conn);
         }
         if let Some(cursor) = cursor
+            && !self.pool.load_balanced()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             let pool = Arc::clone(self.pool);

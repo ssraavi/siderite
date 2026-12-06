@@ -5,10 +5,11 @@ use super::expr::expr_bson;
 use super::filter::filter_doc;
 use super::{Ctx, GroupScope, Keys, Res, Scope};
 use super::{check_name, invalid, unsupported};
+use super::{joins, subqueries, windows};
 use ::mongodb::bson::{Bson, Document, doc};
 use siderite_orm::expr::AggFunc;
 use siderite_orm::{DistinctMode, Expr, Feature, OrderDirection};
-use siderite_orm::{QueryPlan, SelectExpr, Value};
+use siderite_orm::{QueryPlan, SelectExpr, SetOp, Value};
 
 pub(super) struct Built {
     pub(super) collection: String,
@@ -30,30 +31,33 @@ fn to_i64(n: u64, what: &str) -> Res<i64> {
     i64::try_from(n).map_err(|_| invalid(format!("{what} {n} is too large")))
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
+    build_with_outer(plan, keys, None)
+}
+
+#[allow(clippy::too_many_lines)]
+pub(super) fn build_with_outer(
+    plan: &QueryPlan,
+    keys: &Keys,
+    outer: Option<&Ctx<'_>>,
+) -> Res<Built> {
     // Rejections in case the caller skipped `check`.
-    if !plan.joins.is_empty() {
-        return Err(unsupported(Feature::Joins));
-    }
     if plan.lock.is_some() {
         return Err(unsupported(Feature::RowLocking));
     }
     if !plan.compound.is_empty() {
-        return Err(unsupported(Feature::SetOperations));
-    }
-    if matches!(plan.distinct, DistinctMode::On(_)) {
-        return Err(unsupported(Feature::DistinctOn));
+        return compound(plan, keys, outer);
     }
 
     let mut pipeline: Vec<Document> = Vec::new();
     let (collection, root_pk, ctx_pk) = match &plan.source.subquery {
         Some(inner) => {
-            let inner = build(inner, keys)?;
+            let inner = build_with_outer(inner, keys, outer)?;
             pipeline = inner.pipeline;
             if inner.columns.is_empty() {
                 // Expose the key under its column name.
-                pipeline.push(doc! { "$addFields": { inner.pk.as_str(): "$_id" } });
+                let pk = inner.pk.as_str();
+                pipeline.push(doc! { "$addFields": { pk: "$_id" } });
                 pipeline.push(doc! { "$unset": "_id" });
             }
             (inner.collection, inner.pk, None)
@@ -64,10 +68,42 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
             (plan.source.name.to_string(), pk.clone(), Some(pk))
         }
     };
-    let ctx = Ctx {
-        pk: ctx_pk.as_deref(),
-        root: plan.source.reference().as_ref(),
+    let root = Ctx {
+        correlation: outer,
+        ..Ctx::new(plan.source.reference().as_ref(), ctx_pk.as_deref())
     };
+    let sources = joins::append(&mut pipeline, plan, keys, &root)?;
+    let distinct_keys = match &plan.distinct {
+        DistinctMode::On(keys) => keys.as_slice(),
+        _ => &[],
+    };
+    let result_exprs = plan
+        .projection
+        .iter()
+        .map(|s| &s.expr)
+        .chain(plan.having.iter())
+        .chain(plan.ordering.iter().map(|o| &o.expr))
+        .chain(distinct_keys);
+    let grouped = result_exprs.clone().any(Expr::contains_aggregate)
+        || !plan.grouping.is_empty()
+        || plan.having.is_some();
+    let subqueries = subqueries::collect(plan, grouped)?;
+    let wrapped = !sources.is_empty()
+        || !subqueries.is_empty()
+        || (!grouped && matches!(plan.distinct, DistinctMode::On(_)));
+    if sources.is_empty() && wrapped {
+        pipeline.push(doc! { "$replaceWith": { "root": "$$ROOT" } });
+    }
+    let mut ctx = Ctx {
+        wrapped,
+        joins: &sources,
+        ..root
+    };
+    for (i, expr) in subqueries.iter().enumerate() {
+        ctx.subqueries = &subqueries[..i];
+        subqueries::append(&mut pipeline, expr, i, keys, &ctx)?;
+    }
+    ctx.subqueries = &subqueries;
 
     if let Some(filter) = &plan.filter {
         let doc = filter_doc(filter, false, &ctx)?;
@@ -76,14 +112,26 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
         }
     }
 
-    let has_aggregate = plan
-        .projection
-        .iter()
-        .map(|s| &s.expr)
-        .chain(plan.having.iter())
-        .chain(plan.ordering.iter().map(|o| &o.expr))
-        .any(Expr::contains_aggregate);
-    let grouped = has_aggregate || !plan.grouping.is_empty() || plan.having.is_some();
+    let windows = windows::collect(plan);
+    if grouped && !windows.is_empty() {
+        return Err(unsupported(Feature::WindowFunctions));
+    }
+    let ctx = if windows.is_empty() {
+        ctx
+    } else {
+        if !ctx.wrapped {
+            pipeline.push(doc! { "$replaceWith": { "root": "$$ROOT" } });
+        }
+        let ctx = Ctx {
+            wrapped: true,
+            ..ctx
+        };
+        windows::append(&mut pipeline, &windows, &ctx)?;
+        Ctx {
+            windows: &windows,
+            ..ctx
+        }
+    };
 
     let columns: Vec<String> = plan
         .projection
@@ -96,15 +144,11 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
 
     if grouped {
         if plan.projection.is_empty() {
-            return Err(invalid("a grouped query needs an explicit projection"));
+            let message = "a grouped query needs an explicit projection";
+            return Err(invalid(message));
         }
         let mut aggs = Vec::new();
-        plan.projection
-            .iter()
-            .map(|s| &s.expr)
-            .chain(plan.having.iter())
-            .chain(plan.ordering.iter().map(|o| &o.expr))
-            .for_each(|e| collect_aggregates(e, &mut aggs));
+        result_exprs.for_each(|e| collect_aggregates(e, &mut aggs));
         let group = GroupScope {
             keys: plan.grouping.clone(),
             aggs,
@@ -134,9 +178,14 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
 
         let only_count_star = group.keys.is_empty()
             && plan.having.is_none()
+            && !matches!(plan.distinct, DistinctMode::On(_))
+            && group.aggs.len() == 1
             && plan.projection.len() == 1
             && matches!(&plan.projection[0].expr, Expr::Aggregate(a)
-                if a.func == AggFunc::Count && a.arg.is_none() && a.filter.is_none() && !a.distinct);
+                if a.func == AggFunc::Count
+                    && a.arg.is_none()
+                    && a.filter.is_none()
+                    && !a.distinct);
         if only_count_star {
             pipeline.push(doc! { "$count": columns[0].as_str() });
         } else {
@@ -148,7 +197,11 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
             group: Some(&group),
         };
         if !only_count_star && let Some(having) = &plan.having {
-            pipeline.push(doc! { "$match": { "$expr": expr_bson(having, &post)? } });
+            let filter = expr_bson(having, &post)?;
+            pipeline.push(doc! { "$match": { "$expr": filter } });
+        }
+        if !only_count_star && matches!(plan.distinct, DistinctMode::On(_)) {
+            distinct_on(&mut pipeline, plan, &post)?;
         }
         let mut project = doc! { "_id": 0_i64 };
         for (select, name) in plan.projection.iter().zip(&columns) {
@@ -188,7 +241,8 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
     } else if distinct {
         // DISTINCT: de-duplicate the projected rows, then order them.
         let scope = Scope::row(&ctx);
-        pipeline.push(doc! { "$project": projection_doc(plan, &columns, &scope)? });
+        let project = projection_doc(plan, &columns, &scope)?;
+        pipeline.push(doc! { "$project": project });
         let sort = sort_document(plan, &columns, |_, _| {
             Err(invalid(
                 "with DISTINCT, ORDER BY must use projected expressions",
@@ -197,6 +251,9 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
         finish_pipeline(&mut pipeline, plan, true, &columns, sort, &[])?;
     } else {
         let scope = Scope::row(&ctx);
+        if matches!(plan.distinct, DistinctMode::On(_)) {
+            distinct_on(&mut pipeline, plan, &scope)?;
+        }
         let mut temps = Vec::new();
         let mut add_fields = Document::new();
         let sort = sort_document_source(plan, &scope, &mut add_fields, &mut temps)?;
@@ -211,15 +268,16 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
         {
             pipeline.push(doc! { "$skip": to_i64(n, "offset")? });
         }
-        if let Some(n) = plan.limit {
-            pipeline.push(doc! { "$limit": to_i64(n, "limit")? });
-        }
+        limit(&mut pipeline, plan.limit)?;
         if columns.is_empty() {
-            if !temps.is_empty() {
+            if ctx.wrapped {
+                pipeline.push(doc! { "$replaceWith": "$root" });
+            } else if !temps.is_empty() {
                 pipeline.push(doc! { "$unset": temps });
             }
         } else {
-            pipeline.push(doc! { "$project": projection_doc(plan, &columns, &scope)? });
+            let project = projection_doc(plan, &columns, &scope)?;
+            pipeline.push(doc! { "$project": project });
         }
     }
 
@@ -232,6 +290,187 @@ pub(super) fn build(plan: &QueryPlan, keys: &Keys) -> Res<Built> {
     })
 }
 
+fn compound(plan: &QueryPlan, keys: &Keys, outer: Option<&Ctx<'_>>) -> Res<Built> {
+    if plan.projection.is_empty() {
+        return Err(invalid(
+            "MongoDB set operations require explicit projections",
+        ));
+    }
+    let mut left = plan.clone();
+    left.compound.clear();
+    if !matches!(left.distinct, DistinctMode::On(_)) {
+        left.ordering.clear();
+    }
+    left.offset = None;
+    left.limit = None;
+    let mut result = build_with_outer(&left, keys, outer)?;
+    if result.empty_row.is_some() {
+        return Err(unsupported(Feature::SetOperations));
+    }
+    for member in &plan.compound {
+        let right = build_with_outer(&member.plan, keys, outer)?;
+        let same_width = right.columns.len() == result.columns.len();
+        if !same_width || right.empty_row.is_some() {
+            return Err(invalid(
+                "MongoDB set members need matching explicit projections \
+                    without ungrouped aggregates",
+            ));
+        }
+        let distinct = member.op != SetOp::UnionAll;
+        if distinct {
+            result
+                .pipeline
+                .push(set_member(&result.columns, &result.columns, false));
+        }
+        let mut right_pipeline = right.pipeline;
+        let row = set_member(&right.columns, &result.columns, distinct);
+        right_pipeline.push(row);
+        if !distinct {
+            right_pipeline.push(doc! { "$replaceWith": "$row" });
+        }
+        result.pipeline.push(doc! { "$unionWith": {
+            "coll": right.collection,
+            "pipeline": right_pipeline,
+        } });
+        if distinct {
+            result.pipeline.push(doc! { "$group": {
+                "_id": "$row",
+                "left": { "$min": "$right" },
+                "right": { "$max": "$right" },
+            } });
+            match member.op {
+                SetOp::Intersect => result
+                    .pipeline
+                    .push(doc! { "$match": { "left": false, "right": true } }),
+                SetOp::Except => {
+                    let reject_right = doc! { "$match": { "right": false } };
+                    result.pipeline.push(reject_right);
+                }
+                SetOp::Union | SetOp::UnionAll => {}
+            }
+            result.pipeline.push(doc! { "$replaceWith": "$_id" });
+        }
+    }
+    let sort = sort_document(plan, &result.columns, |_, expr| {
+        if let Expr::Column(requested) = expr
+            && requested.source.is_some()
+            && let Some(index) = plan
+                .projection
+                .iter()
+                .position(|item| projected_column_matches(plan, &item.expr, requested))
+        {
+            return Ok(result.columns[index].clone());
+        }
+        Err(invalid(
+            "ORDER BY on a MongoDB set operation must reference its output",
+        ))
+    })?;
+    finish_pipeline(
+        &mut result.pipeline,
+        plan,
+        false,
+        &result.columns,
+        sort,
+        &[],
+    )?;
+    Ok(result)
+}
+
+/// Follow column projections through derived tables so the original source
+/// can qualify a set output even when the left member was wrapped.
+fn projected_column_matches(
+    plan: &QueryPlan,
+    projected: &Expr,
+    requested: &siderite_orm::expr::Column,
+) -> bool {
+    let Expr::Column(column) = projected else {
+        return false;
+    };
+    let root = plan.source.reference();
+    let source = column.source.as_ref().unwrap_or(root);
+    let same_name = column.name == requested.name;
+    if requested.source.as_ref() == Some(source) && same_name {
+        return true;
+    }
+    if source != root {
+        return false;
+    }
+    plan.source.subquery.as_deref().is_some_and(|inner| {
+        inner.projection.iter().enumerate().any(|(i, select)| {
+            output_name(select, i) == column.name.as_ref()
+                && projected_column_matches(inner, &select.expr, requested)
+        })
+    })
+}
+
+fn set_member(columns: &[String], output: &[String], right: bool) -> Document {
+    let row: Document = columns
+        .iter()
+        .zip(output)
+        .map(|(column, output)| {
+            (
+                output.clone(),
+                Bson::from(doc! {
+                    "$ifNull": [format!("${column}"), Bson::Null]
+                }),
+            )
+        })
+        .collect();
+    doc! { "$replaceWith": { "row": row, "right": { "$literal": right } } }
+}
+
+/// Keep the first row per key according to the query ordering. The caller
+/// sorts the chosen rows again because grouping does not preserve order.
+fn distinct_on(pipeline: &mut Vec<Document>, plan: &QueryPlan, scope: &Scope<'_>) -> Res<()> {
+    let DistinctMode::On(expressions) = &plan.distinct else {
+        return Ok(());
+    };
+    if expressions.is_empty() {
+        return Err(invalid("DISTINCT ON needs a key"));
+    }
+    let mut key = Document::new();
+    for (i, expr) in expressions.iter().enumerate() {
+        key.insert(
+            format!("k{i}"),
+            doc! { "$ifNull": [expr_bson(expr, scope)?, Bson::Null] },
+        );
+    }
+    let mut sort = Document::new();
+    let mut values = Document::new();
+    for (i, order) in plan.ordering.iter().enumerate() {
+        let field = format!("s{i}");
+        let direction = match order.direction {
+            OrderDirection::Asc => 1,
+            OrderDirection::Desc => -1,
+        };
+        values.insert(
+            field.clone(),
+            expr_bson(order_expression(plan, &order.expr, scope), scope)?,
+        );
+        sort.insert(format!("sort.{field}"), direction);
+    }
+    pipeline.push(doc! {
+        "$replaceWith": { "row": "$$ROOT", "key": key, "sort": values },
+    });
+    if !sort.is_empty() {
+        pipeline.push(doc! { "$sort": sort });
+    }
+    pipeline.push(doc! {
+        "$group": { "_id": "$key", "row": { "$first": "$row" } },
+    });
+    pipeline.push(doc! { "$replaceWith": "$row" });
+    Ok(())
+}
+
+fn limit(pipeline: &mut Vec<Document>, limit: Option<u64>) -> Res<()> {
+    match limit {
+        Some(0) => pipeline.push(doc! { "$match": { "$expr": false } }),
+        Some(n) => pipeline.push(doc! { "$limit": to_i64(n, "limit")? }),
+        None => {}
+    }
+    Ok(())
+}
+
 fn projection_doc(plan: &QueryPlan, columns: &[String], scope: &Scope<'_>) -> Res<Document> {
     let mut project = doc! { "_id": 0_i64 };
     for (select, name) in plan.projection.iter().zip(columns) {
@@ -239,6 +478,21 @@ fn projection_doc(plan: &QueryPlan, columns: &[String], scope: &Scope<'_>) -> Re
         project.insert(name.clone(), expr_bson(&select.expr, scope)?);
     }
     Ok(project)
+}
+
+/// Match a simple ORDER BY alias to its projection on source documents.
+fn order_expression<'a>(plan: &'a QueryPlan, expr: &'a Expr, scope: &Scope<'_>) -> &'a Expr {
+    if scope.group.is_none()
+        && let Expr::Column(column) = expr
+        && column.source.is_none()
+        && let Some(select) = plan
+            .projection
+            .iter()
+            .find(|select| select.alias.as_ref() == Some(&column.name))
+    {
+        return &select.expr;
+    }
+    expr
 }
 
 /// Sort keys evaluated on source documents (ungrouped, non-distinct).
@@ -257,7 +511,7 @@ fn sort_document_source(
             OrderDirection::Asc => 1_i32,
             OrderDirection::Desc => -1_i32,
         };
-        let name = match &order.expr {
+        let name = match order_expression(plan, &order.expr, scope) {
             Expr::Column(c) => scope.ctx.field(c)?,
             other => {
                 let name = format!("__sort{i}");
@@ -333,9 +587,7 @@ fn finish_pipeline(
     {
         pipeline.push(doc! { "$skip": to_i64(n, "offset")? });
     }
-    if let Some(n) = plan.limit {
-        pipeline.push(doc! { "$limit": to_i64(n, "limit")? });
-    }
+    limit(pipeline, plan.limit)?;
     if !temps.is_empty() {
         pipeline.push(doc! { "$unset": temps.to_vec() });
     }

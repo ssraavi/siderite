@@ -43,6 +43,7 @@ tracing.workspace = true
 
 [features]
 default = []
+mongodb = ["siderite-backends/mongodb", "siderite-migrations/mongodb"]
 # Native PostgreSQL (tokio-postgres): no SQLx.
 postgres = ["siderite-backends/postgres-native"]
 # `siderite mcp`: a read-only Model Context Protocol server on stdio.

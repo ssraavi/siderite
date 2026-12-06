@@ -43,7 +43,8 @@ impl RecoveryEntry {
     }
 }
 
-/// Snapshot of applied ids and recorded partial work, without modifying SQL.
+/// Snapshot of applied ids and recorded partial work, without modifying the
+/// database.
 ///
 /// A crash can occur after DDL commits but before its progress write. Entries
 /// are bookkeeping, never proof that the live schema matches those indices.
@@ -54,12 +55,13 @@ pub struct RecoveryReport {
     pub applied: Vec<String>,
     /// Recorded partial work, sorted by migration id.
     pub partial: Vec<RecoveryEntry>,
-    /// Explicit scripts or callbacks with unconfirmed completion.
+    /// Explicit scripts, BSON commands, or callbacks with unconfirmed
+    /// completion.
     pub uncertain_steps: Vec<MigrationIntent>,
 }
 
 impl Migrator<'_> {
-    /// Inspect recovery bookkeeping using SELECT statements only.
+    /// Inspect recovery bookkeeping without modifying the database.
     ///
     /// Args:
     ///     self: Migrator with the database and current migration graph.
@@ -73,6 +75,10 @@ impl Migrator<'_> {
     pub async fn inspect_recovery(&self) -> Result<RecoveryReport> {
         self.require_backend()?;
         let history = self.load_history().await?;
+        #[cfg(feature = "mongodb")]
+        if self.kind() == super::BackendKind::MongoDb {
+            return super::mongodb::inspect(self.db, self.graph, &history).await;
+        }
         let mut applied: Vec<_> = history.ids.iter().cloned().collect();
         applied.sort();
         let mut partial = Vec::new();

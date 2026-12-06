@@ -66,7 +66,8 @@ fn check_relations(
             CheckIssue::error(
                 "backend.E002",
                 format!(
-                    "model `{}` has relations, which need joins on {kind:?}: {err}",
+                    "model `{}` has relations, which need joins on {kind:?}: \
+                        {err}",
                     m.name
                 ),
             )
@@ -88,12 +89,22 @@ fn check_schema(models: &[&'static ModelMeta], kind: BackendKind) -> Vec<CheckIs
     };
     match schema_editor::statements(kind, &ProjectState::new(), &operations) {
         Ok(_) => Vec::new(),
-        Err(MigrationError::UnsupportedBackend(_)) => vec![CheckIssue::warning(
-            "backend.W001",
-            format!(
-                "schema migrations are not supported by {kind:?}; `migrate` will refuse to run"
-            ),
-        )],
+        Err(MigrationError::UnsupportedBackend(BackendKind::MongoDb)) => {
+            vec![CheckIssue::warning(
+                "backend.W001",
+                "MongoDB schema migrations require a CLI built with \
+                    `--features mongodb`",
+            )]
+        }
+        Err(MigrationError::UnsupportedBackend(_)) => {
+            vec![CheckIssue::warning(
+                "backend.W001",
+                format!(
+                    "schema migrations are not supported by {kind:?}; \
+                        `migrate` will refuse to run"
+                ),
+            )]
+        }
         Err(err) => vec![CheckIssue::error(
             "backend.E003",
             format!("the schema cannot be created on {kind:?}: {err}"),
@@ -127,15 +138,27 @@ mod tests {
         assert_eq!(ids(&[author()], "redis://h"), ["backend.E001"]);
     }
 
+    #[cfg(feature = "mongodb")]
     #[test]
-    fn mongodb_rejects_relations_and_warns_about_migrations() {
-        let found = ids(&[author(), book(), tagged()], "mongodb://h/db");
-        assert_eq!(
-            found,
-            ["backend.E002", "backend.E002", "backend.W001"],
-            "{found:?}"
-        );
-        assert_eq!(ids(&[author()], "mongodb://h/db"), ["backend.W001"]);
+    fn mongodb_checks_managed_schemas_separately_from_join_support() {
+        let settings = settings("mongodb://h/db");
+        assert!(check(&[author()], &settings).is_empty());
+        for relation in [book(), tagged()] {
+            let issues = check(&[author(), relation], &settings);
+            assert_eq!(issues.len(), 1);
+            assert_eq!(issues[0].id, "backend.E003");
+            assert!(issues[0].message.contains("cannot enforce the foreign key"));
+        }
+    }
+
+    #[cfg(not(feature = "mongodb"))]
+    #[test]
+    fn mongodb_schema_check_names_the_required_feature() {
+        let settings = settings("mongodb://h/db");
+        let issues = check(&[author(), book(), tagged()], &settings);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].id, "backend.W001");
+        assert!(issues[0].message.contains("--features mongodb"));
     }
 
     #[test]

@@ -4,8 +4,8 @@ description: The todo API on MongoDB — supported QuerySet subset and capabilit
 ---
 
 Package: `examples/todo_mongo`. The todo CRUD API from `todo_sqlite`,
-backed by MongoDB through the same ORM models and handlers — without
-foreign keys, because joins are a capability error.
+backed by MongoDB through the same ORM models and handlers. The todo
+example uses a single collection.
 
 ## Run
 
@@ -31,18 +31,15 @@ the unused rest of a block).
 
 ## What the backend rejects
 
-The MongoDB backend rejects, before any I/O, with a capability error (HTTP
-`501`): joins (`select_related`, foreign-key traversal), subqueries
-(`in_subquery`, `exists`), set operations (`union`, …), window functions,
-row locking, `DISTINCT ON`, and array aggregates. Consequently there is no
-`ForeignKey` between models here, and no many-to-many (its queries use
-subqueries).
+The MongoDB backend returns capability errors for row locking, scalar
+subqueries without an explicit one-row limit, and write subqueries. See the backend matrix for the supported query shapes.
+MongoDB does not enforce foreign keys or apply cascades.
 
 Other differences:
 
-- No SQL migrations: collections appear on first write. Unique constraints
-  exist only for `_id` unless created with
-  `MongoBackend::create_unique_index`.
+- Collections can appear on first write. Enable MongoDB migrations to
+  manage collections, validators, and indexes, or create individual unique
+  indexes with `MongoBackend::create_unique_index`.
 - Transactions need a replica set and are flat (no savepoints), so nested
   `Db::transaction` and `bulk_create` on a transactional handle are
   rejected.

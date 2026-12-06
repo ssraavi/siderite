@@ -93,7 +93,7 @@ pub(crate) const CATALOG: &[Explanation] = &[
         "Relations the backend cannot join",
         [
             "A model has a foreign key or many-to-many relation, but the \
-             `default` backend has no joins (MongoDB), or the initial \
+             `default` backend has no joins, or the initial \
              schema could not be diffed.",
             "Store related data on a SQL backend, or replace the relation \
              with an id field and look it up explicitly.",
@@ -117,10 +117,9 @@ pub(crate) const CATALOG: &[Explanation] = &[
         "backend.W001",
         "Backend without schema migrations",
         [
-            "The `default` backend (MongoDB) has no schema migrations, so \
-             `migrate` refuses to run.",
-            "Nothing to fix if that is intended; create collections and \
-             indexes in your own setup code.",
+            "Schema migrations are unavailable for the `default` backend in \
+                this build.",
+            "For MongoDB, build siderite-cli with the `mongodb` feature.",
         ],
         "siderite check",
         CHECK,
@@ -384,11 +383,11 @@ pub(crate) const CATALOG: &[Explanation] = &[
         "doctor.W003",
         "Backend missing from this siderite binary",
         [
-            "An alias uses PostgreSQL or MySQL, but this `siderite` binary \
+            "An alias uses PostgreSQL, MySQL, or MongoDB, but this `siderite` binary \
              was built without that feature, so standalone `migrate` \
              cannot use it. The app binary is not affected.",
             "Reinstall with `cargo install siderite-cli --features \
-             postgres` (or `mysql`).",
+             postgres` (or the corresponding `mysql` or `mongodb` feature).",
         ],
         "siderite doctor",
         DOCTOR,

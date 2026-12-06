@@ -21,6 +21,12 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
 
+bson = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+
+[features]
+mongodb = ["dep:bson", "dep:uuid", "siderite-orm/mongodb", "siderite-backends/mongodb"]
+
 [dev-dependencies]
 async-trait.workspace = true
 chrono.workspace = true
