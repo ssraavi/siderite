@@ -285,7 +285,8 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: windows-process
-      - run: >-
+      - name: Test Windows process-tree shutdown
+        run: >-
           cargo test -p siderite-cli --lib --features mcp --locked
           process::windows
 

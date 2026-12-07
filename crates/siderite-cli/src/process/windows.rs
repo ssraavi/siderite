@@ -127,27 +127,33 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use processkit::process_is_alive;
+    use processkit::{MemberInfo, process_is_alive};
 
     #[tokio::test]
     async fn dropping_the_job_stops_the_process_tree() -> io::Result<()> {
         let mut command = Command::new("cmd.exe");
         command.args(["/C", "ping -t 127.0.0.1 >NUL"]);
         let (mut child, guard) = spawn(command)?;
-        let wait_for_tree = async {
+        let members = wait_tree(&guard.0).await?;
+        drop(guard);
+        tokio::time::timeout(GONE_BOUND, child.wait()).await??;
+        assert_tree_stopped(members).await
+    }
+
+    async fn wait_tree(group: &ProcessGroup) -> io::Result<Vec<MemberInfo>> {
+        tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let members = guard.0.members_info();
-                let members = members.map_err(io::Error::other)?;
+                let members = group.members_info().map_err(io::Error::other)?;
                 if members.len() >= 2 {
-                    return Ok::<_, io::Error>(members);
+                    return Ok(members);
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        };
-        let start_bound = Duration::from_secs(10);
-        let members = tokio::time::timeout(start_bound, wait_for_tree).await??;
-        drop(guard);
-        tokio::time::timeout(GONE_BOUND, child.wait()).await??;
+        })
+        .await?
+    }
+
+    async fn assert_tree_stopped(members: Vec<MemberInfo>) -> io::Result<()> {
         tokio::time::timeout(GONE_BOUND, async {
             for member in members {
                 let pid = member.pid();
@@ -159,6 +165,40 @@ mod tests {
             Ok::<_, io::Error>(())
         })
         .await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn forced_stop_kills_descendants() -> io::Result<()> {
+        let dir = crate::fixtures::ScratchDir::new("windows-job");
+        let exe = std::env::current_exe()?;
+        let fixture = "process::windows::tests::stubborn_tree";
+        let args = fixture_args(fixture);
+        let app = App::start(&exe, &args, dir.path())
+            .await
+            .map_err(io::Error::other)?;
+        let members = wait_tree(&app.group).await?;
+
+        assert_eq!(app.stop(Duration::ZERO).await, Stopped::Killed);
+        assert_tree_stopped(members).await
+    }
+
+    #[tokio::test]
+    #[ignore = "launched by forced_stop_kills_descendants"]
+    async fn stubborn_tree() -> io::Result<()> {
+        use std::process::Stdio;
+
+        // Register the handler before the worker enters the job.
+        let _ignore_break = tokio::signal::windows::ctrl_break()?;
+        // A separate console group won't receive the leader's Ctrl+Break.
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let mut worker = Command::new("ping.exe");
+        worker
+            .args(["-t", "127.0.0.1"])
+            .creation_flags(CREATE_NEW_PROCESS_GROUP)
+            .stdout(Stdio::null())
+            .kill_on_drop(true);
+        worker.spawn()?.wait().await?;
         Ok(())
     }
 
