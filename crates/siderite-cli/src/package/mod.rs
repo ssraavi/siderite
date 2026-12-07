@@ -280,7 +280,8 @@ async fn assemble(app: &target::Selected, options: &Options) -> Report {
         bin: app.bin.clone().or_else(|| app.default_run.clone()),
         release: true,
     };
-    let Built::Ready(binary) = build(&spec).await? else {
+    let outcome = build(&spec, std::future::pending()).await?;
+    let Some(Built::Ready(binary)) = outcome else {
         return Err(CliError::Io(format!(
             "{NOT_BUILT}: the release build failed (diagnostics above; \
              a stale Cargo.lock fails with --locked)"

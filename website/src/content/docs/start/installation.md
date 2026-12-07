@@ -22,11 +22,11 @@ only on it.
 | Requirement | Value |
 |---|---|
 | Rust edition | 2024 |
-| MSRV | 1.99 |
+| MSRV | 1.100.1 |
 | Async runtime | Tokio |
 
 ```bash
-rustup toolchain install 1.99
+rustup toolchain install 1.100.1
 ```
 
 ## Cargo features

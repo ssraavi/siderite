@@ -61,14 +61,6 @@ pub(crate) struct Supervisor {
     built: Option<UnboundedSender<PathBuf>>,
 }
 
-/// How a build attempt ended.
-enum Attempt {
-    /// It finished; `again` when changes arrived meanwhile.
-    Done(Result<Built, CliError>, bool),
-    /// Shutdown was requested.
-    Shutdown,
-}
-
 impl Supervisor {
     /// A supervisor for `spec` running the binary with `args`.
     pub(crate) fn new(spec: BuildSpec, args: Args, grace: Duration) -> Self {
@@ -131,11 +123,17 @@ impl Supervisor {
     /// `Ok(Some(again))` otherwise.
     async fn rebuild(&mut self, events: Events<'_>) -> Rebuilt {
         log("building");
-        let (outcome, again) = match attempt(&self.spec, events).await {
-            Attempt::Done(outcome, again) => (outcome, again),
-            Attempt::Shutdown => return Ok(None),
+        let mut again = false;
+        let Some(outcome) = build(&self.spec, async {
+            while let Some(Event::Changed) = events.recv().await {
+                again = true;
+            }
+        })
+        .await?
+        else {
+            return Ok(None);
         };
-        match outcome? {
+        match outcome {
             Built::Failed if self.app.is_some() => {
                 log("build failed; the previous version keeps running");
             }
@@ -165,23 +163,6 @@ impl Supervisor {
             let pid = app.pid();
             let how = app.stop(self.grace).await;
             log(&format!("stopped pid {pid} ({how:?})"));
-        }
-    }
-}
-
-/// Run one build while watching for events: changes are coalesced into
-/// one follow-up build, shutdown cancels the build (killing cargo).
-async fn attempt(spec: &BuildSpec, events: &mut Receiver<Event>) -> Attempt {
-    let building = build(spec);
-    tokio::pin!(building);
-    let mut again = false;
-    loop {
-        tokio::select! {
-            outcome = &mut building => return Attempt::Done(outcome, again),
-            event = events.recv() => match event {
-                Some(Event::Changed) => again = true,
-                Some(Event::Shutdown) | None => return Attempt::Shutdown,
-            },
         }
     }
 }

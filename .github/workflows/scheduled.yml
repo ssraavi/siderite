@@ -43,7 +43,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           toolchain: beta
-          components: clippy
+          components: clippy,rustfmt
           save-cache: "true"
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features --locked
@@ -65,9 +65,11 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-hack
+      # cargo-hack temporarily removes dev-dependencies and restores the
+      # original lockfile after checking the reduced dependency graph.
       - run: >-
           cargo hack check -p siderite-backends --feature-powerset
-          --no-dev-deps --locked
+          --no-dev-deps
 
   # The lowest versions the manifests allow must still build on the MSRV.
   minimal-versions:
@@ -79,7 +81,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          toolchain: "1.99"
+          toolchain: "1.100.1"
           cache: "false"
       - run: rustup toolchain install nightly --profile minimal --no-self-update
       - run: cargo +nightly update -Z direct-minimal-versions
@@ -94,7 +96,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          components: llvm-tools-preview
+          components: llvm-tools-preview,rustfmt
           cache-key: coverage
           save-cache: "true"
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11

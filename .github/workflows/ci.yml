@@ -170,6 +170,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         id: rust
+        with:
+          components: rustfmt,clippy
       - name: Run offline workspace tests
         run: cargo test --workspace --all-features --locked
       # Service containers cannot take arguments; MongoDB transactions need a
@@ -298,7 +300,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          toolchain: "1.99"
+          toolchain: "1.100.1"
       - run: cargo check --workspace --all-features --all-targets --locked
 
   deny:

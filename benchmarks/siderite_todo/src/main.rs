@@ -33,19 +33,25 @@ CREATE TABLE IF NOT EXISTS todos (
 );
 ";
 
+/// A stored todo returned by the benchmark API.
 #[derive(Debug, Clone, Model, Serialize, Deserialize, Validate, Schema)]
 #[model(table = "todos", ordering = ["-id"])]
 pub struct Todo {
+    /// Database-generated identifier.
     #[field(primary_key, auto)]
     #[serde(default)]
     pub id: i64,
+    /// The task title.
     #[field(min_length = 1, max_length = 280)]
     pub title: String,
+    /// Whether the task is complete.
     pub done: bool,
 }
 
+/// Request body for creating a todo.
 #[derive(Debug, Deserialize, Validate, Schema)]
 pub struct NewTodo {
+    /// The task title.
     #[field(min_length = 1, max_length = 280)]
     pub title: String,
 }
@@ -59,6 +65,7 @@ fn pool_size() -> u32 {
         .unwrap_or(10)
 }
 
+/// Connect to the selected backend and initialize the todo schema.
 pub async fn open_db(url: &str) -> Result<Db, ApiError> {
     if url.starts_with("postgres://") || url.starts_with("postgresql://") {
         let options = NativePgOptions {
@@ -319,6 +326,7 @@ async fn create_todo(db: Provided<Db>, Json(body): Json<NewTodo>) -> Result<Json
     Ok(Json(todo))
 }
 
+/// Build the benchmark HTTP application.
 pub fn app(db: Db) -> App {
     App::new()
         .title("Todo Benchmark")

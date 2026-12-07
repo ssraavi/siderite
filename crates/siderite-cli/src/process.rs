@@ -219,6 +219,22 @@ pub(crate) struct KillOnDrop(Option<Group>);
 
 #[cfg(not(windows))]
 impl KillOnDrop {
+    /// Cancel the child and clean up processes forked during the first signal.
+    pub(crate) async fn cancel(mut self, child: &mut Child) {
+        if let Some(group) = self.0 {
+            group.kill();
+        }
+        let _ = child.start_kill();
+        if child.wait().await.is_ok()
+            && let Some(group) = self.0.take()
+        {
+            // The leader can no longer fork. A child created during the
+            // first group signal can still be running in this group.
+            group.kill();
+            group.gone().await;
+        }
+    }
+
     /// The work finished; do nothing on drop.
     pub(crate) fn finish(mut self) {
         self.0 = None;

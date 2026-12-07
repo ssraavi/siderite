@@ -8,7 +8,7 @@ use crate::process;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 /// What to build.
 #[derive(Debug, Clone)]
@@ -33,12 +33,15 @@ pub(crate) enum Built {
     Failed,
 }
 
-/// Run the build, printing diagnostics to stderr.
+/// Run the build, printing diagnostics to stderr. Return None on shutdown.
 ///
 /// Errors:
 ///   [`CliError::Io`] when cargo cannot be started, or a successful build
 ///   names no runnable binary.
-pub(crate) async fn build(spec: &BuildSpec) -> Result<Built, CliError> {
+pub(crate) async fn build(
+    spec: &BuildSpec,
+    shutdown: impl Future<Output = ()>,
+) -> Result<Option<Built>, CliError> {
     let mut command = Command::new(&spec.cargo);
     command
         .args(["build", "--message-format=json-diagnostic-rendered-ansi"])
@@ -53,7 +56,27 @@ pub(crate) async fn build(spec: &BuildSpec) -> Result<Built, CliError> {
     }
     let (mut child, guard) = process::spawn(command)
         .map_err(|err| crate::workspace::spawn_error("cargo build", &err))?;
-    // Dropping this future (shutdown) kills cargo and its rustc children.
+    let (status, exes) = tokio::select! {
+        result = async {
+            let exes = read_output(&mut child).await;
+            (child.wait().await, exes)
+        } => result,
+        () = shutdown => {
+            guard.cancel(&mut child).await;
+            return Ok(None);
+        }
+    };
+    let wait_error = |err| CliError::Io(format!("cargo build: {err}"));
+    let status = status.map_err(wait_error)?;
+    guard.finish();
+    if !status.success() {
+        return Ok(Some(Built::Failed));
+    }
+    let exe = pick(exes, spec.bin.as_deref(), &spec.dir)?;
+    Ok(Some(Built::Ready(exe)))
+}
+
+async fn read_output(child: &mut Child) -> Vec<(String, PathBuf)> {
     let mut exes = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         let mut lines = BufReader::new(stdout).lines();
@@ -65,15 +88,7 @@ pub(crate) async fn build(spec: &BuildSpec) -> Result<Built, CliError> {
             }
         }
     }
-    let status = child
-        .wait()
-        .await
-        .map_err(|err| CliError::Io(format!("cargo build: {err}")))?;
-    guard.finish();
-    if !status.success() {
-        return Ok(Built::Failed);
-    }
-    pick(exes, spec.bin.as_deref(), &spec.dir).map(Built::Ready)
+    exes
 }
 
 /// One line of cargo's JSON output, as far as the build cares.

@@ -118,6 +118,16 @@ impl<const MAX_DIGITS: u32, const DECIMAL_PLACES: u32> TryFrom<&str>
     type Error = FieldError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl<const MAX_DIGITS: u32, const DECIMAL_PLACES: u32> FromStr
+    for Decimal<MAX_DIGITS, DECIMAL_PLACES>
+{
+    type Err = FieldError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::parse(value)
     }
 }

@@ -22,7 +22,7 @@ Branch from `master`; never push to it directly. A PR is merged only when:
 
 - The `ci-success` check passes: it covers `lint` (fmt, clippy, rustdoc
   with `-D warnings`), the backend feature matrix, `test`, `live` (Postgres,
-  MySQL, MongoDB, Redis), `journey`, `msrv` (Rust 1.99), `deny`, `python`
+  MySQL, MongoDB, Redis), `journey`, `msrv` (Rust 1.100.1), `deny`, `python`
   (ruff and the benchmark and release tooling tests) and `workflow-lint`
   (actionlint and zizmor). Jobs whose paths a PR does not touch are
   skipped. See [docs/CI.md](docs/CI.md).

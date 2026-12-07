@@ -7,7 +7,7 @@
 
 An async-first Rust web framework with FastAPI-style routing,
 Pydantic-style validation and a Django-style ORM. Targets stable Rust,
-edition 2024, with a declared MSRV of 1.99 (released October 2026).
+edition 2024, with a declared MSRV of 1.100.1.
 
 **Documentation:** [ssraavi.github.io/siderite](https://ssraavi.github.io/siderite/)
 
@@ -20,7 +20,7 @@ edition 2024, with a declared MSRV of 1.99 (released October 2026).
 
 On macOS with Apple silicon, take the prebuilt CLI from a
 [release](https://github.com/ssraavi/siderite/releases) (apps still build
-with Rust 1.99 or newer):
+with Rust 1.100.1 or newer):
 
 ```bash
 v=0.1.0 t=aarch64-apple-darwin
@@ -32,7 +32,7 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-Elsewhere, install from the repository using Rust 1.99 or newer and Cargo:
+Elsewhere, install from the repository using Rust 1.100.1 or newer and Cargo:
 
 ```bash
 cargo install --git https://github.com/ssraavi/siderite siderite-cli

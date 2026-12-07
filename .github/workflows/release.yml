@@ -133,7 +133,8 @@ jobs:
           bin="$PWD/target/$TARGET/release/siderite"
           test "$("$bin" --version)" = "siderite $VERSION"
           if [ "$RUNNER_OS" = Linux ]; then
-            file "$bin" | grep -Eq 'static(-pie)? linked|statically linked'
+            description="$(file -b "$bin")"
+            grep -Eq 'static(-pie)? linked|statically linked' <<< "$description"
           fi
           cd "$RUNNER_TEMP"
           "$bin" new smoke

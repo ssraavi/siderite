@@ -5,12 +5,14 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 siderite-web.workspace = true
 siderite-backends = { workspace = true, features = [
     "sqlite-native", "postgres-native", "mysql-native", "mongodb",
 ] }
-siderite-cli.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

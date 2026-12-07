@@ -16,6 +16,11 @@ use tokio::process::{Child, Command};
 pub(crate) struct KillOnDrop(ProcessGroup);
 
 impl KillOnDrop {
+    pub(crate) async fn cancel(self, child: &mut Child) {
+        drop(self);
+        let _ = child.wait().await;
+    }
+
     pub(crate) fn finish(self) {
         // The job owns any descendants the reaped leader left behind.
         drop(self.0);

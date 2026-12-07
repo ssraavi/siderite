@@ -29,7 +29,9 @@ fn project(dir: &Path, graceful: bool, build_secs: &str) -> BuildSpec {
         &format!(
             "echo build >> '{d}/builds'\n\
              echo $$ >> '{d}/build-pids'\n\
-             sleep {build_secs}\n\
+             sleep {build_secs} &\n\
+             echo $! >> '{d}/build-children'\n\
+             wait \"$!\"\n\
              if [ -e '{d}/fail' ]; then\n\
              printf '%s\\n' '{{\"reason\":\"compiler-message\",\
              \"message\":{{\"rendered\":\"error: broken\\n\"}}}}'\n\
@@ -193,16 +195,20 @@ fn shutdown_cancels_a_running_build() {
     let spec = project(&dir, true, "30");
     block_on(async {
         let (tx, handle) = spawn(spec, DEFAULT_GRACE);
-        until("build started", || lines(&dir, "builds").len() == 1).await;
+        until("build child started", || {
+            pids(&dir, "build-children").len() == 1
+        })
+        .await;
+        let child = pids(&dir, "build-children")[0];
+        assert!(alive(child), "build child {child} exited before shutdown");
+        let group = process::Group::led_by(pids(&dir, "build-pids")[0]);
         let started = std::time::Instant::now();
         tx.send(Event::Shutdown).await.unwrap();
         assert_eq!(handle.await.unwrap().unwrap(), 0);
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(pids(&dir, "pids").is_empty());
         // The stand-in build's `sleep` died with its process group.
-        let leader = pids(&dir, "build-pids")[0];
-        let group = process::Group::led_by(leader);
-        until("build group gone", || !group.exists()).await;
+        until("build group gone", || !group.exists() && !alive(child)).await;
     });
 }
 

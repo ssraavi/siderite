@@ -6,7 +6,7 @@ description: >-
 inputs:
   toolchain:
     description: Toolchain to install and make the default.
-    default: stable
+    default: "1.100.1"
   components:
     description: Comma-separated rustup components, e.g. "clippy,rustfmt".
     default: ""

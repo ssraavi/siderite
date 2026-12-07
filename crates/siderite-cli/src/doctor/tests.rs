@@ -2,9 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-#[cfg(unix)]
-use super::checks::FRAMEWORK_MSRV;
-use super::checks::{address_check, rustc_check};
+use super::checks::{FRAMEWORK_MSRV, address_check, rustc_check};
 use super::*;
 use crate::fixtures::{ScratchDir, block_on};
 #[cfg(unix)]
@@ -77,7 +75,7 @@ fn fake_toolchain(dir: &Path, rustc: &str, clippy: bool) -> OsString {
 fn a_healthy_toolchain_passes_with_advisory_clients() {
     let tools = ScratchDir::new("doctor-tools");
     let cwd = ScratchDir::new("doctor-cwd");
-    let rustc = format!("rustc {FRAMEWORK_MSRV}.0 (abc 2026-09-28)");
+    let rustc = format!("rustc {FRAMEWORK_MSRV} (test)");
     let path = fake_toolchain(tools.path(), &rustc, true);
     let report = block_on(diagnose(&probe(path, cwd.path()), None));
     assert!(report.ok, "{}", render(&report));
@@ -128,7 +126,8 @@ fn missing_tools_are_actionable_errors() {
 #[test]
 fn project_msrv_is_compared() {
     let mut f = Findings::default();
-    rustc_check(Some("rustc 1.99.0 (x)"), Some("1.200"), &mut f);
+    let rustc = format!("rustc {FRAMEWORK_MSRV} (test)");
+    rustc_check(Some(&rustc), Some("1.200"), &mut f);
     let report = f.into_envelope();
     assert_eq!(codes(&report), ["doctor.E004"]);
     let mut f = Findings::default();

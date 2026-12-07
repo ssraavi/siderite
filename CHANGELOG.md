@@ -80,6 +80,9 @@
   neither path failed a write or applied one twice.
 
 ### Changed
+- **Breaking:** The minimum supported Rust version is now 1.100.1.
+- **Validation:** Decimal, IP address, URL and UUID types support string
+  parsing through `FromStr` and retain their `TryFrom<&str>` conversions.
 - **ORM codecs.** Native PostgreSQL reads `INET`, `CIDR` and enum
   labels as text, intervals and one-dimensional arrays of these types as
   JSON, domains through their base types, and unmapped types as wire
