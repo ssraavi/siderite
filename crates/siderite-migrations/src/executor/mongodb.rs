@@ -1,10 +1,10 @@
 //! Non-transactional MongoDB DDL, serialized by a durable owner document.
 
-use super::{
-    History, LockHolder, Migration, MigrationError as Error, MigrationIntent, MigrationRegistry,
-    RecoveryEntry, RecoveryReport, Report,
-};
+use super::history::History;
+use super::{LockHolder, Migration, MigrationError as Error, MigrationIntent};
+use super::{RecoveryEntry, RecoveryReport, Report};
 use crate::operation::Operation;
+use crate::registry::MigrationRegistry;
 use crate::schema_editor::mongodb::{LOCK, PROGRESS, Step, steps};
 use crate::state::ProjectState;
 use bson::{Bson, Document, doc};

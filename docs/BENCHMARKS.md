@@ -6,9 +6,34 @@ Criterion benchmarks live in the `siderite-bench` crate (not published). Its REA
 cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
 ```
 
-Run a single group by name, for example `cargo bench -p siderite-bench -- routing`. The groups are `routing`, `extract`, `orm` and `drivers`; the sources are in [`crates/siderite-bench/benches`](../crates/siderite-bench/benches). Criterion writes HTML reports with SVG charts to `target/criterion/report/index.html` (via the enabled `html_reports` and `plotters` features).
+Run a single target with `cargo bench -p siderite-bench --bench routing`.
+The other targets are `extract`, `orm`, `cache`, `drivers`, and `mongo`. The
+sources are in [`crates/siderite-bench/benches`](../crates/siderite-bench/benches).
+Criterion writes HTML and SVG reports to `target/criterion/report/index.html`.
 
 Numbers are machine-specific. Compare runs only on the same machine, and treat the README's table as a snapshot, not a guarantee.
+
+## Incremental route-cache rebuild
+
+Measured on 2026-12-07 on an Apple M2 (arm64, macOS 26.6.2) with Rust
+1.100.1. Each checkout had a separate warm target directory. Seven timed
+rebuilds per checkout alternated the order of the checkouts and toggled
+the TTL clamp between `remaining.min(policy.generation_ttl)` and
+`std::cmp::min(remaining, policy.generation_ttl)`. The edit was in
+`route.rs` before the split and `route/policy.rs` after it.
+
+```bash
+CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=none \
+  cargo build --locked -p siderite-cache --features redis
+```
+
+| Source | Median wall time | Observed range |
+|---|---:|---:|
+| `master` at `5796edb` | 0.51 s | 0.49–1.86 s |
+| After splitting the modules | 0.52 s | 0.50–1.02 s |
+
+The medians were similar on this workload. Each timing includes Cargo
+startup and the rebuild of `siderite-cache` with cached dependencies.
 
 ## HTTP benchmarks versus FastAPI
 

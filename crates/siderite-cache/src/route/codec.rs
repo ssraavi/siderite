@@ -1,6 +1,5 @@
 //! Versioned response envelopes with compact bytes and retained freshness.
 
-use super::is_hop_by_hop;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use http::{HeaderMap, HeaderName, HeaderValue, header};
 use serde::{Deserialize, Serialize};
@@ -8,6 +7,23 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 type Encoded = Result<Vec<u8>, serde_json::Error>;
 type Decoded = Option<(HeaderMap, Vec<u8>)>;
+
+/// Hop-by-hop headers (RFC 9110) plus the marker this layer writes.
+fn is_hop_by_hop(name: &HeaderName) -> bool {
+    matches!(
+        name.as_str(),
+        "connection"
+            | "keep-alive"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "te"
+            | "trailer"
+            | "trailers"
+            | "transfer-encoding"
+            | "upgrade"
+            | "x-cache"
+    )
+}
 
 #[derive(Serialize, Deserialize)]
 struct CachedResponse {

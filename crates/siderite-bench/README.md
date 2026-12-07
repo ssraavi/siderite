@@ -28,53 +28,56 @@ cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
   decodes driver rows straight into models.
   `orm/get_by_pk` benchmarks primary-key lookups through the ORM and through
   in-memory `rusqlite` as the floor.
+- `cache`: in-process route cache hits, refreshes, and write invalidation
+  followed by a refill, all backed by `MemoryCache`.
 - `drivers`: the same ORM workloads on native SQLite, and on PostgreSQL and
   MySQL when `DATABASE_URL` and `MYSQL_URL` are set.
 
 ## Results
 
-Numbers are machine-specific and only describe the run below. Do not compare
-them across machines or treat them as guarantees.
+Measured on 2026-12-07 on an Apple M2 (arm64, macOS 26.6.2) with
+Rust 1.100.1 and Criterion 0.8.2. Values are median point estimates per
+iteration. The workspace release profile uses fat LTO and one codegen unit.
 
-Machine:
-
+```bash
+cargo bench --locked -p siderite-bench \
+  --bench routing --bench extract --bench orm --bench cache \
+  -- --warm-up-time 1 --measurement-time 2 --sample-size 30
 ```
-Darwin LN-2031.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:16:36 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_T6030 arm64
-rustc 1.99.0
-CPU: Apple M3 Pro
-```
-
-Run with `--warm-up-time 1 --measurement-time 2` (release profile). Values are
-Criterion's median point estimate per iteration.
 
 | Benchmark | Median |
 |---|---|
-| `routing/siderite/static` | 1.93 us |
-| `routing/axum/static` | 681 ns |
-| `routing/siderite/path_param` | 2.13 us |
-| `routing/axum/path_param` | 883 ns |
-| `extract/siderite/json_validate_respond` | 4.33 us |
-| `extract/axum/json_respond` | 2.01 us |
-| `response_serialization/siderite/dump` | 350 ns |
-| `response_serialization/siderite/value_tree_reference` | 790 ns |
-| `response_serialization/axum/response` | 488 ns |
-| `response_serialization/serde_json/to_vec` | 106 ns |
-| `orm/queryset_build` | 1.28 us |
-| `orm/compile/sqlite` | 453 ns |
-| `orm/compile/postgres` | 482 ns |
-| `orm/sqlite_fetch_100_rows` | 147 us |
-
-The table predates the workspace release profile (fat LTO, one codegen
-unit), the shared-header row decoding, the native SQLite default and the
-`orm/decode_100_rows` benchmark; rerun on the machine above to refresh it.
+| `routing/axum/path_param` | 759 ns |
+| `routing/axum/static` | 569 ns |
+| `routing/siderite/path_param` | 1.09 µs |
+| `routing/siderite/static` | 909 ns |
+| `extract/axum/json_respond` | 1.66 µs |
+| `extract/siderite/json_validate_respond` | 2.97 µs |
+| `response_serialization/axum/response` | 376 ns |
+| `response_serialization/serde_json/to_vec` | 86 ns |
+| `response_serialization/siderite/dump` | 338 ns |
+| `response_serialization/siderite/value_tree_reference` | 914 ns |
+| `orm/compile/postgres` | 458 ns |
+| `orm/compile/sqlite` | 439 ns |
+| `orm/decode_100_rows/borrowed` | 7.04 µs |
+| `orm/decode_100_rows/moved` | 3.70 µs |
+| `orm/decode_100_rows/planned` | 5.21 µs |
+| `orm/get_by_pk/build_compile` | 859 ns |
+| `orm/get_by_pk/rusqlite` | 256 ns |
+| `orm/get_by_pk/siderite` | 1.85 µs |
+| `orm/queryset_build` | 1.22 µs |
+| `orm/sqlite_fetch_100_rows` | 14.09 µs |
+| `route_cache/hit` | 2.77 µs |
+| `route_cache/refresh_fill` | 4.08 µs |
+| `route_cache/write_then_fill` | 3.56 µs |
 
 Notes on what is measured:
 
 - Routing and extract iterations include building the request and cloning the
   service, for both sides equally.
 - `response_serialization/siderite/dump` streams response JSON directly without
-  allocating an intermediate JSON tree. It outperforms raw Axum response
-  building (`axum/response`) while preserving custom dump hooks and field filtering.
+  allocating an intermediate JSON tree and preserves custom dump hooks and
+  field filtering.
 - `response_serialization/siderite/value_tree_reference` preserves the previous
   value-tree serialization algorithm as an in-run control.
 - `serde_json/to_vec` serializes the raw model to bytes without constructing an HTTP response.

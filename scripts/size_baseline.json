@@ -20,7 +20,7 @@
   "lines_over_79": {
     "benchmarks/siderite_todo": 6,
     "crates/siderite": 102,
-    "crates/siderite-backends": 496,
+    "crates/siderite-backends": 495,
     "crates/siderite-bench": 9,
     "crates/siderite-cache": 121,
     "crates/siderite-cli": 98,

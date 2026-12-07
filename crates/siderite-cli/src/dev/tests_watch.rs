@@ -90,9 +90,11 @@ fn overflow_and_errors_count_as_changes() {
 
 /// The next debounced change within `within`, if any.
 async fn next(watch: &mut Watch, inputs: &Inputs, within: Duration) -> bool {
-    tokio::time::timeout(within, watch.changed(inputs))
-        .await
-        .is_ok()
+    match tokio::time::timeout(within, watch.changed(inputs)).await {
+        Ok(Some(Event::Changed)) => true,
+        Ok(event) => panic!("unexpected watcher result: {event:?}"),
+        Err(_) => false,
+    }
 }
 
 #[test]
@@ -110,7 +112,10 @@ fn real_events_are_filtered_and_debounced() {
             std::fs::write(root.join("app.db"), format!("{i}")).unwrap();
             std::fs::write(root.join("target/debug/app"), "x").unwrap();
         }
-        assert!(!next(&mut watch, &inputs, quiet).await);
+        assert!(
+            !next(&mut watch, &inputs, quiet).await,
+            "runtime and target files must not trigger a rebuild"
+        );
         // An editor-style save: write a temp file, rename over the input.
         let tmp = root.join("src/.main.rs.tmp");
         std::fs::write(&tmp, "fn main() { }\n").unwrap();
@@ -122,7 +127,10 @@ fn real_events_are_filtered_and_debounced() {
             std::fs::write(root.join("src/main.rs"), text).unwrap();
         }
         assert!(next(&mut watch, &inputs, Duration::from_secs(5)).await);
-        assert!(!next(&mut watch, &inputs, quiet).await);
+        assert!(
+            !next(&mut watch, &inputs, quiet).await,
+            "one burst of saves must not trigger a second rebuild"
+        );
         // A busy, irrelevant file cannot hold a change back past the cap.
         let busy = root.join("app.db");
         let writer = tokio::spawn(async move {

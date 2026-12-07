@@ -1,4 +1,6 @@
 #![allow(clippy::unwrap_used)]
+use super::failure::{OnFailure, is_implicit_commit};
+use super::history::create_history_sql;
 use super::progress::PROGRESS_TABLE;
 use super::test_backend::TestSqlite;
 use super::*;

@@ -1,6 +1,7 @@
 //! Unconfirmed callbacks must never be replayed by ordinary registration.
 
 use super::MigrationRegistry as Registry;
+use super::history::create_history_sql;
 use super::test_backend::TestSqlite;
 use super::*;
 use std::sync::Arc;

@@ -1,5 +1,9 @@
 //! Operations helpers for the migration executor.
 
+use super::failure::OnFailure;
+use super::failure::{execute_one_sql, is_implicit_commit, op_partial};
+use super::history::{delete_history, record_history};
+use super::planning::reverse_operations;
 use super::*;
 
 pub(super) async fn apply_ops_in_order(
