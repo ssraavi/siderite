@@ -159,6 +159,10 @@ fn db_default(field: &ModelField<'_>) -> Option<TokenStream> {
             let lit = Literal::i64_suffixed(*v);
             quote!(#orm::DbDefault::Int(#lit))
         }
+        DbDefaultSpec::Float(v) => {
+            let lit = Literal::f64_suffixed(*v);
+            quote!(#orm::DbDefault::Float(#lit))
+        }
         DbDefaultSpec::Bool(v) => quote!(#orm::DbDefault::Bool(#v)),
         DbDefaultSpec::Text(v) => quote!(#orm::DbDefault::Text(#v)),
     })

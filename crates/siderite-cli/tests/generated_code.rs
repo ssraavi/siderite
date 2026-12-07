@@ -10,6 +10,9 @@ mod items;
 #[path = "generated/model_book.rs"]
 mod model_book;
 
+#[path = "generated/model_edition.rs"]
+mod model_edition;
+
 #[path = "generated/resource_book.rs"]
 mod resource_book;
 
@@ -61,17 +64,26 @@ async fn the_generated_route_serves_and_is_documented() {
 
 /// A SQLite database with the generated model's migration applied.
 async fn migrated() -> TestDatabase {
+    migrate_models(&[<book::Book as orm::Model>::META]).await
+}
+
+async fn migrate_models(models: &[&'static orm::ModelMeta]) -> TestDatabase {
     use siderite_migrations::make_migrations;
-    let meta = <book::Book as orm::Model>::META;
+
     let id = std::process::id();
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("siderite-model-{id}-{n}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let made = make_migrations(&[meta], &dir, None, false);
     assert!(
-        made.unwrap().is_some(),
-        "makemigrations writes one migration"
+        make_migrations(models, &dir, None, false)
+            .unwrap()
+            .is_some()
+    );
+    let next = make_migrations(models, &dir, None, false).unwrap();
+    assert!(
+        next.is_none(),
+        "reloading the migration must preserve defaults"
     );
     let test = TestDatabase::sqlite_memory().await.unwrap();
     let test = test.with_migrations(&dir).await.unwrap();
@@ -120,6 +132,69 @@ async fn the_generated_model_migrates_and_round_trips() {
     assert_eq!(rows.len(), 1);
     assert_eq!((rows[0].title.as_str(), rows[0].pages), ("Dune", None));
     assert!(rows[0].id > 0);
+}
+
+#[tokio::test]
+async fn generated_relations_enums_and_defaults_round_trip() {
+    use model_edition::{Edition, EditionStatus};
+    use siderite::orm::{RelationKind, Value};
+
+    let meta = <Edition as orm::Model>::META;
+    let companion = meta
+        .fields
+        .iter()
+        .find(|field| field.name == "companion")
+        .unwrap();
+    assert!(companion.nullable && companion.unique);
+    assert_eq!(companion.relation.unwrap().kind, RelationKind::OneToOne);
+    let test = migrate_models(&[<book::Book as orm::Model>::META, meta]).await;
+    let db = test.db();
+    let mut book = book::Book {
+        id: 0,
+        title: "Dune".to_owned(),
+        pages: None,
+        views: 0,
+        price: None,
+        in_stock: true,
+    };
+    book.save(db).await.unwrap();
+    db.raw_execute(
+        "INSERT INTO editions (book_id) VALUES (?)",
+        vec![book.id.to_value()],
+    )
+    .await
+    .unwrap();
+
+    let mut edition = Edition::objects(db)
+        .get(Edition::book.eq(book.id))
+        .await
+        .unwrap();
+    assert_eq!(edition.status, Some(EditionStatus::Draft));
+    assert_eq!(edition.title, "Reader's \"pick\"=yes");
+    assert_eq!(edition.copies, -1);
+    assert!(edition.listed);
+    let rate = -1.000_000_000_000_000_2e-1_f64;
+    assert_eq!(edition.rate.unwrap().to_bits(), rate.to_bits());
+    assert_eq!(edition.fetch_book(db).await.unwrap().id, book.id);
+    assert!(edition.fetch_companion(db).await.unwrap().is_none());
+
+    edition.status = Some(EditionStatus::Published);
+    edition.companion = Some(OneToOne::new(book.id));
+    edition.save(db).await.unwrap();
+    let mut edition = Edition::objects(db)
+        .get(Edition::status.eq(EditionStatus::Published))
+        .await
+        .unwrap();
+    assert_eq!(
+        edition.fetch_companion(db).await.unwrap().unwrap().id,
+        book.id
+    );
+    edition.status = None;
+    edition.save(db).await.unwrap();
+    edition.refresh(db).await.unwrap();
+    assert_eq!(edition.status, None);
+    let unknown = Value::Text("Unknown".to_owned());
+    assert!(EditionStatus::from_value(unknown).is_err());
 }
 
 #[tokio::test]

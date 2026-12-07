@@ -327,6 +327,7 @@ fn default_sql(field: &FieldState, default: &DbDefault) -> String {
     let literal = match default {
         DbDefault::Now => return "CURRENT_TIMESTAMP(6)".to_owned(),
         DbDefault::Int(i) => return i.to_string(),
+        DbDefault::Float(f) => return format!("{f:?}"),
         DbDefault::Bool(true) => return "TRUE".to_owned(),
         DbDefault::Bool(false) => return "FALSE".to_owned(),
         DbDefault::Text(s) => quote_string(s),

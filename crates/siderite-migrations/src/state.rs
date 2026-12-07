@@ -157,6 +157,8 @@ pub enum DbDefault {
     Now,
     /// A literal integer.
     Int(i64),
+    /// A finite floating-point literal.
+    Float(f64),
     /// A literal boolean.
     Bool(bool),
     /// A literal string.
@@ -168,6 +170,7 @@ impl From<OrmDbDefault> for DbDefault {
         match value {
             OrmDbDefault::Now => Self::Now,
             OrmDbDefault::Int(i) => Self::Int(i),
+            OrmDbDefault::Float(f) => Self::Float(f),
             OrmDbDefault::Bool(b) => Self::Bool(b),
             OrmDbDefault::Text(s) => Self::Text(s.to_owned()),
         }

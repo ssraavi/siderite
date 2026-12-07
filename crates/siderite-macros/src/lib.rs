@@ -243,7 +243,7 @@ pub fn model_hooks(args: TokenStream, item: TokenStream) -> TokenStream {
 /// * `unique`, `index`: constraint and single-column index.
 /// * `column = "name"`: column name (default: the field name, or
 ///   `{field}_id` for relations).
-/// * `db_default = <int | bool | "text">`: server-side default.
+/// * `db_default = <int | float | bool | "text">`: server-side default.
 /// * `auto_now_add` / `auto_now`: `DbDefault::Now` at insert / refresh on
 ///   every save (the queryset layer fills the value; the derive only emits
 ///   metadata).

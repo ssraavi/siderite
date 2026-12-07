@@ -38,7 +38,7 @@ pub(crate) fn parse(words: &[String]) -> Result<TestOptions, CliError> {
     let (kind, rest) = words.split_first().ok_or_else(usage)?;
     match kind.as_str() {
         "route" => route::parse(rest).map(TestOptions::Route),
-        "resource" => model::parse(rest).map(TestOptions::Resource),
+        "resource" => model::parse_resource(rest).map(TestOptions::Resource),
         _ => Err(usage()),
     }
 }
@@ -103,10 +103,10 @@ async fn {name}_is_documented() {{
 
 /// A JSON literal of the field's type, the same on every run.
 fn sample(field: &FieldSpec) -> &'static str {
-    match field.ty {
-        "String" => "\"example\"",
-        "bool" => "true",
-        "f64" => "1.5",
+    match field.scalar_type() {
+        Some("String") => "\"example\"",
+        Some("bool") => "true",
+        Some("f64") => "1.5",
         _ => "7",
     }
 }

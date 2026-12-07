@@ -1,57 +1,13 @@
-//! `siderite generate model NAME [FIELD:TYPE]... [--table TABLE]`: one
-//! model.
-//!
-//! The model has an auto-assigned `i64` primary key named `id` and the
-//! given scalar fields. The type set is deliberately small: `i32`, `i64`,
-//! `f64`, `bool` and `String`, each nullable with a `?` suffix
-//! (`Option<T>`). Those map to columns on every SQL backend and need no
-//! extra dependency; dates, UUIDs and decimals are left to hand-written
-//! code until the generator covers their dependencies. Registering the
-//! model is printed, not written.
+//! Generate a model with an auto-assigned `i64` primary key and typed fields.
+
+mod field;
+
+pub(crate) use field::FieldSpec;
 
 use super::ident::{pascal, snake_name};
 use crate::error::CliError;
+use std::fmt::Write;
 use std::path::Path;
-
-/// Rust types a generated field may have.
-const TYPES: &[&str] = &["i32", "i64", "f64", "bool", "String"];
-
-/// Field names the `Model` traits use as associated items; a field
-/// constant of that name would hide them.
-const RESERVED: &[&str] = &[
-    "id",
-    "objects",
-    "pk",
-    "set_pk",
-    "from_row",
-    "to_values",
-    "is_unsaved",
-    "save",
-    "delete",
-    "refresh",
-];
-
-/// One generated field.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FieldSpec {
-    /// Field and column name.
-    pub name: String,
-    /// One of [`TYPES`].
-    pub ty: &'static str,
-    /// `Option<T>`, a nullable column.
-    pub nullable: bool,
-}
-
-impl FieldSpec {
-    /// The Rust type of the field.
-    pub(crate) fn rust_type(&self) -> String {
-        if self.nullable {
-            format!("Option<{}>", self.ty)
-        } else {
-            self.ty.to_owned()
-        }
-    }
-}
 
 /// Parsed `generate model` arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,78 +20,67 @@ pub(crate) struct ModelOptions {
     pub fields: Vec<FieldSpec>,
 }
 
-const USAGE: &str = "usage: generate model NAME [FIELD:TYPE[?]]... \
-     [--table TABLE] [--dry-run]\n       TYPE is i32, i64, f64, bool or \
-     String; `?` makes it nullable";
+pub(crate) const USAGE: &str = concat!(
+    "generate model NAME [FIELD:TYPE[?][=DEFAULT]]... ",
+    "[--table TABLE] [--dry-run]"
+);
+
+type Parsed = Result<ModelOptions, CliError>;
 
 /// Parse the words after `generate model`.
-///
-/// Errors:
-///   A usage error for a bad name, table, field or type.
-pub(crate) fn parse(words: &[String]) -> Result<ModelOptions, CliError> {
-    let mut name = None;
+pub(crate) fn parse(words: &[String]) -> Parsed {
+    parse_options(words, true)
+}
+
+/// Resources use scalar fields in their HTTP bodies and test fixtures.
+pub(crate) fn parse_resource(words: &[String]) -> Parsed {
+    parse_options(words, false)
+}
+
+fn parse_options(words: &[String], extended: bool) -> Parsed {
+    let usage = if extended {
+        USAGE
+    } else {
+        "generate resource NAME [FIELD:TYPE[?]]... [--table TABLE] [--dry-run]"
+    };
+    let mut name: Option<String> = None;
     let mut table = None;
     let mut fields: Vec<FieldSpec> = Vec::new();
     let mut args = words.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--table" => table = args.next().cloned(),
+            "--table" => {
+                let Some(value) = args.next() else {
+                    return Err(CliError::usage("expected a table name"));
+                };
+                table = Some(value.clone());
+            }
             flag if flag.starts_with("--table=") => {
                 table = Some(flag["--table=".len()..].to_owned());
             }
             flag if flag.starts_with('-') => {
-                let msg = format!("unexpected flag `{flag}`; {USAGE}");
+                let msg = format!("unexpected flag `{flag}`; {usage}");
                 return Err(CliError::usage(msg));
             }
-            word if name.is_none() => name = Some(word.to_owned()),
             spec => {
-                let field = field(spec)?;
-                if fields.iter().any(|f| f.name == field.name) {
-                    let msg = format!("field `{}` is given twice", field.name);
-                    return Err(CliError::usage(msg));
+                if let Some(model) = name.as_deref() {
+                    let field = FieldSpec::parse(spec, model, extended)?;
+                    field.check_conflicts(&fields)?;
+                    fields.push(field);
+                } else {
+                    snake_name("model", spec)?;
+                    name = Some(spec.to_owned());
                 }
-                fields.push(field);
             }
         }
     }
-    let name = name.ok_or_else(|| CliError::usage(USAGE))?;
-    snake_name("model", &name)?;
+    let name = name.ok_or_else(|| CliError::usage(format!("usage: {usage}")))?;
     let table = table.unwrap_or_else(|| name.clone());
     snake_name("table", &table)?;
     Ok(ModelOptions {
         name,
         table,
         fields,
-    })
-}
-
-/// `name:Type` or `name:Type?`.
-fn field(spec: &str) -> Result<FieldSpec, CliError> {
-    let Some((name, ty)) = spec.split_once(':') else {
-        let msg = format!("`{spec}` is not FIELD:TYPE; {USAGE}");
-        return Err(CliError::usage(msg));
-    };
-    snake_name("field", name)?;
-    if RESERVED.contains(&name) {
-        return Err(CliError::usage(format!(
-            "field name `{name}` is reserved (`id` is the primary key; the \
-             others are model methods)"
-        )));
-    }
-    let (ty, nullable) = match ty.strip_suffix('?') {
-        Some(inner) => (inner, true),
-        None => (ty, false),
-    };
-    let Some(ty) = TYPES.iter().copied().find(|t| *t == ty) else {
-        return Err(CliError::usage(format!(
-            "type `{ty}` is not supported by the generator; use {}",
-            TYPES.join(", ")
-        )));
-    };
-    Ok(FieldSpec {
-        name: name.to_owned(),
-        ty,
-        nullable,
     })
 }
 
@@ -148,22 +93,35 @@ pub(crate) fn file(options: &ModelOptions) -> String {
 pub(crate) fn render(options: &ModelOptions) -> String {
     let ModelOptions { name, table, .. } = options;
     let ty = pascal(name);
+    let mut enums = String::new();
     let mut fields = String::new();
-    for f in &options.fields {
-        let rust = f.rust_type();
-        let note = if f.nullable { "; `None` is `NULL`" } else { "" };
-        fields.push_str(&format!(
-            "    /// The `{}` column{note}.\n    pub {}: {rust},\n",
-            f.name, f.name
-        ));
+    for field in &options.fields {
+        field.render_enum(&mut enums);
+        let rust = field.rust_type();
+        let column = field.column();
+        let note = if field.nullable {
+            "; `None` is `NULL`"
+        } else {
+            ""
+        };
+        let _ = writeln!(fields, "    /// The `{column}` column{note}.");
+        if let Some(default) = &field.db_default {
+            let _ = writeln!(fields, "    #[field(db_default = {default})]");
+        }
+        let _ = writeln!(fields, "    pub {}: {rust},", field.name);
     }
+    let imports = if enums.is_empty() {
+        ""
+    } else {
+        "use std::{result, string};\n"
+    };
     format!(
         "\
 //! The `{ty}` model (table `{table}`).
 
 use siderite::prelude::*;
-
-/// A row of `{table}`.
+{imports}
+{enums}/// A row of `{table}`.
 #[derive(Debug, Clone, Model)]
 #[model(table = \"{table}\", ordering = [\"id\"])]
 pub struct {ty} {{

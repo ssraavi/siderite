@@ -75,6 +75,27 @@ fn postgres_types_and_now_default() {
 }
 
 #[test]
+fn floating_point_defaults_render_in_all_sql_dialects() {
+    use siderite_migrations::state::DbDefault;
+
+    let mut state = ProjectState::from_metas(&[author_meta()]);
+    let model = state.models.get_mut("Author").unwrap();
+    let mut rate = FieldState::new("rate", "rate", SqlType::Double);
+    rate.default = Some(DbDefault::Float(-1.25e-10));
+    model.fields.push(rate);
+    let from = ProjectState::new();
+    let ops = siderite_migrations::diff(&from, &state).unwrap();
+    for kind in [
+        BackendKind::Sqlite,
+        BackendKind::Postgres,
+        BackendKind::MySql,
+    ] {
+        let sql = schema_editor::statements(kind, &from, &ops).unwrap();
+        assert!(sql.iter().any(|stmt| stmt.contains("DEFAULT -1.25e-10")));
+    }
+}
+
+#[test]
 fn sqlite_now_default_is_strftime() {
     let to = ProjectState::from_metas(&[post_meta(), tag_meta()]);
     let ops = siderite_migrations::diff(&ProjectState::new(), &to).unwrap();

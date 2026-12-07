@@ -65,6 +65,8 @@ pub enum DbDefault {
     Now,
     /// A literal SQL-neutral value.
     Int(i64),
+    /// A finite floating-point literal.
+    Float(f64),
     /// A literal boolean.
     Bool(bool),
     /// A literal string.

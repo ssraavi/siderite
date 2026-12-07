@@ -631,6 +631,7 @@ fn default_update(table: &str, field: &FieldState) -> Res<Option<Step>> {
             ));
         }
         DbDefault::Int(value) => doc! { "$literal": *value }.into(),
+        DbDefault::Float(value) => doc! { "$literal": *value }.into(),
         DbDefault::Bool(value) => doc! { "$literal": *value }.into(),
         DbDefault::Text(value) => doc! { "$literal": value }.into(),
     };

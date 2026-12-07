@@ -276,8 +276,8 @@ pub const COMMANDS: &[Command] = &[
         ..cmd(
             "generate model",
             Group::App,
-            "generate model NAME [FIELD:TYPE]... [--table T] [--dry-run]",
-            "Write a model (src/models/NAME.rs)",
+            crate::generate::model::USAGE,
+            "Write models with relations, defaults, enums",
         )
     },
     Command {

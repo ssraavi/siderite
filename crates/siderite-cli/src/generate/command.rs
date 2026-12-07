@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: generate route NAME [--path /URL] \
      [--dry-run]\n       \
-     generate model NAME [FIELD:TYPE[?]]... [--table TABLE] [--dry-run]\n  \
+     generate model NAME [FIELD:TYPE[?][=DEFAULT]]... \
+     [--table TABLE] [--dry-run]\n  \
           generate resource NAME [FIELD:TYPE[?]]... [--table TABLE]\n  \
           generate test route|resource NAME ...\n       \
           generate ci [--update] [--dry-run]";
@@ -96,7 +97,7 @@ fn generate(kind: &str, words: &[String], dir: &Path) -> Generated {
             })
         }
         "resource" => {
-            let options = model::parse(words)?;
+            let options = model::parse_resource(words)?;
             let files = vec![
                 (model::file(&options), model::render(&options)),
                 (resource::file(&options), resource::render(&options)),

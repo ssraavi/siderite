@@ -187,9 +187,54 @@ mod model_generator {
             &["book", "a:i32", "a:i64"],
             &["book", "Title:String"],
             &["book", "--table", "Books"],
+            &["book", "--table"],
             &["book", "--force"],
         ] {
             assert!(parse(&words(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn extended_model_output_is_the_compiled_golden_file() {
+        let options = parse(&words(&[
+            "edition",
+            "book:ForeignKey<book>",
+            "companion:OneToOne<crate::models::book::Book>?",
+            "status:Enum<Draft,Published>?=Draft",
+            "title:String=Reader's \"pick\"=yes",
+            "copies:i32=-1",
+            "listed:bool=true",
+            "rate:f64?=-1.0000000000000002e-1",
+            "--table=editions",
+        ]))
+        .unwrap();
+        let golden = include_str!("../../tests/generated/model_edition.rs");
+        assert_eq!(crate::generate::rustfmt(&render(&options)), golden);
+    }
+
+    #[test]
+    fn invalid_extended_fields_are_rejected() {
+        for bad in [
+            &["edition", "book:ForeignKey<>"][..],
+            &["edition", "book:ForeignKey<crate::models::>"],
+            &["edition", "book:ForeignKey<book", "book_id:i64"],
+            &["edition", "book:ForeignKey<book>", "book_id:i64"],
+            &["edition", "fetch_book:String", "book:ForeignKey<book>"],
+            &["edition", "book:ForeignKey<book>=1"],
+            &["edition", "status:Enum<>"],
+            &["edition", "status:Enum<Draft,Draft>"],
+            &["edition", "status:Enum<Draft,Self>"],
+            &["edition", "status:Enum<Draft>=Missing"],
+            &["edition", "status_2:Enum<Draft>", "status2:Enum<Published>"],
+            &["edition", "copies:i32=2147483648"],
+            &["edition", "listed:bool=yes"],
+            &["edition", "price:f64=NaN"],
+            &["edition", "price:f64=inf"],
+            &["edition", "price:f64=1e999"],
+            &["edition", "price:f64=1.5 + 1.0"],
+        ] {
+            let err = parse(&words(bad)).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{bad:?}");
         }
     }
 
@@ -213,7 +258,7 @@ mod model_generator {
 
 mod resource_generator {
     use crate::fixtures::ScratchDir;
-    use crate::generate::model::{self, parse};
+    use crate::generate::model::{self, parse_resource};
     use crate::generate::resource::{file, instructions, render};
 
     fn options() -> model::ModelOptions {
@@ -228,7 +273,20 @@ mod resource_generator {
             "books",
         ];
         let words = spec.iter().map(|a| (*a).to_owned());
-        parse(&words.collect::<Vec<_>>()).unwrap()
+        parse_resource(&words.collect::<Vec<_>>()).unwrap()
+    }
+
+    #[test]
+    fn resource_fields_still_use_the_scalar_grammar() {
+        for field in [
+            "book:ForeignKey<book>",
+            "status:Enum<Draft,Published>",
+            "title:String=Untitled",
+        ] {
+            let args = ["resource", "edition", field].map(str::to_owned);
+            assert!(parse_resource(&args[1..]).is_err());
+            assert!(super::test::parse(&args).is_err());
+        }
     }
 
     #[test]

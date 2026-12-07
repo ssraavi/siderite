@@ -54,7 +54,7 @@ column metadata. Unknown keys are compile errors.
 | `auto` | Database-generated integer primary key (`i16`, `i32`, `i64`). A model is unsaved while the key equals its default. A primary key without `auto` is never unsaved |
 | `unique`, `index` | Constraint and single-column index |
 | `column = "name"` | Column name. Default: the field name, or `{field}_id` for relations |
-| `db_default = 7 \| true \| "text"` | Server-side default |
+| `db_default = 7 \| 1.25 \| true \| "text"` | Server-side default |
 | `auto_now_add`, `auto_now` | `DbDefault::Now` at insert, and refresh on every save |
 | `on_delete = "cascade" \| "protect" \| "set_null" \| "set_default" \| "do_nothing"` | Relations only. Default: `cascade`. `set_null` requires `Option<ForeignKey<..>>` |
 | `related_name = ".."` | Reverse accessor on the target |

@@ -287,6 +287,7 @@ fn default_sql(kind: BackendKind, default: &DbDefault) -> String {
             _ => "CURRENT_TIMESTAMP".to_owned(),
         },
         DbDefault::Int(i) => i.to_string(),
+        DbDefault::Float(f) => format!("{f:?}"),
         DbDefault::Bool(true) => match kind {
             BackendKind::Sqlite => "1".to_owned(),
             _ => "TRUE".to_owned(),

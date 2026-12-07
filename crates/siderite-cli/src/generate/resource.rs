@@ -39,9 +39,9 @@ const NOT_EMPTY: &str = "#[field(min_length = 1)]";
 fn body_fields(fields: &[FieldSpec]) -> String {
     let mut out = String::new();
     for f in fields {
-        let (doc, attr) = match (f.nullable, f.ty) {
+        let (doc, attr) = match (f.nullable, f.scalar_type()) {
             (true, _) => ("; may be omitted or `null`", "#[serde(default)]"),
-            (false, "String") => ("; must not be empty", NOT_EMPTY),
+            (false, Some("String")) => ("; must not be empty", NOT_EMPTY),
             (false, _) => ("", ""),
         };
         let _ = writeln!(out, "    /// `{}`{doc}.", f.name);
@@ -63,7 +63,7 @@ fn patch_fields(fields: &[FieldSpec]) -> String {
             "; `null` is rejected"
         };
         let _ = writeln!(out, "    /// New `{}`, when present{doc}.", f.name);
-        if !f.nullable && f.ty == "String" {
+        if !f.nullable && f.scalar_type() == Some("String") {
             let _ = writeln!(out, "    {NOT_EMPTY}");
         }
         let _ = writeln!(out, "    #[serde(default)]");

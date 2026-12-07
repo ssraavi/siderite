@@ -9,6 +9,8 @@ use syn::{Expr, ExprLit, ExprUnary, Lit, LitStr, UnOp};
 pub enum DbDefaultSpec {
     /// Integer literal (negative allowed).
     Int(i64),
+    /// Finite floating-point literal (negative allowed).
+    Float(f64),
     /// `true` / `false`.
     Bool(bool),
     /// String literal.
@@ -20,7 +22,7 @@ impl DbDefaultSpec {
         let bad = || {
             syn::Error::new_spanned(
                 &expr,
-                "`db_default` expects an integer, boolean or string literal",
+                "`db_default` expects a number, boolean or string literal",
             )
         };
         let (negative, inner) = match &expr {
@@ -41,6 +43,16 @@ impl DbDefaultSpec {
                 i64::try_from(value)
                     .map(Self::Int)
                     .map_err(|_| syn::Error::new_spanned(&expr, "integer does not fit in 64 bits"))
+            }
+            Lit::Float(float) => {
+                let value: f64 = float.base10_parse()?;
+                if !value.is_finite() {
+                    return Err(syn::Error::new_spanned(
+                        &expr,
+                        "`db_default` requires a finite float",
+                    ));
+                }
+                Ok(Self::Float(if negative { -value } else { value }))
             }
             Lit::Bool(b) if !negative => Ok(Self::Bool(b.value)),
             Lit::Str(s) if !negative => Ok(Self::Text(s.clone())),

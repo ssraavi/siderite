@@ -71,6 +71,8 @@ async fn schema_operations_round_trip() {
     code.default = Some(DbDefault::Text("42".into()));
     let mut number = FieldState::new("code", "code", SqlType::Integer);
     number.default = Some(DbDefault::Int(42));
+    let mut rate = FieldState::new("rate", "rate", SqlType::Double);
+    rate.default = Some(DbDefault::Float(-1.25));
     let migrations = vec![
         initial(),
         make(
@@ -85,6 +87,10 @@ async fn schema_operations_round_trip() {
                     model: "Person".into(),
                     name: "code".into(),
                     field: number,
+                },
+                Operation::AddField {
+                    model: "Person".into(),
+                    field: rate,
                 },
                 Operation::RenameField {
                     model: "Person".into(),
@@ -192,6 +198,7 @@ async fn schema_operations_round_trip() {
     let row = rows(&db, "customers").await.remove(0);
     assert_eq!(row.get_str("full_name").unwrap(), "Ada");
     assert_eq!(row.get_i64("code").unwrap(), 42);
+    assert_eq!(row.get("rate"), Some(&Bson::Double(-1.25)));
     assert!(!row.contains_key("name"));
     let counters = rows(&db, "siderite_counters").await;
     assert_eq!(counters[0].get_str("_id").unwrap(), "customers");
@@ -218,6 +225,7 @@ async fn schema_operations_round_trip() {
     let row = rows(&db, "people").await.remove(0);
     assert_eq!(row.get_str("name").unwrap(), "Ada");
     assert!(!row.contains_key("code"));
+    assert!(!row.contains_key("rate"));
     assert_eq!(
         migrator
             .rollback(None, Some(1), false)

@@ -179,7 +179,9 @@ build and stops the app. This restarts the process; it is not hot reload.
 ```bash
 siderite generate route items             # src/routes/items.rs
 siderite generate route items --dry-run   # show it only
-siderite generate model book title:String pages:i32? --table books
+siderite generate model book title:String 'pages:i32?' --table books
+siderite generate model edition 'book:ForeignKey<book>' \
+  'status:Enum<Draft,Published>?=Draft' 'title:String=Untitled edition' price:f64=9.95
 siderite generate resource book title:String --table books
 siderite generate test resource book title:String --table books
 ```
@@ -188,9 +190,17 @@ A generated route module has one documented handler (`GET /items`,
 operation ID `items_index`), its response type and a `routes()` function.
 siderite never edits your existing code; it prints the two lines that
 register the module. A generated model has an `id` primary key and
-fields of type `i32`, `i64`, `f64`, `bool` or `String` (`?` for nullable);
-register its `META` with `AppCli::models`, then run `makemigrations`.
-`generate resource` adds a paged list (ordered by `id`, at most 100 per
+accepts scalar fields (`i32`, `i64`, `f64`, `bool`, or `String`), relations
+(`ForeignKey<Target>` and `OneToOne<Target>`), and text-backed Rust enums
+(`Enum<First,Second>`). Append `?` for a nullable field. A relation target can be
+a snake_case sibling module such as `book` or an explicit type path such as
+`crate::models::book::Book`. Append `=DEFAULT` to set a database default on a
+scalar or enum field. Use an integer, finite `f64` (decimal or scientific
+notation), boolean, literal string, or declared enum variant according to the
+field type. Register the model and its relation
+targets with `AppCli::models`, then run `makemigrations`.
+
+`generate resource` uses scalar fields with optional `?` and adds a paged list (ordered by `id`, at most 100 per
 page, always two queries), create, get, replace (`PUT`), partial update
 (`PATCH`: absent fields stay, `null` clears nullable ones) and delete
 handlers with validated bodies, 404s for missing rows and an `id` that
