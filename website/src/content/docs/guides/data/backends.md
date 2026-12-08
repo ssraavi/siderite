@@ -37,10 +37,32 @@ let db = Db::new(NativeSqliteBackend::connect("sqlite::memory:").await?);
 the URL scheme names (`sqlite:`, `postgres://`, `mysql://`), served by the
 fastest driver the build has: native SQLite when `sqlite-native` is on.
 The CLI uses it. Errors name the scheme only, never the URL. Raw SQL is
-passed through as written, so its placeholders must suit the backend.
+passed through as written, so its placeholders must suit the backend
+(`?` on SQLite and MySQL, `$1` on PostgreSQL).
 
 ```rust
 let db = siderite_backends::any::connect(&std::env::var("DATABASE_URL")?).await?;
+```
+
+`connect_with` can rewrite those raw placeholders, so the same text runs
+on whichever engine the URL names. It is off by default: a bare `?` is
+also PostgreSQL's JSON exists operator. With the flag on, bare `?` and
+`$n` are both accepted. Strings, comments, identifiers and dollar
+quotes are left alone. On PostgreSQL, `@?`, `?|` and `?&` stay
+operators. A statement that already mixes `$n` with
+a bare `?` is left unchanged on PostgreSQL and rejected on the other
+two. Use `jsonb_exists(json, text)` when the exists check itself has to
+be portable. QuerySet plans and `sql!` already compile per dialect and
+do not need the flag.
+
+```rust
+use siderite_backends::any::{AnyOptions, connect_with};
+
+let db = connect_with(
+    &std::env::var("DATABASE_URL")?,
+    AnyOptions { rewrite_placeholders: true },
+).await?;
+let rows = db.raw_sql("SELECT * FROM todos WHERE id = ?", params![id]).await?;
 ```
 
 ### Native SQLite

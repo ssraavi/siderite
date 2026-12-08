@@ -1,3 +1,5 @@
+// Rust 1.99 can overflow its query depth while checking this binary.
+#![recursion_limit = "256"]
 //! Minimal siderite application.
 
 use siderite::prelude::*;

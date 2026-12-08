@@ -11,12 +11,28 @@
 //! | `mongodb://`, `mongodb+srv://` | `MongoBackend` | `mongodb` |
 //!
 //! Every backend still compiles plans for its own dialect, so a
-//! [`QuerySet`](siderite_orm::QuerySet) runs unchanged on any of them. Raw
-//! SQL is passed through as written: placeholders are not rewritten (`?` is
-//! also a PostgreSQL JSON operator).
+//! [`QuerySet`](siderite_orm::QuerySet) runs unchanged on any of them.
+//! Raw SQL is passed through as written. `?` is also a PostgreSQL JSON
+//! operator, so placeholders are rewritten only when
+//! [`AnyOptions::rewrite_placeholders`] is set.
+//!
+//! With that flag, a raw statement may use bare `?` or `$n`. PostgreSQL
+//! receives `$1`, `$2`, ... and SQLite and MySQL receive `?`, with binds
+//! reordered to match `$n`. Strings, comments, identifiers and dollar
+//! quotes are left alone. On PostgreSQL, `@?`, `?|` and `?&` stay
+//! operators. A statement that
+//! already mixes `$n` with a bare `?` is left unchanged on PostgreSQL
+//! and rejected on SQLite and MySQL. Plans and scripts are never
+//! rewritten, and [`sql!`](siderite_orm::typed::DialectQuery) does not
+//! need the flag.
 //!
 //! Error messages name the scheme only, never the URL, which may hold a
 //! password.
+
+mod rewrite;
+mod wrap;
+
+type Opened = Result<Db, AnyError>;
 
 use siderite_orm::typed::Introspect;
 use siderite_orm::{Backend, BackendError, BackendKind, Db};
@@ -118,7 +134,19 @@ pub fn backend_kind(url: &str) -> Option<BackendKind> {
     }
 }
 
+/// Options for [`connect_with`] and [`connect_backend_with`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AnyOptions {
+    /// Rewrite raw-SQL `?` and `$n` to the connected dialect.
+    ///
+    /// Off by default. See the module docs for what is and is not
+    /// rewritten. Compiled plans and scripts are never scanned.
+    pub rewrite_placeholders: bool,
+}
+
 /// Connect the backend `url` names.
+///
+/// Raw SQL is not rewritten. Use [`connect_backend_with`] to opt in.
 ///
 /// Args:
 ///     url: `sqlite:`, `postgres://` or `mysql://` URL.
@@ -130,6 +158,40 @@ pub fn backend_kind(url: &str) -> Option<BackendKind> {
 /// [`AnyError`]: no or unknown scheme, a backend this build lacks, or the
 /// backend's connection error.
 pub async fn connect_backend(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
+    connect_backend_with(url, AnyOptions::default()).await
+}
+
+/// [`connect_backend`] with [`AnyOptions`].
+///
+/// Args:
+///     url: `sqlite:`, `postgres://`, `mysql://` or `mongodb://` URL.
+///     options: Placeholder rewriting. Other connection settings stay
+///         on each backend's own options.
+///
+/// Returns:
+///     The backend, shared. With rewriting on, SQLite, PostgreSQL and
+///     MySQL are wrapped. MongoDB is returned as connected.
+///
+/// # Errors
+/// As [`connect_backend`].
+pub async fn connect_backend_with(
+    url: &str,
+    options: AnyOptions,
+) -> Result<Arc<dyn Backend>, AnyError> {
+    let backend = open(url).await?;
+    let sql = matches!(
+        backend.capabilities().kind,
+        BackendKind::Sqlite | BackendKind::Postgres | BackendKind::MySql
+    );
+    if options.rewrite_placeholders && sql {
+        Ok(wrap::wrap(backend))
+    } else {
+        Ok(backend)
+    }
+}
+
+/// Open `url` with no placeholder rewriting.
+async fn open(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
     let Some(scheme) = url_scheme(url) else {
         return Err(AnyError::NoScheme);
     };
@@ -144,10 +206,27 @@ pub async fn connect_backend(url: &str) -> Result<Arc<dyn Backend>, AnyError> {
 
 /// [`connect_backend`], wrapped in a [`Db`].
 ///
+/// Raw SQL is not rewritten. Use [`connect_with`] to opt in.
+///
 /// # Errors
 /// As [`connect_backend`].
 pub async fn connect(url: &str) -> Result<Db, AnyError> {
-    connect_backend(url).await.map(Db::from_arc)
+    connect_with(url, AnyOptions::default()).await
+}
+
+/// [`connect`] with [`AnyOptions`].
+///
+/// Args:
+///     url: `sqlite:`, `postgres://` or `mysql://` URL.
+///     options: See [`connect_backend_with`].
+///
+/// Returns:
+///     The database handle.
+///
+/// # Errors
+/// As [`connect_backend`].
+pub async fn connect_with(url: &str, options: AnyOptions) -> Opened {
+    connect_backend_with(url, options).await.map(Db::from_arc)
 }
 
 /// A native backend that can describe statements for the SQL macros, for
@@ -287,6 +366,8 @@ async fn mongo(_url: &str) -> Result<Arc<dyn Backend>, AnyError> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
@@ -330,11 +411,97 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn placeholder_rewriting_is_off_by_default() {
+        assert!(!AnyOptions::default().rewrite_placeholders);
+    }
+
     #[cfg(feature = "sqlite-native")]
     #[tokio::test]
     async fn sqlite_urls_connect() -> Result<(), AnyError> {
         let db = connect("sqlite::memory:").await?;
         assert_eq!(db.capabilities().kind, BackendKind::Sqlite);
         Ok(())
+    }
+
+    #[cfg(feature = "sqlite-native")]
+    #[tokio::test]
+    async fn rewritten_raw_sql_accepts_either_placeholder() {
+        use siderite_orm::{OrmError, QueryError, Value, params};
+
+        let db = connect_with("sqlite::memory:", rewriting())
+            .await
+            .unwrap_or_else(|err| panic!("{err}"));
+        let create = concat!(
+            "CREATE TABLE names ",
+            "(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+        );
+        db.execute_script(create).await.unwrap();
+        db.raw_execute(
+            "INSERT INTO names (id, name) VALUES (?, ?)",
+            params![1_i64, "ann"],
+        )
+        .await
+        .unwrap();
+        let swapped = db
+            .raw_sql(
+                "SELECT $2, $1 FROM names WHERE id = $1",
+                params![1_i64, "via-dollar"],
+            )
+            .await
+            .unwrap();
+        assert_eq!(text_at(&swapped, 0), "via-dollar");
+        assert_eq!(text_at(&swapped, 1), "1");
+        let mixed = db
+            .raw_sql("SELECT $1, ?", params![1_i64, 2_i64])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(mixed, OrmError::Query(QueryError::InvalidPlan(_))),
+            "{mixed}"
+        );
+        db.transaction(|tx| async move {
+            tx.raw_execute(
+                "INSERT INTO names (id, name) VALUES ($1, $2)",
+                params![2_i64, "bea"],
+            )
+            .await?;
+            Ok::<(), OrmError>(())
+        })
+        .await
+        .unwrap();
+        let name = db
+            .raw_sql("SELECT name FROM names WHERE id = ?", params![2_i64])
+            .await
+            .unwrap();
+        assert_eq!(text_at(&name, 0), "bea");
+        let mismatch = db
+            .raw_execute(
+                "INSERT INTO names (id, name) VALUES ($1, $2)",
+                params![3_i64],
+            )
+            .await;
+        assert!(mismatch.is_err());
+        let count = db
+            .raw_sql("SELECT COUNT(*) FROM names", vec![])
+            .await
+            .unwrap();
+        assert_eq!(count.scalar(), Some(&Value::Int(2)));
+    }
+
+    #[cfg(feature = "sqlite-native")]
+    fn rewriting() -> AnyOptions {
+        AnyOptions {
+            rewrite_placeholders: true,
+        }
+    }
+
+    #[cfg(feature = "sqlite-native")]
+    fn text_at(result: &siderite_orm::QueryResult, index: usize) -> String {
+        match result.rows[0].column_at(index).map(|(_, value)| value) {
+            Some(siderite_orm::Value::Text(text)) => text.clone(),
+            Some(siderite_orm::Value::Int(n)) => n.to_string(),
+            other => panic!("column {index}: {other:?}"),
+        }
     }
 }

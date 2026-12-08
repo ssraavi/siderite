@@ -149,11 +149,19 @@ native; MySQL native 1.012x vs sqlx 0.923x (unpaired experiments).
   scheme only (never the URL).
 - `AnyOptions`: max connections, acquire timeout, idle timeout, TLS
   settings, init hook; per-backend options override.
-- Raw SQL stays dialect-native (no runtime placeholder rewriting). Reasons:
-  - `?` is a PostgreSQL JSONB operator (`?`, `?|`, `?&`); rewriting it
-    silently changes queries;
-  - rewriting needs a lexer pass per call (strings, comments,
-    dollar quotes), which costs time on every raw query.
+- Raw SQL stays dialect-native unless the caller opts in.
+  `AnyOptions { rewrite_placeholders: true, .. }` rewrites raw `?` and
+  `$n` on `fetch_raw` / `execute_raw` only (including inside a
+  transaction opened from that handle). The flag is off by default,
+  and `connect(url)` does not set it. Reasons it is not always on:
+  - `?` is a PostgreSQL JSONB operator (`?`, `?|`, `?&`, `@?`); rewriting a
+    bare `?` would change queries that use it as an operator;
+  - rewriting needs a lexer pass per raw call (strings, comments,
+    dollar quotes).
+  Compiled plans are never rewritten. On PostgreSQL, `@?`, `?|` and
+  `?&` are not placeholders. A statement that already contains `$n` is left
+  unchanged on PostgreSQL, so a JSON `?` next to a native placeholder
+  still works.
 - Portable raw SQL is provided at compile time instead: `sql!` emits one
   string per enabled dialect from a neutral `:name` placeholder form and
   picks by `BackendKind` at runtime (no parsing at runtime).

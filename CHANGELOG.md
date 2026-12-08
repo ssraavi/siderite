@@ -25,6 +25,15 @@
   `benchmarks/run_benchmarks.py`, and the `mysql_driver_probe` crate.
 
 ### Added
+- **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
+  take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
+  SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.
+  `connect` is unchanged and does not rewrite. QuerySet plans, scripts and
+  `sql!` are not scanned. On PostgreSQL a bare `?` is a placeholder in this
+  mode unless the statement also contains `$n`, while `@?`, `?|` and `?&`
+  stay operators. On SQLite and MySQL a `?` before `||` or `&` is still a
+  placeholder. A `\` inside a standard string is literal on SQLite and
+  PostgreSQL. `jsonb_exists` is the portable exists check.
 - **ORM (MongoDB):** opt-in native read path, feature `mongodb-native` on
   `siderite-backends` (off by default). `MongoBackend::connect_native(url,
   database)` / `connect_native_with(.., NativeOptions)` connect the driver

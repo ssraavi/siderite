@@ -1,3 +1,5 @@
+// Rust 1.99 can overflow its query depth while checking this binary.
+#![recursion_limit = "256"]
 //! Users and analytics on two databases.
 //!
 //! `USERS_DATABASE_URL` (default a SQLite file) and `ANALYTICS_DATABASE_URL`
