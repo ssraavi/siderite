@@ -1,10 +1,10 @@
-error: unknown mode `during`; expected "after" or "before"
+error: unknown mode `during`; expected "after", "before", "wrap" or "plain"
   --> tests/ui/hooks_bad_mode.rs:11:38
    |
 11 |     #[field_validator("name", mode = "during")]
    |                                      ^^^^^^^^
 
-error: unknown mode `later`; expected "after" or "before"
+error: unknown mode `later`; model validators take "after" or "before"
   --> tests/ui/hooks_bad_mode.rs:16:30
    |
 16 |     #[model_validator(mode = "later")]

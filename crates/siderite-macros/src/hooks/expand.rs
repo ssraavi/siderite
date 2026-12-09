@@ -7,6 +7,9 @@ use quote::quote;
 use std::collections::HashSet;
 use syn::{Ident, ImplItem, ItemImpl, LitStr, Type};
 
+/// Generated code.
+type Tokens = TokenStream;
+
 pub fn run(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let mut errors = Errors::default();
     if !args.is_empty() {
@@ -41,6 +44,7 @@ pub fn run(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let self_ty = &imp.self_ty;
     let before_model = methods.before_model(&value, &validation);
     let before_field = methods.before_field(&value, &validation);
+    let prepare_field = methods.prepare_field(&value, &validation);
     let after_fields = methods.after_fields(&validation);
     let after_model = methods.after_model(&validation);
     let computed_fields = methods.computed_fields(&value, &validation);
@@ -54,6 +58,7 @@ pub fn run(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
         impl #impl_generics #validation::ModelHooks for #self_ty #where_clause {
             #before_model
             #before_field
+            #prepare_field
             #after_fields
             #after_model
             #computed_fields
@@ -81,6 +86,8 @@ struct Methods<'a> {
     /// `(rust field, its identifier, validator)`.
     field_before: Vec<(String, Ident, &'a Ident)>,
     field_after: Vec<(LitStr, Ident, &'a Ident)>,
+    /// `wrap` / `plain` validators, at most one per field.
+    field_inner: Vec<(String, Ident, &'a Ident, Mode)>,
     model_after: Vec<&'a Ident>,
     computed: Vec<(&'a str, &'a Type, &'a Ident, &'a Option<String>)>,
     field_serializers: Vec<(String, Ident, &'a Ident)>,
@@ -90,6 +97,7 @@ struct Methods<'a> {
 impl<'a> Methods<'a> {
     fn collect(hooks: &'a [Hook], errors: &mut Errors) -> Self {
         let mut out = Self::default();
+        let mut inner = HashSet::new();
         let mut serialized = HashSet::new();
         let mut computed_keys = HashSet::new();
         for hook in hooks {
@@ -100,18 +108,16 @@ impl<'a> Methods<'a> {
                     method,
                 } => {
                     for lit in fields {
-                        let Some(ident) = field_ident(lit, errors) else {
-                            continue;
-                        };
-                        match mode {
-                            Mode::Before => out.field_before.push((lit.value(), ident, method)),
-                            Mode::After => out.field_after.push((lit.clone(), ident, method)),
-                        }
+                        let seen = &mut inner;
+                        out.field_validator(*mode, lit, method, seen, errors);
                     }
                 }
+                // Parsing only yields `before` or `after` for models.
                 Hook::ModelValidator { mode, method } => match mode {
                     Mode::Before => out.model_before.push(method),
-                    Mode::After => out.model_after.push(method),
+                    Mode::After | Mode::Wrap | Mode::Plain => {
+                        out.model_after.push(method);
+                    }
                 },
                 Hook::Computed {
                     key,
@@ -136,6 +142,37 @@ impl<'a> Methods<'a> {
             }
         }
         out
+    }
+
+    /// Record one field of a `#[field_validator]`; `inner` tracks fields
+    /// that already have a `wrap` or `plain` validator.
+    fn field_validator(
+        &mut self,
+        mode: Mode,
+        lit: &LitStr,
+        method: &'a Ident,
+        inner: &mut HashSet<String>,
+        errors: &mut Errors,
+    ) {
+        let Some(ident) = field_ident(lit, errors) else {
+            return;
+        };
+        let name = lit.value();
+        if mode.is_inner() && !inner.insert(name.clone()) {
+            let message = "only one `wrap` or `plain` validator per field";
+            errors.spanned(lit, message);
+            return;
+        }
+        let entry = (name, ident, method);
+        match mode {
+            Mode::Before => self.field_before.push(entry),
+            Mode::After => {
+                self.field_after.push((lit.clone(), entry.1, method));
+            }
+            Mode::Wrap | Mode::Plain => {
+                self.field_inner.push((entry.0, entry.1, method, mode));
+            }
+        }
     }
 
     fn before_model(&self, value: &TokenStream, v: &TokenStream) -> TokenStream {
@@ -184,6 +221,46 @@ impl<'a> Methods<'a> {
                 match field {
                     #(#arms)*
                     _ => {}
+                }
+            }
+        }
+    }
+
+    fn prepare_field(&self, val: &TokenStream, v: &TokenStream) -> Tokens {
+        if self.field_inner.is_empty() {
+            return TokenStream::new();
+        }
+        let arms = self.field_inner.iter().map(|(name, _, method, mode)| {
+            if *mode == Mode::Plain {
+                return quote!(#name => ctx.check(Self::#method(input)),);
+            }
+            quote! {
+                #name => {
+                    let __result = Self::#method(
+                        input,
+                        &mut #v::hooks::FieldHandler::new(ctx, standard),
+                    );
+                    ctx.check(__result);
+                }
+            }
+        });
+        // Never executed: makes an unknown field name a compile error.
+        let typo_checks = self.field_inner.iter().map(|(_, ident, ..)| {
+            let read = quote!(let _ = &__model.#ident;);
+            quote!(let _ = |__model: &Self| { #read };)
+        });
+        quote! {
+            fn prepare_field(
+                field: &str,
+                input: &mut #val,
+                ctx: &mut #v::ValidationContext,
+                standard: &mut #v::hooks::StandardPrepare<'_>,
+            ) {
+                #(#typo_checks)*
+                <Self as #v::ModelHooks>::before_field(field, input, ctx);
+                match field {
+                    #(#arms)*
+                    _ => standard(input, ctx),
                 }
             }
         }

@@ -36,7 +36,9 @@ exact match.
 | `@field_validator('f', mode='after')` | `#[field_validator("f", mode = "after")]` in `#[model_hooks] impl` | A misspelled field name is a compile error |
 | `@field_validator(mode='before')` | `mode = "before"`, operating on the raw `serde_json::Value` | |
 | `@model_validator(mode='after' / 'before')` | `#[model_validator(mode = ...)]` | |
-| `mode='wrap'`, `mode='plain'` | **Deferred** | |
+| `@field_validator(mode='plain')` | `mode = "plain"`, `fn(&mut Value)` | Replaces coercion and constraints |
+| `@field_validator(mode='wrap')` | `mode = "wrap"`, `fn(&mut Value, &mut FieldHandler)` | `handler.run` / `try_run` |
+| `@model_validator(mode='wrap')` | **Not supported** | Serde builds the typed model |
 | `@computed_field` | `#[computed_field]` | Documented as a `readOnly` schema property |
 | `@field_serializer`, `@model_serializer` | Same names | They run on the Serde output |
 | `Optional[int]` with no default | `Option<i32>` | **Differs:** Pydantic v2 requires the key. siderite follows Serde, so a missing key becomes `None` |

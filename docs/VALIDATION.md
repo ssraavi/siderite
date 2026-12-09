@@ -126,12 +126,34 @@ impl CreateUser {
 Hooks always run in this order:
 
 1. Model before-validators.
-2. For each field, in declaration order: its before-validators, then its type's `prepare`, then its constraints.
+2. For each field, in declaration order: its before-validators, then its type's `prepare` and its constraints (replaced by a `plain` validator, or run inside a `wrap` validator).
 3. Serde deserialization.
 4. Field after-validators, in declaration order.
 5. Model after-validators.
 
 The derives find `#[model_hooks]` without being told, as long as the model type is concrete. A **generic** model such as `Page<T>` with hooks must declare `#[model_config(hooks)]`; without it, hooks on a generic model are not called. Field validators and serializers take `(value: &FieldTy)`. A reusable `#[field(validator = path)]` runs right after the field's own checks, before the `#[model_hooks]` validators. `#[field_validator]` requires `#[derive(Validate)]`.
+
+### `wrap` and `plain` field validators
+
+Like Pydantic's, these validators control a field's standard preparation: its type's `prepare` (coercion and type checks) followed by its `#[field(...)]` constraints. Both run on the raw input, after the field's before-validators. A field can have one of them.
+
+* `mode = "plain"`: `fn(value: &mut Value) -> Result<(), FieldError>` **replaces** the standard preparation, so the type's coercion and the field's constraints do not run. The value it leaves must still deserialize into the field type; if it does not, the request fails with an `invalid` error at the field.
+* `mode = "wrap"`: `fn(value: &mut Value, handler: &mut FieldHandler<'_>) -> Result<(), FieldError>` runs **around** it. `handler.run(value)` runs the standard preparation and records its errors; `handler.try_run(value)` returns them instead, so the validator can recover (for example, by substituting a default) or record them later with `handler.report(errors)`. Coercions are applied to `value` in place, so code after the handler sees the coerced value.
+
+```rust
+#[model_hooks]
+impl Order {
+    #[field_validator("quantity", mode = "wrap")]
+    fn one_if_invalid(value: &mut Value, handler: &mut FieldHandler<'_>) -> Result<(), FieldError> {
+        if handler.try_run(value).is_err() {
+            *value = Value::from(1);
+        }
+        Ok(())
+    }
+}
+```
+
+After-validators and the typed `Validate::validate` still run after deserialization. Model validators support only `before` and `after`: a model's typed value is built by Serde, so there is no inner step to wrap.
 
 ## Serialization: `Dump`
 
@@ -196,5 +218,5 @@ pub struct BookPatch {
 ## Deferred
 
 * `exclude_unset`: this needs to know which fields were explicitly set, which Serde does not record.
-* `wrap` and `plain` validator modes.
+* `wrap` model validators: a model's typed value is built by Serde, so there is no inner step to wrap.
 * MessagePack output (spec §19).

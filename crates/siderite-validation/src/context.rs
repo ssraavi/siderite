@@ -197,6 +197,18 @@ impl ValidationContext {
         self.errors.errors.len()
     }
 
+    /// Remove and return the errors recorded after the first `from`.
+    pub(crate) fn split_errors(&mut self, from: usize) -> ValidationError {
+        ValidationError {
+            errors: self.errors.errors.split_off(from),
+        }
+    }
+
+    /// Record errors whose locations are already complete.
+    pub(crate) fn extend_errors(&mut self, errors: ValidationError) {
+        self.errors.errors.extend(errors.errors);
+    }
+
     /// Take the collected errors, leaving the context empty of errors.
     pub fn take_errors(&mut self) -> ValidationError {
         std::mem::take(&mut self.errors)

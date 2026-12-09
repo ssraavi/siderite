@@ -14,14 +14,18 @@
 //!
 //! # Execution order (deterministic)
 //! 1. `before_model` on the raw object (model `mode = "before"`).
-//! 2. For each field in declaration order: `before_field`, then the field
-//!    type's own `prepare` (coercion, constraints on the raw value).
+//! 2. For each field in declaration order, [`ModelHooks::prepare_field`]:
+//!    `before_field`, then a `plain` validator, a `wrap` validator around
+//!    the field's standard preparation, or that preparation alone (the
+//!    type's `prepare`, then constraints on the raw value).
 //! 3. Deserialization.
 //! 4. Field constraints, then `after_fields` (field `mode = "after"`
 //!    validators, declaration order), then `after_model`.
 
 use crate::context::ValidationContext;
+use crate::context::ValidationContext as Ctx;
 use crate::dump::{DumpError, DumpOptions};
+use crate::error::{ValidationError, ValidationResult};
 use crate::schema::SchemaRegistry;
 use serde_json::{Map, Value};
 use std::marker::PhantomData;
@@ -34,6 +38,29 @@ pub trait ModelHooks {
     /// Field before-validators for the field whose Rust name is `field`,
     /// run on its raw input slot (location already set to the field).
     fn before_field(_field: &str, _input: &mut Value, _ctx: &mut ValidationContext) {}
+
+    /// Prepare one field's raw input slot (location already set).
+    ///
+    /// The default runs [`before_field`](Self::before_field), then
+    /// `standard`: the field type's `prepare` and the field's constraints.
+    /// `#[model_hooks]` overrides it for fields with a `plain` validator
+    /// (which replaces `standard`) or a `wrap` validator (which receives
+    /// `standard` as a [`FieldHandler`]).
+    ///
+    /// Args:
+    ///     field: Rust name of the field.
+    ///     input: The field's raw input value.
+    ///     ctx: Validation context.
+    ///     standard: The field's standard preparation.
+    fn prepare_field(
+        field: &str,
+        input: &mut Value,
+        ctx: &mut ValidationContext,
+        standard: &mut StandardPrepare<'_>,
+    ) {
+        Self::before_field(field, input, ctx);
+        standard(input, ctx);
+    }
 
     /// Field after-validators (each reports at its field's location).
     fn after_fields(&self, _ctx: &mut ValidationContext) {}
@@ -70,6 +97,99 @@ pub trait ModelHooks {
     /// Serialization failures.
     fn serialize_model(&self, value: Value) -> Result<Value, DumpError> {
         Ok(value)
+    }
+}
+
+/// A field's standard preparation: its type's `prepare`, then its
+/// constraints, reporting at the current location.
+pub type StandardPrepare<'a> = dyn FnMut(&mut Value, &mut Ctx) + 'a;
+
+/// The inner validation handed to a `wrap` field validator (Pydantic's
+/// `handler`).
+///
+/// A wrap validator may change the raw value before and after calling the
+/// handler, call it more than once, or recover from its errors:
+///
+/// ```ignore
+/// #[field_validator("count", mode = "wrap")]
+/// fn zero_if_invalid(
+///     value: &mut Value,
+///     handler: &mut FieldHandler<'_>,
+/// ) -> Result<(), FieldError> {
+///     if handler.try_run(value).is_err() {
+///         *value = Value::from(0);
+///     }
+///     Ok(())
+/// }
+/// ```
+pub struct FieldHandler<'a> {
+    ctx: &'a mut Ctx,
+    standard: &'a mut StandardPrepare<'a>,
+}
+
+impl<'a> FieldHandler<'a> {
+    /// Handler running `standard` against `ctx`.
+    ///
+    /// Args:
+    ///     ctx: Validation context, positioned at the field.
+    ///     inner: The field's standard preparation.
+    ///
+    /// Returns:
+    ///     The handler.
+    pub fn new(ctx: &'a mut Ctx, inner: &'a mut StandardPrepare<'a>) -> Self {
+        Self {
+            ctx,
+            standard: inner,
+        }
+    }
+
+    /// Run the standard preparation, recording its errors.
+    ///
+    /// Args:
+    ///     value: The raw value; coercions are applied in place.
+    ///
+    /// Returns:
+    ///     Whether the value passed.
+    pub fn run(&mut self, value: &mut Value) -> bool {
+        let before = self.ctx.error_count();
+        (self.standard)(value, self.ctx);
+        self.ctx.error_count() == before
+    }
+
+    /// Run the standard preparation, returning its errors instead of
+    /// recording them.
+    ///
+    /// Args:
+    ///     value: The raw value; coercions are applied in place.
+    ///
+    /// Returns:
+    ///     `Ok` when the value passed, else the errors, with complete
+    ///     locations.
+    ///
+    /// # Errors
+    /// The errors the standard preparation reported.
+    pub fn try_run(&mut self, value: &mut Value) -> ValidationResult<()> {
+        let before = self.ctx.error_count();
+        (self.standard)(value, self.ctx);
+        if self.ctx.error_count() == before {
+            Ok(())
+        } else {
+            Err(self.ctx.split_errors(before))
+        }
+    }
+
+    /// Record errors returned by [`try_run`](Self::try_run), for example
+    /// after deciding not to recover.
+    ///
+    /// Args:
+    ///     errors: Errors with complete locations.
+    pub fn report(&mut self, errors: ValidationError) {
+        self.ctx.extend_errors(errors);
+    }
+
+    /// The validation context (configuration and user data).
+    pub fn context(&self) -> &Ctx {
+        self.ctx
     }
 }
 
@@ -123,6 +243,13 @@ probe_traits! {
     fn before_model(input: &mut Value, ctx: &mut ValidationContext) => |input, ctx| ();
     /// Probe for [`ModelHooks::before_field`].
     fn before_field(field: &str, input: &mut Value, ctx: &mut ValidationContext) => |field, input, ctx| ();
+    /// Probe for [`ModelHooks::prepare_field`].
+    fn prepare_field(
+        field: &str,
+        input: &mut Value,
+        ctx: &mut Ctx,
+        standard: &mut StandardPrepare<'_>
+    ) => |field, input, ctx, standard| standard(input, ctx);
     /// Probe for [`ModelHooks::after_fields`].
     fn after_fields(model: &T, ctx: &mut ValidationContext) => |model, ctx| ();
     /// Probe for [`ModelHooks::after_model`].
@@ -147,6 +274,15 @@ impl<T: ModelHooks> ViaHooks<T> for &Probe<T> {
     }
     fn before_field(&self, field: &str, input: &mut Value, ctx: &mut ValidationContext) {
         T::before_field(field, input, ctx);
+    }
+    fn prepare_field(
+        &self,
+        field: &str,
+        input: &mut Value,
+        ctx: &mut ValidationContext,
+        standard: &mut StandardPrepare<'_>,
+    ) {
+        T::prepare_field(field, input, ctx, standard);
     }
     fn after_fields(&self, model: &T, ctx: &mut ValidationContext) {
         model.after_fields(ctx);

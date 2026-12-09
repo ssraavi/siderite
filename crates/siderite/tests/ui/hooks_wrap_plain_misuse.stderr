@@ -1,0 +1,17 @@
+error: this hook must have the signature `fn(value: &mut Value, handler: &mut FieldHandler<'_>) -> Result<(), FieldError>`
+  --> tests/ui/hooks_wrap_plain_misuse.rs:17:5
+   |
+17 |     fn wrap(_value: &mut Value) -> Result<(), FieldError> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: unknown mode `wrap`; model validators take "after" or "before"
+  --> tests/ui/hooks_wrap_plain_misuse.rs:21:30
+   |
+21 |     #[model_validator(mode = "wrap")]
+   |                              ^^^^^^
+
+error: only one `wrap` or `plain` validator per field
+  --> tests/ui/hooks_wrap_plain_misuse.rs:16:23
+   |
+16 |     #[field_validator("name", mode = "wrap")]
+   |                       ^^^^^^

@@ -32,7 +32,9 @@ This table maps Pydantic v2 features to their siderite equivalents. Where the be
 | `@field_validator('f', mode='after')` | `#[field_validator("f", mode = "after")]` in `#[model_hooks] impl` | Refers to `self.f` directly, so a misspelled field name is a compile error. |
 | `@field_validator(mode='before')` | `mode = "before"`, operating on the raw `serde_json::Value` | |
 | `@model_validator(mode='after' / 'before')` | `#[model_validator(mode = ...)]` | |
-| `mode='wrap'`, `mode='plain'` | **Deferred** | |
+| `@field_validator(mode='plain')` | `mode = "plain"`, `fn(&mut Value)` | Replaces the type's coercion and the field's constraints; the result must still deserialize. |
+| `@field_validator(mode='wrap')` | `mode = "wrap"`, `fn(&mut Value, &mut FieldHandler)` | `handler.run` / `try_run` stand in for Pydantic's `handler(value)`; the value is coerced in place. |
+| `@model_validator(mode='wrap')` | **Not supported** | The typed model is built by Serde, so there is no inner step to wrap. |
 | `@computed_field` | `#[computed_field]` | Documented as a `readOnly` schema property. |
 | `@field_serializer`, `@model_serializer` | Same names | They run on the Serde output. |
 | `Optional[int]` with no default | `Option<i32>` | **Differs:** Pydantic v2 requires the key to be present (its value may be null). siderite follows Serde, so a missing key becomes `None`. |

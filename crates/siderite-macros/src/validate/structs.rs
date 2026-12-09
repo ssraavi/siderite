@@ -120,7 +120,6 @@ fn prepare_arm(
 ) -> TokenStream {
     let validation = quote!(::siderite::validation);
     let ty = plan.ty;
-    let before_field = hooks.before_field(&plan.rust_name);
     let prepare = if plan.options.strict {
         quote! {
             let __config = #validation::ModelConfig { strict: true, ..*ctx.config() };
@@ -132,20 +131,19 @@ fn prepare_arm(
         quote!(<#ty as #validation::Validate>::prepare(__slot, ctx);)
     };
     let index = Literal::usize_unsuffixed(index);
-    if stmts.is_empty() {
-        quote!(#index => { #before_field #prepare })
+    let standard = if stmts.is_empty() {
+        prepare
     } else {
         quote! {
-            #index => {
-                #before_field
-                let __before = ctx.error_count();
-                #prepare
-                if ctx.error_count() == __before {
-                    #(#stmts)*
-                }
+            let __before = ctx.error_count();
+            #prepare
+            if ctx.error_count() == __before {
+                #(#stmts)*
             }
         }
-    }
+    };
+    let body = hooks.prepare_field(&plan.rust_name, standard);
+    quote!(#index => { #body })
 }
 
 fn validate_stmt(plan: &FieldPlan<'_>) -> TokenStream {

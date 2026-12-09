@@ -45,6 +45,13 @@
   the schema documents the input key as `writeOnly` and the output key as
   `readOnly`. Enum variants reject it, as do output names that collide
   with another field's input or output name.
+- **Validation:** `wrap` and `plain` field validator modes.
+  `#[field_validator("f", mode = "plain")]` replaces the field type's
+  coercion and the field's constraints; `mode = "wrap"` receives a
+  `FieldHandler` whose `run` / `try_run` perform them, so the validator
+  can adjust the value around them or recover from their errors.
+  `ModelHooks` gains `prepare_field`, which defaults to the previous
+  behaviour, so hand-written implementations keep compiling.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.

@@ -178,7 +178,12 @@ pub fn derive_validate(input: TokenStream) -> TokenStream {
 ///   `fn(value: &FieldTy) -> Result<(), FieldError>`, run on the typed value
 ///   at the field's input key; `&String` coerces to `&str`. With
 ///   `mode = "before"`: `fn(value: &mut serde_json::Value)`, run on the raw
-///   slot before the field is coerced. Field names are resolved as real
+///   slot before the field is coerced. `mode = "plain"`:
+///   `fn(value: &mut Value)`, replacing the field type's `prepare` and the
+///   field's constraints. `mode = "wrap"`:
+///   `fn(value: &mut Value, handler: &mut FieldHandler<'_>)`, running
+///   around them (`handler.run` / `try_run`). At most one `wrap` or
+///   `plain` validator per field. Field names are resolved as real
 ///   fields, so a typo is a compile error. Requires `derive(Validate)`.
 /// * `#[model_validator(mode = "after")]`: `fn(&self) -> Result<(), FieldError>`;
 ///   `mode = "before"`: `fn(input: &mut Value) -> Result<(), FieldError>`.

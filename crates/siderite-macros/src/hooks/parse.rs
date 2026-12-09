@@ -22,6 +22,17 @@ pub enum Mode {
     Before,
     /// On the typed value, after deserialization.
     After,
+    /// On the raw input, around the field's standard preparation.
+    Wrap,
+    /// On the raw input, instead of the field's standard preparation.
+    Plain,
+}
+
+impl Mode {
+    /// Whether the mode replaces or surrounds the standard preparation.
+    pub fn is_inner(self) -> bool {
+        matches!(self, Self::Wrap | Self::Plain)
+    }
 }
 
 /// A recognised hook method, in declaration order.
@@ -90,16 +101,30 @@ fn parse_args(attr: &Attribute) -> syn::Result<Args> {
     Ok(out)
 }
 
-fn mode(args: &Args, errors: &mut Errors) -> Mode {
+/// Parse `mode = ".."`; `inner` allows `wrap` and `plain` (field
+/// validators only).
+fn mode(args: &Args, inner: bool, errors: &mut Errors) -> Mode {
     let mut mode = Mode::After;
     for (name, lit) in &args.named {
         if name == "mode" {
-            match lit.value().as_str() {
-                "after" => mode = Mode::After,
-                "before" => mode = Mode::Before,
-                other => errors.spanned(
+            match (lit.value().as_str(), inner) {
+                ("after", _) => mode = Mode::After,
+                ("before", _) => mode = Mode::Before,
+                ("wrap", true) => mode = Mode::Wrap,
+                ("plain", true) => mode = Mode::Plain,
+                (other, true) => errors.spanned(
                     lit,
-                    format!("unknown mode `{other}`; expected \"after\" or \"before\""),
+                    format!(
+                        "unknown mode `{other}`; expected \"after\", \
+                         \"before\", \"wrap\" or \"plain\""
+                    ),
+                ),
+                (other, false) => errors.spanned(
+                    lit,
+                    format!(
+                        "unknown mode `{other}`; model validators take \
+                         \"after\" or \"before\""
+                    ),
                 ),
             }
         } else {
@@ -171,7 +196,7 @@ pub fn recognise(method: &ImplItemFn, errors: &mut Errors) -> Option<Hook> {
     match attr_name.as_str() {
         "field_validator" => {
             only_named(&args, "mode", errors);
-            let mode = mode(&args, errors);
+            let mode = mode(&args, true, errors);
             if args.fields.is_empty() {
                 errors.spanned(attr, "`field_validator` needs at least one field name");
             }
@@ -183,11 +208,19 @@ pub fn recognise(method: &ImplItemFn, errors: &mut Errors) -> Option<Hook> {
                     "fn(value: &FieldType) -> Result<(), FieldError>",
                     errors,
                 ),
-                Mode::Before => expect_shape(
+                Mode::Before | Mode::Plain => expect_shape(
                     method,
                     false,
                     1,
                     "fn(value: &mut Value) -> Result<(), FieldError>",
+                    errors,
+                ),
+                Mode::Wrap => expect_shape(
+                    method,
+                    false,
+                    2,
+                    "fn(value: &mut Value, handler: &mut FieldHandler<'_>) \
+                     -> Result<(), FieldError>",
                     errors,
                 ),
             }
@@ -200,9 +233,9 @@ pub fn recognise(method: &ImplItemFn, errors: &mut Errors) -> Option<Hook> {
         "model_validator" => {
             no_fields(&args, "model_validator", errors);
             only_named(&args, "mode", errors);
-            let mode = mode(&args, errors);
+            let mode = mode(&args, false, errors);
             match mode {
-                Mode::After => {
+                Mode::After | Mode::Wrap | Mode::Plain => {
                     expect_shape(
                         method,
                         true,

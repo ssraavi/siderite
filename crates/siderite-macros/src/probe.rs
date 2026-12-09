@@ -64,9 +64,22 @@ impl Hooks {
         self.statement("before_model", quote!(input, ctx))
     }
 
-    /// `before_field("name", slot, ctx)` statement.
-    pub fn before_field(self, name: &str) -> TokenStream {
-        self.statement("before_field", quote!(#name, __slot, ctx))
+    /// Prepare one field: `body` (statements over `__slot` and `ctx`)
+    /// runs directly without hooks, else through `prepare_field`, which
+    /// adds before, plain and wrap validators.
+    pub fn prepare_field(self, name: &str, body: TokenStream) -> TokenStream {
+        if self == Self::Off {
+            return body;
+        }
+        let value = quote!(::siderite::__private::serde_json::Value);
+        let context = quote!(::siderite::validation::ValidationContext);
+        let args = quote!(#name, __slot, ctx, &mut __standard);
+        let call = self.call("prepare_field", args);
+        quote! {
+            let mut __standard =
+                |__slot: &mut #value, ctx: &mut #context| { #body };
+            #call;
+        }
     }
 
     /// `after_fields(self, ctx)` statement.

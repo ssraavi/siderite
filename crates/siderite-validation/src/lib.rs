@@ -30,7 +30,7 @@ pub use change::Change;
 pub use context::{Extra, InputKind, ModelConfig, ValidationContext};
 pub use dump::{Dump, DumpError, DumpOptions, FieldSet};
 pub use error::{FieldError, LocationItem, ValidationError, ValidationResult};
-pub use hooks::ModelHooks;
+pub use hooks::{FieldHandler, ModelHooks};
 pub use pipeline::{parse_json, parse_value, text_pairs_to_value, validate};
 pub use rules::{
     decimal_digits, email, ge, gt, ip, le, lt, max_length, min_length, multiple_of, pattern, url,

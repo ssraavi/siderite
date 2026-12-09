@@ -10,5 +10,6 @@ mod edge;
 mod fixtures;
 mod hooks;
 mod http_validation;
+mod modes;
 mod openapi;
 mod serialization;

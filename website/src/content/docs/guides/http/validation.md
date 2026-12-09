@@ -126,7 +126,8 @@ Order:
 
 1. Model before-validators.
 2. For each field, in declaration order: before-validators, type `prepare`,
-   constraints.
+   constraints. A `plain` validator replaces `prepare` and the constraints;
+   a `wrap` validator runs around them.
 3. Serde deserialization.
 4. Field after-validators, in declaration order.
 5. Model after-validators.
@@ -136,6 +137,14 @@ The derives find `#[model_hooks]` on concrete types without being told. A
 `#[model_config(hooks)]`. Field validators and serializers take
 `(value: &FieldTy)`. A reusable `#[field(validator = path)]` runs right
 after the field’s own checks, before the `#[model_hooks]` validators.
+
+Field validators also take `mode = "plain"`, `fn(value: &mut Value)`,
+which replaces the type’s coercion and the field’s constraints, and
+`mode = "wrap"`, `fn(value: &mut Value, handler: &mut FieldHandler<'_>)`,
+which runs around them: `handler.run(value)` records the standard errors,
+`handler.try_run(value)` returns them so the validator can recover, and
+`handler.report(errors)` records them later. A field can have one `wrap`
+or `plain` validator. Model validators take only `before` and `after`.
 
 ## Serialization: `Dump`
 
