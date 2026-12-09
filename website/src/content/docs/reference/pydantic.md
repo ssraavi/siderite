@@ -47,7 +47,7 @@ exact match.
 | `EmailStr`, `SecretStr`, `conint`, `constr` | `Email`, `SecretString`, `BoundedI64<..>`, `ConstrainedString<..>` | Newtypes, not factory functions |
 | `HttpUrl`, `AnyUrl`, `IPvAnyAddress`, `UUID4`, `condecimal`, `confloat`, `conlist` | `HttpUrl`, `Url`, `IpAddress`, `Uuid`, `Decimal<D, P>`, `BoundedFloat<B>`, `ConstrainedVec<T, MIN, MAX>` | Float bounds are a bounds type: stable Rust has no `f64` const generics |
 | Error `loc`, `type`, `msg` | `location`, `code`, `message` | Codes follow Pydantic names where one exists |
-| MessagePack serialization | **Deferred** | |
+| MessagePack serialization | `MsgPack<T>` / `MsgPackDump<T>` | Feature `msgpack`; output through `Dump` |
 
 ## See also
 

@@ -19,6 +19,8 @@ pub mod header;
 pub mod health;
 pub mod lifespan;
 pub mod middleware;
+#[cfg(feature = "msgpack")]
+pub mod msgpack;
 pub mod pagination;
 pub mod response;
 pub mod responses;
@@ -52,6 +54,8 @@ pub use middleware::{
     RequestLogging, Timeout, TrustedHosts, TrustedProxies, from_fn,
 };
 pub use middleware::{CsrfOrigin, CsrfOriginError};
+#[cfg(feature = "msgpack")]
+pub use msgpack::{MsgPack, MsgPackDump};
 pub use pagination::{CursorPage, CursorParams, Page, PageParams};
 pub use response::{
     Html, IntoResponse, Json, JsonDump, NoContent, PlainText, Response, WithStatus,

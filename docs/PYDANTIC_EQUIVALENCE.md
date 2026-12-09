@@ -43,4 +43,4 @@ This table maps Pydantic v2 features to their siderite equivalents. Where the be
 | `EmailStr`, `SecretStr`, `conint`, `constr` | `Email`, `SecretString`, `BoundedI64<..>`, `ConstrainedString<..>` | These are newtypes, not factory functions. |
 | `HttpUrl`, `AnyUrl`, `IPvAnyAddress`, `UUID4`, `condecimal`, `confloat`, `conlist` | `HttpUrl`, `Url`, `IpAddress`, `Uuid`, `Decimal<D, P>`, `BoundedFloat<B>`, `ConstrainedVec<T, MIN, MAX>` | Float bounds are given as a bounds type, because stable Rust has no `f64` const generics. |
 | Error `loc`, `type`, `msg` | `location`, `code`, `message` | The codes follow Pydantic's names where one exists, for example `int_parsing`, `missing`, `extra_forbidden`. |
-| MessagePack serialization | **Deferred** | |
+| MessagePack serialization | `MsgPack<T>` / `MsgPackDump<T>` responses, `msgpack::to_msgpack` | Feature `msgpack`. Output goes through `Dump`, like JSON. |

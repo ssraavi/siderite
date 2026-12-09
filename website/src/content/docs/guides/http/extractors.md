@@ -36,6 +36,7 @@ API.
 |---|---|---|
 | `Json<T>` | 200 | JSON through `Dump` (not raw Serde) |
 | `JsonDump<T>` | 200 | JSON with `DumpOptions` (`exclude_none`, field sets, …) |
+| `MsgPack<T>`, `MsgPackDump<T>` | 200 | MessagePack (`application/vnd.msgpack`) through `Dump`; feature `msgpack` |
 | `PlainText<T>` | 200 | `text/plain` |
 | `Html<T>` | 200 | `text/html` |
 | `NoContent` | 204 | empty |

@@ -59,6 +59,13 @@
   Untracked models and values built in code dump every field.
   `model::prepare_object` now returns the present fields as a
   `FieldsSet`, and `DumpOptions` gains the `exclude_unset` field.
+- **Core:** MessagePack responses behind the `msgpack` feature (on
+  `siderite-web` and `siderite-core`). `MsgPack<T>` and `MsgPackDump<T>`
+  serialize through `Dump` like `Json` and `JsonDump` (computed fields,
+  serializers and dump options apply; structs encode as named maps) with
+  `Content-Type: application/vnd.msgpack`, and OpenAPI documents them
+  under that media type. `msgpack::to_msgpack` encodes without a
+  response.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.

@@ -185,6 +185,10 @@ Validation records the fields present in the input (under any accepted name, `nu
 
 Computed fields appear in the OpenAPI schema as `readOnly` properties.
 
+### MessagePack
+
+With the `msgpack` feature, `MsgPack(value)` and `MsgPackDump(value, options)` answer with MessagePack (`application/vnd.msgpack`) instead of JSON. They serialize through `Dump` like `Json` and `JsonDump`, so computed fields, serializers and dump options apply, and structs are encoded as maps keyed by name so the output matches the schema. OpenAPI documents the same schema under the MessagePack media type. `siderite::msgpack::to_msgpack(&value, &options)` encodes without building a response.
+
 Ordinary derived models and containers serialize response JSON directly,
 without allocating an intermediate JSON tree. The encoded body remains
 buffered until serialization succeeds. Hooks and explicit options
@@ -237,4 +241,3 @@ pub struct BookPatch {
 ## Deferred
 
 * `wrap` model validators: a model's typed value is built by Serde, so there is no inner step to wrap.
-* MessagePack output (spec §19).

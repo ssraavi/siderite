@@ -36,6 +36,8 @@ rust_decimal.workspace = true
 [features]
 task-redis = ["siderite-core/task-redis"]
 task-rabbitmq = ["siderite-core/task-rabbitmq"]
+# MessagePack responses: `MsgPack` and `MsgPackDump`.
+msgpack = ["siderite-core/msgpack"]
 # Live checks of `query!` and friends against a database at build time;
 # without them only the offline cache in `.siderite/` is read.
 sql-sqlite = ["siderite-sql-macros/sqlite"]
@@ -47,6 +49,7 @@ futures-util.workspace = true
 siderite-backends.workspace = true
 siderite-testkit.workspace = true
 jsonschema.workspace = true
+rmp-serde.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

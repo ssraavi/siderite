@@ -42,7 +42,7 @@ Source: docs/VALIDATION.md, Deferred; docs/PYDANTIC_EQUIVALENCE.md.
 
 - [x] `exclude_unset`.
 - [x] `wrap` and `plain` validator modes.
-- [ ] MessagePack output.
+- [x] MessagePack output.
 - [x] Different validation and serialization aliases on one field.
 
 ## Reliability and benchmarks
