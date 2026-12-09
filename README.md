@@ -264,6 +264,9 @@ All **66 tasks** in the detailed plans are complete:
 - [Core roadmap: 46 tasks](docs/plans/CLI_AI_ROADMAP.md)
 - [Developer workflow: 20 tasks](docs/plans/DEVELOPER_EXPERIENCE.md)
 
+Open items from every plan and guide are tracked in
+[docs/plans/TODO.md](docs/plans/TODO.md).
+
 Still open:
 
 - [ ] **Distribution:** release tags publish a prebuilt CLI for macOS on
