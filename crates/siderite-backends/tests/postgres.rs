@@ -554,3 +554,12 @@ async fn network_interval_enum_and_opaque_cells() {
     assert_eq!(described.columns[1].kind, Kind::Json);
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit DATABASE_URL and an isolated live service"]
+async fn window_frames() {
+    let t = TestDb::open().await.unwrap();
+    seed(&t.db).await;
+    common::frames::window_frames(&t.db).await;
+    t.cleanup().await;
+}

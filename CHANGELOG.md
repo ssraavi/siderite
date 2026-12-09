@@ -66,6 +66,12 @@
   `Content-Type: application/vnd.msgpack`, and OpenAPI documents them
   under that media type. `msgpack::to_msgpack` encodes without a
   response.
+- **ORM:** window frames. `Window::rows(start, end)` and
+  `Window::range(start, end)` take `FrameBound`s and compile to
+  `ROWS|RANGE BETWEEN ..` on PostgreSQL, SQLite and MySQL, and to
+  `documents` / `range` windows on MongoDB, which also gains aggregates
+  over windows (running and moving totals). Frames on ranking, `NTILE`,
+  `LAG` and `LEAD` windows are an `InvalidPlan` error.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.

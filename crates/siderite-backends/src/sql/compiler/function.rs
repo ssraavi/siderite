@@ -5,6 +5,7 @@ use siderite_orm::expr::functions::{DatePart, Function};
 use siderite_orm::{
     AggFunc, Aggregate, BackendKind, Expr, OrderDirection, SqlType, Window, WindowFunc,
 };
+use siderite_orm::{FrameBound, FrameUnits};
 use std::fmt::Write;
 
 impl Compiler<'_> {
@@ -229,7 +230,39 @@ impl Compiler<'_> {
                 });
             });
         }
+        self.frame(w);
         self.push(")");
+    }
+
+    /// ` ROWS BETWEEN .. AND ..`; offsets are literals, never binds.
+    fn frame(&mut self, w: &Window) {
+        let Some(frame) = w.frame else {
+            return;
+        };
+        if let Some(error) = w.frame_error() {
+            self.fail(error);
+            return;
+        }
+        let units = match frame.units {
+            FrameUnits::Rows => "ROWS",
+            FrameUnits::Range => "RANGE",
+        };
+        let _ = write!(self.sql, " {units} BETWEEN ");
+        self.frame_bound(frame.start);
+        self.push(" AND ");
+        self.frame_bound(frame.end);
+    }
+
+    fn frame_bound(&mut self, bound: FrameBound) {
+        use FrameBound as B;
+        let sql = &mut self.sql;
+        let _ = match bound {
+            B::UnboundedPreceding => write!(sql, "UNBOUNDED PRECEDING"),
+            B::Preceding(n) => write!(sql, "{n} PRECEDING"),
+            B::CurrentRow => write!(sql, "CURRENT ROW"),
+            B::Following(n) => write!(sql, "{n} FOLLOWING"),
+            B::UnboundedFollowing => write!(sql, "UNBOUNDED FOLLOWING"),
+        };
     }
 
     fn shift(&mut self, name: &str, expr: &Expr, offset: u32, default: Option<&Expr>) {

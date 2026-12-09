@@ -9,6 +9,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod contract;
 mod cursor;
 mod decode;
 #[cfg(feature = "mongodb-native")]

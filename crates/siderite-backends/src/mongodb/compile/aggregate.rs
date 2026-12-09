@@ -6,6 +6,8 @@ use ::mongodb::bson::{Bson, doc};
 use siderite_orm::Expr;
 use siderite_orm::expr::{AggFunc, Aggregate};
 
+type Plan = Res<AggPlan>;
+
 pub(super) struct AggPlan {
     /// `$group` fields for this aggregate.
     pub(super) accumulators: Vec<(String, Bson)>,
@@ -24,10 +26,17 @@ fn non_null_items(array: &str) -> Bson {
     } })
 }
 
+/// The `$group` plan of the `i`th aggregate of a grouped query.
+pub(super) fn aggregate_plan(i: usize, a: &Aggregate, ctx: &Ctx<'_>) -> Plan {
+    named_plan(&format!("a{i}"), a, ctx)
+}
+
+/// Accumulators named `main` (and `{main}n`) computing `agg`; shared by
+/// `$group` and `$setWindowFields`.
 #[allow(clippy::too_many_lines)]
-pub(super) fn aggregate_plan(i: usize, agg: &Aggregate, ctx: &Ctx<'_>) -> Res<AggPlan> {
-    let main = format!("a{i}");
-    let num = format!("a{i}n");
+pub(super) fn named_plan(main: &str, agg: &Aggregate, ctx: &Ctx<'_>) -> Plan {
+    let main = main.to_owned();
+    let num = format!("{main}n");
     let field = format!("${main}");
     let row = Scope::row(ctx);
     let raw = match &agg.arg {

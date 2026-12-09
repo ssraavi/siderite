@@ -274,8 +274,11 @@ let db = Db::new(backend);
   `IN` subqueries compile to aggregation pipelines. Scalar subqueries
   need an explicit limit of at most one row. Set operations run
   outside transactions. Ungrouped windows support row number, single-key
-  rank and dense rank, lag and lead with literal defaults, first value, and
-  unordered last value. Windows in transactions require MongoDB 5.3+.
+  rank and dense rank, lag and lead with literal defaults, first and last
+  value, and non-distinct aggregates. `ROWS` frames map to `documents`
+  windows; `RANGE` frames, and the default frame of an ordered window,
+  need one numeric ordering term. Windows in transactions require
+  MongoDB 5.3+.
 - Row locking, unbounded scalar subqueries, and subqueries in writes return capability
   errors.
 

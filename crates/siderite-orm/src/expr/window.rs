@@ -1,14 +1,15 @@
 //! Window functions: `RowNumber::new().partition_by([..]).order_by([..])`.
 //!
 //! Windows need [`Feature::WindowFunctions`](crate::Feature::WindowFunctions).
-//! Window frames are not modelled: every function uses the database default
-//! frame (`RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` when an
-//! ordering is given), so `LastValue` returns the last *peer* of the current
-//! row, exactly as raw SQL would.
+//! Without [`rows`](Window::rows) or [`range`](Window::range) a function
+//! uses the database default frame (`RANGE BETWEEN UNBOUNDED PRECEDING AND
+//! CURRENT ROW` when an ordering is given), so `LastValue` returns the last
+//! *peer* of the current row, exactly as raw SQL would.
 
 // `RowNumber::new()` and friends are constructors of the `Window` they name.
 #![allow(clippy::new_ret_no_self)]
 
+use super::frame::Frame;
 use super::{Aggregate, Expr};
 use crate::plan::OrderExpr;
 
@@ -53,7 +54,7 @@ pub enum WindowFunc {
     Aggregate(Aggregate),
 }
 
-/// A window function with its `PARTITION BY` and `ORDER BY`.
+/// A window function with its `PARTITION BY`, `ORDER BY` and frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     /// Function.
@@ -62,6 +63,8 @@ pub struct Window {
     pub partition_by: Vec<Expr>,
     /// `ORDER BY` terms inside the window.
     pub order_by: Vec<OrderExpr>,
+    /// Frame; `None` keeps the database default.
+    pub frame: Option<Frame>,
 }
 
 impl Window {
@@ -71,6 +74,7 @@ impl Window {
             func,
             partition_by: Vec::new(),
             order_by: Vec::new(),
+            frame: None,
         }
     }
 

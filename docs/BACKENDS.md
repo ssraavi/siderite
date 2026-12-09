@@ -142,7 +142,6 @@ Feature `mongodb-native` (off by default) adds `MongoBackend::connect_native(url
 
 * Reverse foreign-key and many-to-many `prefetch_related` (the model struct has no slot to hold the children); use `ManyToManyManager::queryset()` or a filtered `QuerySet` for those.
 * Multi-hop `prefetch_related` (use `select_related`).
-* Window frames (`ROWS BETWEEN ..`).
 * `INNER JOIN` for non-null foreign keys (all traversals use `LEFT JOIN`, which returns the same rows for them).
 * `ArrayAgg` on MySQL (`JSON_ARRAYAGG` has no `DISTINCT`).
 * Unbounded scalar subqueries and grouped windows on MongoDB

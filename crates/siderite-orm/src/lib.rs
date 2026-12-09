@@ -52,6 +52,7 @@ pub use expr::{
     Related, RelatedColumn, RowNumber, StdDev, StringAgg, Sum, TextLike, TimeLike, UnaryOp,
     Variance, Window, WindowFunc,
 };
+pub use expr::{Frame, FrameBound, FrameUnits};
 pub use model::{
     ConstraintMeta, DbDefault, FieldMeta, IndexMeta, ManyToManyMeta, MetaRef, Model, ModelMeta,
     OnDelete, RelationKind, RelationMeta,

@@ -95,9 +95,8 @@ Comparing with a `NULL` literal (`Author::age.eq(None::<i32>)`) compiles to
   plan with `PlanOrigin`. `Db::fetch` and `Db::execute` refuse a plan whose
   nested subquery belongs to another database before any SQL is sent.
 
-Not modelled: window frames (the database default frame applies),
-`GROUP BY` on expressions other than the projection, and set operations
-whose members are themselves grouped with different names.
+Not modelled: `GROUP BY` on expressions other than the projection, and set
+operations whose members are themselves grouped with different names.
 
 ## See also
 

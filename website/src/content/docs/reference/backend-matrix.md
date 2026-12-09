@@ -35,7 +35,6 @@ client and is not in this table.
 - Reverse foreign-key and many-to-many `prefetch_related` (no slot on the
   model struct for the children)
 - Multi-hop `prefetch_related` (use `select_related`)
-- Window frames (`ROWS BETWEEN ..`)
 - `INNER JOIN` for non-null foreign keys (all traversals use `LEFT JOIN`)
 - `ArrayAgg` on MySQL
 - Unbounded scalar subqueries and grouped windows on MongoDB

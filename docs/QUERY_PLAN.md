@@ -59,4 +59,4 @@ Comparing with a `NULL` literal (`Author::age.eq(None::<i32>)`) compiles to `IS 
 * **`update` and `delete`.** A plain filter is used directly; a queryset with joins, a limit or distinct becomes `WHERE pk IN (SELECT pk ..)`.
 * **Subquery origin.** `QuerySet::subquery` and `exists_expr` stamp the plan with `PlanOrigin` for the `Db` they were built on. `Db::fetch` and `Db::execute` refuse a plan whose nested subquery belongs to another database (`QueryError::InvalidPlan`: `"a subquery built against another database cannot run here"`) before any SQL is sent. A transaction handle counts as its pool.
 
-Not modelled: window frames (the database default frame applies), `GROUP BY` on expressions other than the projection, and set operations whose members are themselves grouped with different names.
+Not modelled: `GROUP BY` on expressions other than the projection, and set operations whose members are themselves grouped with different names.

@@ -33,6 +33,7 @@ macro_rules! model_boilerplate {
 #[cfg(feature = "sqlite-native")]
 pub mod backend;
 pub mod cursor;
+pub mod frames;
 
 fn auto_pk() -> FieldMeta {
     FieldMeta {

@@ -16,6 +16,7 @@
 
 mod aggregate;
 mod field;
+mod frame;
 pub mod functions;
 mod related;
 mod window;
@@ -24,6 +25,7 @@ pub use aggregate::{
     AggFunc, Aggregate, ArrayAgg, Avg, Count, Max, Min, StdDev, StringAgg, Sum, Variance,
 };
 pub use field::{Calc, DateLike, Field, Literal, Numeric, Operand, TextLike, TimeLike};
+pub use frame::{Frame, FrameBound, FrameUnits};
 pub use functions::{CaseBuilder, DatePart, Function};
 pub use related::{FkSlot, Joined, RelHop, Related, RelatedColumn, path_alias_of};
 pub use window::{

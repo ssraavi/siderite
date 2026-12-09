@@ -126,6 +126,19 @@ contains aggregates, the other projected expressions become `GROUP BY` and
 the model’s default ordering is dropped. Group with
 `project([..]).annotate(..)`. A filter on a window function is an error.
 
+Windows use the database default frame unless `rows` or `range` sets one.
+Frames apply to aggregates, `FirstValue` and `LastValue`; `RANGE` offsets
+need exactly one ordering term.
+
+```rust
+use siderite::orm::{FrameBound, Sum, Window, WindowFunc};
+
+let moving = Window::over(WindowFunc::Aggregate(Sum::of(Sale::amount)))
+    .order_by([Sale::day.asc()])
+    .rows(FrameBound::Preceding(6), FrameBound::CurrentRow);
+let rows = Sale::objects(&db).annotate("week", moving).all_annotated().await?;
+```
+
 ```rust
 use siderite::orm::expr::Aggregate;
 

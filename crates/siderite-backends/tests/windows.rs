@@ -157,3 +157,10 @@ async fn windows_can_order_but_not_filter() {
         ["Rust", "SQL", "Zig", "Async", "Go"]
     );
 }
+
+#[tokio::test]
+async fn frames_follow_the_shared_contract() {
+    let db = db().await;
+    seed(&db).await;
+    common::frames::window_frames(&db).await;
+}

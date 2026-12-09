@@ -59,6 +59,8 @@ const TRANSACTION_LEVEL: &str = "SELECT \
 
 #[path = "mysql/codec.rs"]
 mod codec;
+#[path = "mysql/contract.rs"]
+mod contract;
 #[path = "mysql/fixture.rs"]
 mod fixture;
 #[path = "mysql/returning.rs"]

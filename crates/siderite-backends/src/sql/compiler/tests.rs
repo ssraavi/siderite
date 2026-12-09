@@ -309,6 +309,30 @@ mod dsl {
     }
 
     #[test]
+    fn window_frames_are_literal() {
+        use siderite_orm::FrameBound::{CurrentRow, Following, Preceding};
+        use siderite_orm::{Window, WindowFunc};
+        let sum = || {
+            let likes = WindowFunc::Aggregate(Sum::of(Post::likes));
+            Window::over(likes).order_by([Expr::col("id").asc()])
+        };
+        let p = posts()
+            .select(sum().rows(Preceding(2), CurrentRow), Some("m"))
+            .select(sum().range(CurrentRow, Following(3)), Some("r"));
+        let expected = concat!(
+            r#"SELECT SUM("likes") OVER (ORDER BY "id" ASC "#,
+            r#"ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS "m", "#,
+            r#"SUM("likes") OVER (ORDER BY "id" ASC "#,
+            r#"RANGE BETWEEN CURRENT ROW AND 3 FOLLOWING) AS "r" "#,
+            r#"FROM "posts""#,
+        );
+        assert_eq!(pg(&p).sql, expected);
+        let backwards = sum().rows(CurrentRow, Preceding(1));
+        let backwards = posts().select(backwards, None);
+        assert!(compile(&backwards, &Postgres).is_err());
+    }
+
+    #[test]
     fn date_parts_per_dialect() {
         let at = || Expr::col("at");
         let cases = [
