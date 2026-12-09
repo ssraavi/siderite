@@ -29,7 +29,8 @@ pub enum AggFunc {
         /// Sample (`true`) or population (`false`) variance.
         sample: bool,
     },
-    /// Collect values into an array (needs [`Feature::Arrays`](crate::Feature::Arrays)).
+    /// Collect values into an array (needs
+    /// [`Feature::ArrayAggregates`](crate::Feature::ArrayAggregates)).
     ArrayAgg,
     /// Join text values with a separator (`STRING_AGG` / `group_concat`).
     StringAgg {

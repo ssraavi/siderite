@@ -70,7 +70,7 @@ async fn statistical_aggregates_and_regex_and_distinct_on_are_gated() {
     let array = Book::objects(&db)
         .aggregate([("all", siderite_orm::ArrayAgg::of(Book::title))])
         .await;
-    assert!(is_unsupported(&array, Feature::Arrays));
+    assert!(is_unsupported(&array, Feature::ArrayAggregates));
     // Supported aggregates still work.
     let total = Book::objects(&db)
         .aggregate([("n", Sum::of(Book::likes))])

@@ -12,7 +12,7 @@ mod common;
 use chrono::{DateTime, NaiveTime, TimeDelta, Utc};
 use common::{Author, Book, Event, Note, Tag, Team, seed, titles};
 use siderite_orm::functions::{case, concat, length, upper};
-use siderite_orm::{ArrayAgg, BackendCapabilityError, BackendError, Count};
+use siderite_orm::{BackendCapabilityError, BackendError, Count};
 use siderite_orm::{Db, Expr, IsolationLevel, Model, ModelOps, OrmError};
 use siderite_orm::{QueryError, QuerySet, Relation, RowNumber, StdDev};
 use siderite_orm::{StringAgg, Sum, Value, Variance, params};
@@ -544,10 +544,6 @@ async fn unsupported_features_fail_before_any_io() {
             BackendCapabilityError::Unsupported { .. }
         ))
     ));
-    let array = Book::objects(db)
-        .aggregate([("titles", ArrayAgg::of(Book::title))])
-        .await;
-    assert!(matches!(array, Err(OrmError::Capability(_))));
     t.cleanup().await;
 }
 

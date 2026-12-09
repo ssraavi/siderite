@@ -298,9 +298,31 @@ fn locks_sets_and_capability_failures() {
             BackendCapabilityError::Unsupported { .. }
         ))
     ));
-    let array = posts().select(siderite_orm::ArrayAgg::of(Post::title), None);
-    assert!(matches!(
-        compile(&array, &MySql),
-        Err(OrmError::Capability(_))
-    ));
+}
+
+#[test]
+fn array_agg_is_json_aggregation() {
+    use siderite_orm::{Aggregate, ArrayAgg, Window, WindowFunc};
+    let title = || ArrayAgg::of(Post::title);
+    let sql = |agg: Aggregate| {
+        let plan = posts().select(agg, Some("a"));
+        compile(&plan, &MySql).unwrap().sql
+    };
+    assert_eq!(
+        sql(title()),
+        "SELECT JSON_ARRAYAGG(`title`) AS `a` FROM `posts`"
+    );
+    let element = "JSON_EXTRACT(JSON_ARRAY(`title`), '$[0]')";
+    assert_eq!(
+        sql(title().distinct()),
+        format!(
+            "SELECT CAST(CONCAT('[', GROUP_CONCAT(DISTINCT {element} \
+             SEPARATOR ','), ']') AS JSON) AS `a` FROM `posts`"
+        )
+    );
+    let filtered = sql(title().filter(Post::likes.gt(1_i64)));
+    assert!(filtered.contains("GROUP_CONCAT(CASE WHEN"), "{filtered}");
+    let window = Window::over(WindowFunc::Aggregate(title().distinct()));
+    let window = posts().select(window, None);
+    assert!(compile(&window, &MySql).is_err());
 }

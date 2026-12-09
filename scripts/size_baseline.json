@@ -29,7 +29,7 @@
     "crates/siderite-macros": 241,
     "crates/siderite-migrations": 384,
     "crates/siderite-openapi": 16,
-    "crates/siderite-orm": 216,
+    "crates/siderite-orm": 215,
     "crates/siderite-testkit": 15,
     "crates/siderite-validation": 189,
     "examples/blog_postgres": 42,

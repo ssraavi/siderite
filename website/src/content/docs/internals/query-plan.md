@@ -43,7 +43,7 @@ member with its own ordering or limit is wrapped in a derived table.
 | `Cast` | `CAST(x AS type)` with dialect type names | |
 | `Case` | searched `CASE WHEN .. THEN .. ELSE .. END` | |
 | `DatePart` | year, month, day, week (ISO), quarter, hour, minute, second, date | |
-| `Aggregate` | `Count`, `Sum`, `Avg`, `Min`, `Max`, `StdDev`, `Variance`, `ArrayAgg`, `StringAgg`, with `DISTINCT` and `FILTER` | `StatisticalAggregates`, `Arrays` |
+| `Aggregate` | `Count`, `Sum`, `Avg`, `Min`, `Max`, `StdDev`, `Variance`, `ArrayAgg`, `StringAgg`, with `DISTINCT` and `FILTER` | `StatisticalAggregates`, `ArrayAggregates` |
 | `Window` | `RowNumber`, `Rank`, `DenseRank`, `PercentRank`, `CumeDist`, `Ntile`, `Lag`, `Lead`, `FirstValue`, `LastValue`, or an aggregate, with `PARTITION BY` / `ORDER BY` | `WindowFunctions` |
 | `Exists`, `Subquery` | `EXISTS (..)`, scalar subquery | |
 | `OuterRef` | column of the enclosing query, inside a correlated subquery | |

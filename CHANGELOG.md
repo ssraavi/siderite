@@ -83,6 +83,12 @@
   gains `NULLABLE` (default `true`). Rows are unchanged under referential
   integrity; a dangling non-null key (MongoDB, or SQL without a
   constraint) now drops the row.
+- **ORM:** `ArrayAgg` on MySQL, decoded as a JSON array like PostgreSQL
+  and MongoDB. Plain aggregates use `JSON_ARRAYAGG`; `DISTINCT` and
+  `FILTER` concatenate JSON-encoded elements with `GROUP_CONCAT`, so
+  `NULL` values stay `null` elements and filtered rows are left out.
+  `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
+  `Feature::Arrays`; inside a MySQL window only the plain form compiles.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.
@@ -235,6 +241,12 @@
   gains `NULLABLE` (default `true`). Rows are unchanged under referential
   integrity; a dangling non-null key (MongoDB, or SQL without a
   constraint) now drops the row.
+- **ORM:** `ArrayAgg` on MySQL, decoded as a JSON array like PostgreSQL
+  and MongoDB. Plain aggregates use `JSON_ARRAYAGG`; `DISTINCT` and
+  `FILTER` concatenate JSON-encoded elements with `GROUP_CONCAT`, so
+  `NULL` values stay `null` elements and filtered rows are left out.
+  `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
+  `Feature::Arrays`; inside a MySQL window only the plain form compiles.
 - **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
   (with `query_file*!`, `#[siderite::sql_query]` item structs,
   arity-checked `*_unchecked!`, and compile-time `:name` dialect
@@ -437,6 +449,12 @@
   gains `NULLABLE` (default `true`). Rows are unchanged under referential
   integrity; a dangling non-null key (MongoDB, or SQL without a
   constraint) now drops the row.
+- **ORM:** `ArrayAgg` on MySQL, decoded as a JSON array like PostgreSQL
+  and MongoDB. Plain aggregates use `JSON_ARRAYAGG`; `DISTINCT` and
+  `FILTER` concatenate JSON-encoded elements with `GROUP_CONCAT`, so
+  `NULL` values stay `null` elements and filtered rows are left out.
+  `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
+  `Feature::Arrays`; inside a MySQL window only the plain form compiles.
 - **Release:** prebuilt `siderite` archives for Linux (static musl,
   x86-64 and ARM64) and macOS on Intel, next to Apple silicon, each with
   signed build provenance (`gh attestation verify`). Release notes come
@@ -900,6 +918,12 @@
   gains `NULLABLE` (default `true`). Rows are unchanged under referential
   integrity; a dangling non-null key (MongoDB, or SQL without a
   constraint) now drops the row.
+- **ORM:** `ArrayAgg` on MySQL, decoded as a JSON array like PostgreSQL
+  and MongoDB. Plain aggregates use `JSON_ARRAYAGG`; `DISTINCT` and
+  `FILTER` concatenate JSON-encoded elements with `GROUP_CONCAT`, so
+  `NULL` values stay `null` elements and filtered rows are left out.
+  `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
+  `Feature::Arrays`; inside a MySQL window only the plain form compiles.
 - **Core:** `CsrfOrigin` middleware (`App::csrf_origin`) rejects unsafe
   methods unless `Sec-Fetch-Site` is `same-origin` or `Origin` (else the
   `Referer` origin) equals a configured origin. Failures are one generic
@@ -1008,6 +1032,12 @@
   gains `NULLABLE` (default `true`). Rows are unchanged under referential
   integrity; a dangling non-null key (MongoDB, or SQL without a
   constraint) now drops the row.
+- **ORM:** `ArrayAgg` on MySQL, decoded as a JSON array like PostgreSQL
+  and MongoDB. Plain aggregates use `JSON_ARRAYAGG`; `DISTINCT` and
+  `FILTER` concatenate JSON-encoded elements with `GROUP_CONCAT`, so
+  `NULL` values stay `null` elements and filtered rows are left out.
+  `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
+  `Feature::Arrays`; inside a MySQL window only the plain form compiles.
 - Examples `blog_postgres`, `todo_mongo` and `polyglot`, and the configuration and cache guides (`docs/CONFIG.md`, `docs/CACHE.md`).
 - Phase 6 production tooling:
   - **Configuration:** `siderite-config` layers defaults, TOML, environment and overrides with figment. It supports per-alias database URLs and redacts `Secret` values. `init_tracing` installs a subscriber.

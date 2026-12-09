@@ -46,3 +46,11 @@ async fn join_kinds() {
     common::joins::join_kinds(&t.db, &s).await;
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn array_agg() {
+    let (t, s) = TestDb::seeded().await.unwrap();
+    common::array_agg::array_agg(&t.db, &s).await;
+    t.cleanup().await;
+}

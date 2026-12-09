@@ -20,7 +20,7 @@ client and is not in this table.
 | Aggregates: count, sum, avg, min, max | yes | yes | yes | yes (`$group`) |
 | `StdDev`, `Variance` | yes | capability error (`StatisticalAggregates`) | yes | yes |
 | `StringAgg` | `STRING_AGG` | `group_concat` (no `DISTINCT`) | `GROUP_CONCAT(.. SEPARATOR ..)` | `$push` + `$reduce` (order unspecified) |
-| `ArrayAgg` | yes (decoded as a JSON array) | capability error (`Arrays`) | capability error | yes (decoded as a JSON array) |
+| `ArrayAgg` | yes (decoded as a JSON array) | capability error (`ArrayAggregates`) | `JSON_ARRAYAGG`; `DISTINCT` / `FILTER` via `GROUP_CONCAT` (decoded as a JSON array) | yes (decoded as a JSON array) |
 | Regex lookup | `~` | capability error | `REGEXP_LIKE(x, ?, 'c')` | `$regex` |
 | Case-insensitive lookups | `ILIKE` | `LOWER(x) LIKE LOWER(?)` | `LOWER(x) LIKE LOWER(?)` | `$regex` with `i` |
 | Set operations | yes | yes | yes (`INTERSECT`/`EXCEPT` need 8.0.31) | yes, outside transactions |
@@ -35,7 +35,6 @@ client and is not in this table.
 - Reverse foreign-key and many-to-many `prefetch_related` (no slot on the
   model struct for the children)
 - Multi-hop `prefetch_related` (use `select_related`)
-- `ArrayAgg` on MySQL
 
 ## See also
 

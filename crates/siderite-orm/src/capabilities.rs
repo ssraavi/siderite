@@ -88,6 +88,9 @@ pub enum Feature {
     Regex,
     /// Native array columns.
     Arrays,
+    /// `ArrayAgg`, decoded as a JSON array: native arrays, or JSON
+    /// aggregation on MySQL.
+    ArrayAggregates,
     /// `DISTINCT ON (...)`.
     DistinctOn,
     /// `ILIKE` style case-insensitive matching natively.
@@ -273,6 +276,11 @@ impl BackendCapabilities {
         }
     }
 
+    /// Native arrays, or MySQL's JSON aggregation.
+    fn array_aggregates(&self) -> bool {
+        self.arrays || self.kind == BackendKind::MySql
+    }
+
     /// Whether `feature` is supported.
     pub fn supports(&self, feature: Feature) -> bool {
         match feature {
@@ -283,6 +291,7 @@ impl BackendCapabilities {
             Feature::WindowFunctions => self.window_functions,
             Feature::Regex => self.regex,
             Feature::Arrays => self.arrays,
+            Feature::ArrayAggregates => self.array_aggregates(),
             Feature::StatisticalAggregates => self.statistical_aggregates,
             Feature::DistinctOn => self.distinct_on,
             // Relational backends emulate this with LOWER(x) LIKE LOWER(?)
@@ -441,6 +450,9 @@ mod tests {
         let caps = BackendCapabilities::mysql();
         assert!(caps.require(Feature::DistinctOn).is_err());
         assert!(caps.require(Feature::Arrays).is_err());
+        assert!(caps.require(Feature::ArrayAggregates).is_ok());
+        let sqlite = BackendCapabilities::sqlite();
+        assert!(sqlite.require(Feature::ArrayAggregates).is_err());
         assert!(caps.require(Feature::LockModifiers).is_ok());
         assert!(
             caps.require(Feature::Isolation(IsolationLevel::Serializable))

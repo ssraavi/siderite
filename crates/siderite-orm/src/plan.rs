@@ -488,7 +488,7 @@ fn visit(expr: &Expr, need: &mut impl FnMut(Feature)) {
 fn aggregate_features(agg: &Aggregate, need: &mut impl FnMut(Feature)) {
     match agg.func {
         AggFunc::StdDev { .. } | AggFunc::Variance { .. } => need(Feature::StatisticalAggregates),
-        AggFunc::ArrayAgg => need(Feature::Arrays),
+        AggFunc::ArrayAgg => need(Feature::ArrayAggregates),
         _ => {}
     }
 }

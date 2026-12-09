@@ -103,6 +103,9 @@ impl Compiler<'_> {
     pub(super) fn aggregate(&mut self, agg: &Aggregate) {
         let sqlite = self.kind == BackendKind::Sqlite;
         let mysql = self.kind == BackendKind::MySql;
+        if mysql && agg.func == AggFunc::ArrayAgg {
+            return self.mysql_array_agg(agg);
+        }
         let name = match &agg.func {
             AggFunc::Count => "COUNT",
             AggFunc::Sum => "SUM",
@@ -173,6 +176,49 @@ impl Compiler<'_> {
         }
     }
 
+    /// `ArrayAgg` on MySQL, as a JSON array that keeps `NULL` elements.
+    ///
+    /// The plain form is `JSON_ARRAYAGG`. It has no `DISTINCT` and would
+    /// keep the `NULL`s of an inlined filter, so those forms concatenate
+    /// JSON-encoded elements with `GROUP_CONCAT` (the adapter raises
+    /// `group_concat_max_len`). Filtered-out rows yield SQL `NULL`, which
+    /// `GROUP_CONCAT` skips, while a `NULL` value is the JSON `null`.
+    fn mysql_array_agg(&mut self, agg: &Aggregate) {
+        let Some(arg) = agg.arg.as_deref() else {
+            self.fail("ARRAY_AGG needs an argument");
+            self.push("NULL");
+            return;
+        };
+        match (agg.filter.as_deref(), agg.distinct) {
+            (None, false) => {
+                self.push("JSON_ARRAYAGG(");
+                self.expr(arg);
+                self.push(")");
+            }
+            _ => self.mysql_json_concat(arg, agg),
+        }
+    }
+
+    fn mysql_json_concat(&mut self, arg: &Expr, agg: &Aggregate) {
+        let filter = agg.filter.as_deref();
+        self.push("CAST(CONCAT('[', GROUP_CONCAT(");
+        if agg.distinct {
+            self.push("DISTINCT ");
+        }
+        if let Some(filter) = filter {
+            self.push("CASE WHEN ");
+            self.expr(filter);
+            self.push(" THEN ");
+        }
+        self.push("JSON_EXTRACT(JSON_ARRAY(");
+        self.expr(arg);
+        self.push("), '$[0]')");
+        if filter.is_some() {
+            self.push(" END");
+        }
+        self.push(" SEPARATOR ','), ']') AS JSON)");
+    }
+
     /// A MySQL string literal for text known at compile time (never user
     /// input at run time). Backslashes and quotes are doubled; the adapter
     /// keeps `NO_BACKSLASH_ESCAPES` off so `\\` means one backslash.
@@ -188,6 +234,13 @@ impl Compiler<'_> {
     }
 
     pub(super) fn window(&mut self, w: &Window) {
+        if let WindowFunc::Aggregate(agg) = &w.func
+            && self.kind == BackendKind::MySql
+            && agg.func == AggFunc::ArrayAgg
+            && (agg.distinct || agg.filter.is_some())
+        {
+            self.fail("MySQL windows cannot filter or de-duplicate ArrayAgg");
+        }
         match &w.func {
             WindowFunc::RowNumber => self.push("ROW_NUMBER()"),
             WindowFunc::Rank => self.push("RANK()"),

@@ -30,6 +30,7 @@ macro_rules! model_boilerplate {
     };
 }
 
+pub mod array_agg;
 #[cfg(feature = "sqlite-native")]
 pub mod backend;
 pub mod cursor;
