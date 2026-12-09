@@ -41,8 +41,12 @@ Todo::objects(&db)
 ```
 
 `Todo::owner.join(User::name)` is a field of `Todo` typed `String`. Further
-hops compose (`author.join(Author::team).join(Team::name)`). Joins compile
-to `LEFT JOIN` with a stable alias (`owner`, `owner__team`).
+hops compose (`author.join(Author::team).join(Team::name)`). Joins get a
+stable alias (`owner`, `owner__team`). A non-null `ForeignKey<T>` compiles
+to `INNER JOIN`, which lets the database reorder joins; from the first
+`Option<ForeignKey<T>>` hop on, the path uses `LEFT JOIN`, so rows with an
+unset key are kept. A non-null key that points at a missing row (possible
+without a constraint, as on MongoDB) drops the row.
 
 ## Many-to-many
 

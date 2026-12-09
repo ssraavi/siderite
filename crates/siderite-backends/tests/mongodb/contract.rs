@@ -38,3 +38,11 @@ async fn scalar_subquery_with_several_rows_fails() {
     assert!(error.contains("more than one row"), "{error}");
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn join_kinds() {
+    let (t, s) = TestDb::seeded().await.unwrap();
+    common::joins::join_kinds(&t.db, &s).await;
+    t.cleanup().await;
+}

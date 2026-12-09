@@ -465,24 +465,26 @@ mod dsl {
     }
 
     #[test]
-    fn related_columns_resolve_into_deduplicated_left_joins() {
+    fn related_columns_resolve_into_deduplicated_joins() {
         use siderite_orm::{RelHop, RelatedColumn};
         let author = || RelHop {
             fk_column: "author_id".into(),
             table: "authors".into(),
             pk_column: "id".into(),
+            nullable: false,
         };
         let team = RelHop {
             fk_column: "team_id".into(),
             table: "teams".into(),
             pk_column: "id".into(),
+            nullable: true,
         };
         let name = Expr::Related(RelatedColumn {
             path: vec![author()],
             column: "name".into(),
         });
         let team_name = Expr::Related(RelatedColumn {
-            path: vec![author(), team],
+            path: vec![author(), team.clone()],
             column: "name".into(),
         });
         let p = posts()
@@ -493,9 +495,27 @@ mod dsl {
         assert_eq!(p.joins.len(), 2, "the author join is shared");
         assert_eq!(
             pg(&p).sql,
-            r#"SELECT "posts".* FROM "posts" LEFT JOIN "authors" AS "author" ON ("posts"."author_id" = "author"."id") LEFT JOIN "teams" AS "author__team" ON ("author"."team_id" = "author__team"."id") WHERE (("author"."name" = $1) AND ("author__team"."name" = $2)) ORDER BY "author"."name" ASC"#
+            r#"SELECT "posts".* FROM "posts" INNER JOIN "authors" AS "author" ON ("posts"."author_id" = "author"."id") LEFT JOIN "teams" AS "author__team" ON ("author"."team_id" = "author__team"."id") WHERE (("author"."name" = $1) AND ("author__team"."name" = $2)) ORDER BY "author"."name" ASC"#
         );
         assert_eq!(p.clone().resolve_relations(), p, "idempotent");
+
+        // After a nullable hop, later hops stay LEFT: an INNER JOIN would
+        // drop the rows whose first hop found nothing.
+        let nullable = RelHop {
+            nullable: true,
+            ..author()
+        };
+        let strict = RelHop {
+            nullable: false,
+            ..team
+        };
+        let path = vec![nullable, strict];
+        let column = "name".into();
+        let deep = Expr::Related(RelatedColumn { path, column });
+        let p = posts().filter(deep.eq("Red")).resolve_relations();
+        let kinds: Vec<_> = p.joins.iter().map(|j| j.kind).collect();
+        let left = siderite_orm::JoinKind::Left;
+        assert_eq!(kinds, [left, left]);
     }
 
     #[test]

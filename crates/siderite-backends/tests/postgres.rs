@@ -573,3 +573,12 @@ async fn grouped_windows_and_scalar_subqueries() {
     common::grouped::unbounded_scalar_subqueries(&t.db).await;
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit DATABASE_URL and an isolated live service"]
+async fn join_kinds() {
+    let t = TestDb::open().await.unwrap();
+    let s = seed(&t.db).await;
+    common::joins::join_kinds(&t.db, &s).await;
+    t.cleanup().await;
+}

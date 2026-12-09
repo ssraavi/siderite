@@ -2,7 +2,8 @@
 //!
 //! A [`Joined`] handle behaves like a [`Field`](super::Field) of the *root*
 //! model. Using it in a filter or ordering makes the queryset add the needed
-//! `LEFT JOIN`s (deduplicated, aliased `author`, `author__team`, ...).
+//! joins (deduplicated, aliased `author`, `author__team`, ...): `INNER JOIN`
+//! through non-null foreign keys, `LEFT JOIN` from the first nullable one.
 
 use super::{Expr, Field, Ident, pk_column};
 use crate::model::Model;
@@ -19,6 +20,9 @@ pub struct RelHop {
     pub table: Ident,
     /// Primary-key column of that table.
     pub pk_column: Ident,
+    /// Whether the foreign key may be `NULL`. A path is joined with
+    /// `INNER JOIN` up to its first nullable hop and `LEFT JOIN` after it.
+    pub nullable: bool,
 }
 
 impl RelHop {
@@ -62,17 +66,25 @@ pub fn path_alias_of(path: &[RelHop]) -> String {
 
 /// A foreign-key slot of a model struct: `ForeignKey<T>` or `Option<ForeignKey<T>>`.
 pub trait FkSlot<T: Model> {
+    /// Whether the slot may hold no key (a nullable column). Defaults to
+    /// `true`, which keeps traversals on `LEFT JOIN`.
+    const NULLABLE: bool = true;
+
     /// The foreign key, if set.
     fn fk(&mut self) -> Option<&mut ForeignKey<T>>;
 }
 
 impl<T: Model> FkSlot<T> for ForeignKey<T> {
+    const NULLABLE: bool = false;
+
     fn fk(&mut self) -> Option<&mut ForeignKey<T>> {
         Some(self)
     }
 }
 
 impl<T: Model> FkSlot<T> for Option<ForeignKey<T>> {
+    const NULLABLE: bool = true;
+
     fn fk(&mut self) -> Option<&mut ForeignKey<T>> {
         self.as_mut()
     }
@@ -167,6 +179,7 @@ impl<M, S> Field<M, S> {
                 fk_column: self.name().into(),
                 table: T::META.table.into(),
                 pk_column: pk_column::<T>(),
+                nullable: S::NULLABLE,
             },
         );
         Joined {

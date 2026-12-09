@@ -35,6 +35,7 @@ pub mod backend;
 pub mod cursor;
 pub mod frames;
 pub mod grouped;
+pub mod joins;
 
 fn auto_pk() -> FieldMeta {
     FieldMeta {

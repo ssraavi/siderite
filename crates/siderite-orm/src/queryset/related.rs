@@ -91,6 +91,7 @@ impl<M: Model, T: Model> Relation<M, T> {
                     fk_column: field.name().into(),
                     table: T::META.table.into(),
                     pk_column: pk_column::<T>(),
+                    nullable: S::NULLABLE,
                 },
                 fields: T::META.fields,
                 load: load::<T>,
@@ -121,7 +122,7 @@ pub(super) struct RelNode {
 
 impl RelNode {
     /// Decode this node's object from `row` (with its own children attached),
-    /// or `None` when the `LEFT JOIN` found no row.
+    /// or `None` when a `LEFT JOIN` found no row.
     fn decode(&self, row: &Row) -> Result<Option<Loaded>, QueryError> {
         let prefix = format!("{}__", self.alias);
         let key = format!("{prefix}{}", self.step.hop.pk_column);
@@ -188,7 +189,8 @@ fn related_projection(nodes: &[RelNode], path: &mut Vec<RelHop>, out: &mut Vec<S
 }
 
 impl<M: Model> QuerySet<M> {
-    /// Load `relation`'s target in the same query (`LEFT JOIN`), so
+    /// Load `relation`'s target in the same query (`INNER JOIN` for a
+    /// non-null foreign key, `LEFT JOIN` otherwise), so
     /// `ForeignKey::cached()` is filled without further queries. Repeated
     /// calls share joins of a common path (`author`, then `author` → `team`).
     #[must_use]

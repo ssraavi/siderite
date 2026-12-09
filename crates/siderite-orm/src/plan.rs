@@ -364,8 +364,11 @@ impl QueryPlan {
     }
 
     /// Replace [`Expr::Related`] columns by joined-table columns, adding the
-    /// needed `LEFT JOIN`s (deduplicated by alias) to this plan and to nested
-    /// plans. Idempotent; querysets call it after every builder step.
+    /// needed joins (deduplicated by alias) to this plan and to nested
+    /// plans. A path uses `INNER JOIN` while its foreign keys are non-null
+    /// and `LEFT JOIN` from its first nullable hop on, so the root rows are
+    /// the same either way (given referential integrity). Idempotent;
+    /// querysets call it after every builder step.
     #[must_use]
     pub fn resolve_relations(mut self) -> Self {
         let root = self.source.reference().clone();
@@ -508,15 +511,19 @@ fn resolve_expr(expr: &mut Expr, root: &Ident, joins: &mut Vec<JoinExpr>) {
 /// the qualified column.
 fn join_path(related: &RelatedColumn, root: &Ident, joins: &mut Vec<JoinExpr>) -> Column {
     let mut parent = root.to_string();
+    let mut kind = JoinKind::Inner;
     for depth in 1..=related.path.len() {
         let hop = &related.path[depth - 1];
+        if hop.nullable {
+            kind = JoinKind::Left;
+        }
         let alias = path_alias_of(&related.path[..depth]);
         if !joins
             .iter()
             .any(|j| j.source.alias.as_deref() == Some(alias.as_str()))
         {
             joins.push(JoinExpr {
-                kind: JoinKind::Left,
+                kind,
                 source: QuerySource {
                     name: hop.table.clone(),
                     alias: Some(alias.clone().into()),

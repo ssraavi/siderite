@@ -260,3 +260,10 @@ async fn many_to_many_rolls_back_on_constraint_errors() {
         "the valid link was rolled back too"
     );
 }
+
+#[tokio::test]
+async fn non_null_foreign_keys_use_inner_joins() {
+    let db = db().await;
+    let s = seed(&db).await;
+    common::joins::join_kinds(&db, &s).await;
+}

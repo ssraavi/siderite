@@ -77,6 +77,12 @@
   `documents` / `range` windows on MongoDB, which also gains aggregates
   over windows (running and moving totals). Frames on ranking, `NTILE`,
   `LAG` and `LEAD` windows are an `InvalidPlan` error.
+- **ORM:** related traversals (`join`, `select_related`, related
+  filters) use `INNER JOIN` through non-null foreign keys and `LEFT JOIN`
+  from the first nullable hop on. `RelHop` gains `nullable` and `FkSlot`
+  gains `NULLABLE` (default `true`). Rows are unchanged under referential
+  integrity; a dangling non-null key (MongoDB, or SQL without a
+  constraint) now drops the row.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.
@@ -223,6 +229,12 @@
   slower FastAPI baseline.
 
 ### Added
+- **ORM:** related traversals (`join`, `select_related`, related
+  filters) use `INNER JOIN` through non-null foreign keys and `LEFT JOIN`
+  from the first nullable hop on. `RelHop` gains `nullable` and `FkSlot`
+  gains `NULLABLE` (default `true`). Rows are unchanged under referential
+  integrity; a dangling non-null key (MongoDB, or SQL without a
+  constraint) now drops the row.
 - **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
   (with `query_file*!`, `#[siderite::sql_query]` item structs,
   arity-checked `*_unchecked!`, and compile-time `:name` dialect
@@ -419,6 +431,12 @@
 
 
 ### Added
+- **ORM:** related traversals (`join`, `select_related`, related
+  filters) use `INNER JOIN` through non-null foreign keys and `LEFT JOIN`
+  from the first nullable hop on. `RelHop` gains `nullable` and `FkSlot`
+  gains `NULLABLE` (default `true`). Rows are unchanged under referential
+  integrity; a dangling non-null key (MongoDB, or SQL without a
+  constraint) now drops the row.
 - **Release:** prebuilt `siderite` archives for Linux (static musl,
   x86-64 and ARM64) and macOS on Intel, next to Apple silicon, each with
   signed build provenance (`gh attestation verify`). Release notes come
@@ -876,6 +894,12 @@
 - CLI serve command is `run` (was `runserver`). The `siderite` binary wraps `cargo run` in an application package and adds `siderite new`.
 
 ### Added
+- **ORM:** related traversals (`join`, `select_related`, related
+  filters) use `INNER JOIN` through non-null foreign keys and `LEFT JOIN`
+  from the first nullable hop on. `RelHop` gains `nullable` and `FkSlot`
+  gains `NULLABLE` (default `true`). Rows are unchanged under referential
+  integrity; a dangling non-null key (MongoDB, or SQL without a
+  constraint) now drops the row.
 - **Core:** `CsrfOrigin` middleware (`App::csrf_origin`) rejects unsafe
   methods unless `Sec-Fetch-Site` is `same-origin` or `Origin` (else the
   `Referer` origin) equals a configured origin. Failures are one generic
@@ -978,6 +1002,12 @@
   - **Config:** `set()` overrides win regardless of call order.
 
 ### Added
+- **ORM:** related traversals (`join`, `select_related`, related
+  filters) use `INNER JOIN` through non-null foreign keys and `LEFT JOIN`
+  from the first nullable hop on. `RelHop` gains `nullable` and `FkSlot`
+  gains `NULLABLE` (default `true`). Rows are unchanged under referential
+  integrity; a dangling non-null key (MongoDB, or SQL without a
+  constraint) now drops the row.
 - Examples `blog_postgres`, `todo_mongo` and `polyglot`, and the configuration and cache guides (`docs/CONFIG.md`, `docs/CACHE.md`).
 - Phase 6 production tooling:
   - **Configuration:** `siderite-config` layers defaults, TOML, environment and overrides with figment. It supports per-alias database URLs and redacts `Secret` values. `init_tracing` installs a subscriber.

@@ -77,8 +77,9 @@ Comparing with a `NULL` literal (`Author::age.eq(None::<i32>)`) compiles to
 
 - **Related traversal.** `Book::author.join(Author::name)` is a `Joined`
   handle whose lookups produce `Expr::Related`. `QueryPlan::resolve_relations`
-  turns each into a `LEFT JOIN` with a stable alias (`author`,
-  `author__team`), shared between uses.
+  turns each into a join with a stable alias (`author`, `author__team`),
+  shared between uses: `INNER JOIN` while the path's foreign keys are
+  non-null, `LEFT JOIN` from its first nullable hop on.
 - **Annotations.** `annotate("n", expr)` names an expression. Later
   `filter` / `order_by` / `project` calls refer to it with `Expr::col("n")`,
   and the expression is inlined. A predicate containing an aggregate
