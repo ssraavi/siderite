@@ -189,12 +189,17 @@ async fn prefetch_related_loads_targets_with_one_extra_query() {
 }
 
 #[tokio::test]
-async fn prefetch_rejects_multi_hop_paths() {
+async fn prefetch_follows_the_shared_contract() {
     let db = db().await;
-    let outcome = Book::objects(&db)
-        .prefetch_related(Book::author_relation().then(Author::team_relation()))
-        .all()
-        .await;
+    let s = seed(&db).await;
+    common::prefetch::prefetch_relations(&db, &s).await;
+}
+
+#[tokio::test]
+async fn prefetch_rejects_unknown_many_to_many_relations() {
+    let db = db().await;
+    let unknown = Prefetch::many_to_many("x", |b: &mut Book| &mut b.tag_set);
+    let outcome = Book::objects(&db).prefetch_related(unknown).all().await;
     assert!(matches!(
         outcome,
         Err(OrmError::Query(QueryError::InvalidPlan(_)))

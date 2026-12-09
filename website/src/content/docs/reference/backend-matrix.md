@@ -30,12 +30,6 @@ client and is not in this table.
 | Bind parameter limit (`max_params`) | 65535 | 32766 | 65535 | 50000 rows per `insert_many` |
 | Schema migrations | yes | yes | yes | yes (feature `mongodb`, BSON schema commands) |
 
-## Not yet
-
-- Reverse foreign-key and many-to-many `prefetch_related` (no slot on the
-  model struct for the children)
-- Multi-hop `prefetch_related` (use `select_related`)
-
 ## See also
 
 - [Backends](/siderite/guides/data/backends/)

@@ -27,6 +27,7 @@ pub mod ops;
 mod persist;
 pub mod plan;
 pub mod queryset;
+pub mod related_set;
 pub mod relations;
 pub mod router;
 pub mod signals;
@@ -64,6 +65,7 @@ pub use plan::{
     QueryPlan, QuerySource, SelectExpr, SetOp,
 };
 pub use queryset::{CursorPage, Page, Prefetch, QuerySet, Relation};
+pub use related_set::RelatedSet;
 pub use relations::{ForeignKey, ManyToManyManager, OneToOne};
 pub use types::{DbType, SqlType};
 pub use value::Value;

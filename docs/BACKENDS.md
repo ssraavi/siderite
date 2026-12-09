@@ -137,8 +137,3 @@ Feature `mongodb-native` (off by default) adds `MongoBackend::connect_native(url
 ## Raw queries
 
 `Db::raw_sql` returns a `QueryResult`; decode it with `result.decode::<Model>()` (columns by name), `result.decode_values::<(A, B)>()` (columns by position) or `result.scalar()`. `Row::get_as::<T>(column)` decodes one value. `Db::raw_execute` returns the affected row count. Values are always bound; never format untrusted input into the SQL text.
-
-## Deferred
-
-* Reverse foreign-key and many-to-many `prefetch_related` (the model struct has no slot to hold the children); use `ManyToManyManager::queryset()` or a filtered `QuerySet` for those.
-* Multi-hop `prefetch_related` (use `select_related`).

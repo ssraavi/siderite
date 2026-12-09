@@ -29,12 +29,12 @@ its source. Tick an item here when its source document is updated too.
 
 Source: docs/BACKENDS.md, Deferred.
 
-- [ ] Reverse foreign-key and many-to-many `prefetch_related`.
-- [ ] Multi-hop `prefetch_related`.
-- [ ] Window frames (`ROWS BETWEEN ..`).
-- [ ] `INNER JOIN` for non-null foreign keys.
-- [ ] `ArrayAgg` on MySQL.
-- [ ] Unbounded scalar subqueries and grouped windows on MongoDB.
+- [x] Reverse foreign-key and many-to-many `prefetch_related`.
+- [x] Multi-hop `prefetch_related`.
+- [x] Window frames (`ROWS BETWEEN ..`).
+- [x] `INNER JOIN` for non-null foreign keys.
+- [x] `ArrayAgg` on MySQL.
+- [x] Unbounded scalar subqueries and grouped windows on MongoDB.
 
 ## Validation and serialization
 

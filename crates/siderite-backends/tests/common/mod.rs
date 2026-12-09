@@ -12,6 +12,7 @@ use siderite_orm::{
     ModelMeta, OnDelete, OrderDirection, QueryError, Relation, RelationKind, RelationMeta, Row,
     Value, read_column,
 };
+use siderite_orm::{Prefetch, RelatedSet};
 use uuid::Uuid;
 
 /// Implements the pieces of `Model` that are identical for every test model.
@@ -37,6 +38,7 @@ pub mod cursor;
 pub mod frames;
 pub mod grouped;
 pub mod joins;
+pub mod prefetch;
 
 fn auto_pk() -> FieldMeta {
     FieldMeta {
@@ -107,6 +109,8 @@ pub struct Author {
     pub name: String,
     pub age: Option<i32>,
     pub team: Option<ForeignKey<Team>>,
+    /// Filled by [`Author::books_prefetch`].
+    pub books: RelatedSet<Book>,
 }
 
 impl Author {
@@ -121,7 +125,13 @@ impl Author {
             name: name.into(),
             age,
             team: None,
+            books: RelatedSet::default(),
         }
+    }
+
+    /// Reverse prefetch of `books` (`Book::author`).
+    pub fn books_prefetch() -> Prefetch<Author, Book> {
+        Prefetch::reverse(Book::author_relation(), |a| &mut a.books)
     }
 
     /// `select_related` / `prefetch_related` handle for `team`.
@@ -191,6 +201,7 @@ impl Model for Author {
             name: read_column(row, prefix, "name")?,
             age: read_column(row, prefix, "age")?,
             team: read_column(row, prefix, "team_id")?,
+            books: RelatedSet::default(),
         })
     }
 }
@@ -201,6 +212,8 @@ impl Model for Author {
 pub struct Tag {
     pub slug: String,
     pub label: String,
+    /// Filled by [`Tag::books_prefetch`].
+    pub books: RelatedSet<Book>,
 }
 
 impl Tag {
@@ -211,7 +224,13 @@ impl Tag {
         Self {
             slug: slug.into(),
             label: label.into(),
+            books: RelatedSet::default(),
         }
+    }
+
+    /// Reverse many-to-many prefetch of `Book.tags`.
+    pub fn books_prefetch() -> Prefetch<Tag, Book> {
+        Prefetch::many_to_many_reverse("tags", |t| &mut t.books)
     }
 }
 
@@ -246,6 +265,7 @@ impl Model for Tag {
         Ok(Self {
             slug: read_column(row, prefix, "slug")?,
             label: read_column(row, prefix, "label")?,
+            books: RelatedSet::default(),
         })
     }
 }
@@ -262,6 +282,8 @@ pub struct Book {
     pub likes: i64,
     pub dislikes: i64,
     pub published: NaiveDate,
+    /// Filled by [`Book::tags_prefetch`].
+    pub tag_set: RelatedSet<Tag>,
 }
 
 impl Book {
@@ -284,7 +306,13 @@ impl Book {
             likes: 0,
             dislikes: 0,
             published: NaiveDate::from_ymd_opt(2020, 1, 15).unwrap(),
+            tag_set: RelatedSet::default(),
         }
+    }
+
+    /// Many-to-many prefetch of `tags`.
+    pub fn tags_prefetch() -> Prefetch<Book, Tag> {
+        Prefetch::many_to_many("tags", |b| &mut b.tag_set)
     }
 
     /// `select_related` / `prefetch_related` handle for `author`.
@@ -378,6 +406,7 @@ impl Model for Book {
             likes: read_column(row, prefix, "likes")?,
             dislikes: read_column(row, prefix, "dislikes")?,
             published: read_column(row, prefix, "published")?,
+            tag_set: RelatedSet::default(),
         })
     }
 }

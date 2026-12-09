@@ -81,7 +81,7 @@ over the join table).
 
 ```rust
 let todos = Todo::objects(&db)
-    .select_related(Todo::owner.relation())
+    .select_related(Relation::new(Todo::owner, |t| &mut t.owner))
     .all()
     .await?;
 ```
@@ -89,11 +89,46 @@ let todos = Todo::objects(&db)
 `select_related` adds a `JOIN` and fills the cached object on each
 `ForeignKey` / `OneToOne` so later `fetch_*` does not hit the database.
 
-`prefetch_related` issues a follow-up query and attaches related rows.
-Reverse foreign-key and many-to-many `prefetch_related` are not modelled on
-the struct (no slot to hold the children); use
-`ManyToManyManager::queryset()` or a filtered `QuerySet`. Multi-hop
-prefetch is also deferred — use `select_related` for those.
+`prefetch_related` issues one follow-up query per relation and batch
+(`WHERE key IN (..)`, sized to the backend's bind budget) and attaches the
+rows, never one query per parent.
+
+- **Forward keys:** pass a `Relation`. Chains such as
+  `Relation::new(Book::author, |b| &mut b.author).then(..)` cost one query
+  per hop.
+- **Reverse keys and many-to-many:** declare a `RelatedSet<T>` field with
+  `#[field(skip)]` (add `#[serde(skip)]` if the model derives `Validate`
+  or `Schema`) and prefetch it. A many-to-many costs two queries: the
+  join table, then the targets.
+- **Nesting:** `Prefetch::then` prefetches from the loaded targets, and
+  `Prefetch::queryset` filters or orders them.
+
+```rust
+#[derive(Model)]
+struct User {
+    #[field(primary_key, auto)]
+    id: i64,
+    #[field(skip)]
+    todos: RelatedSet<Todo>,
+}
+
+let users = User::objects(&db)
+    .prefetch_related(
+        Prefetch::reverse(Relation::new(Todo::owner, |t| &mut t.owner), |u| {
+            &mut u.todos
+        })
+            .queryset(Todo::objects(&db).order_by([Todo::id.asc()]))
+            .then(Prefetch::many_to_many("tags", |t| &mut t.tag_set)),
+    )
+    .all()
+    .await?;
+for todo in users[0].todos.iter() { /* todo.tag_set is loaded too */ }
+```
+
+`Prefetch::many_to_many_reverse("tags", slot)` loads the same relation from
+the target side (`tag.todos`). A `RelatedSet` compares equal regardless of
+contents, serializes as the loaded list (`null` when unloaded), and
+deserializes as unloaded.
 
 MongoDB compiles relation traversals and `select_related` to
 `$lookup` and `$unwind` stages.

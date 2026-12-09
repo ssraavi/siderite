@@ -54,3 +54,11 @@ async fn array_agg() {
     common::array_agg::array_agg(&t.db, &s).await;
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn prefetch_relations() {
+    let (t, s) = TestDb::seeded().await.unwrap();
+    common::prefetch::prefetch_relations(&t.db, &s).await;
+    t.cleanup().await;
+}

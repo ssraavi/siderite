@@ -157,10 +157,7 @@ async fn duplicate_keys_and_unique_indexes_are_constraint_errors() {
         return;
     };
     let db = &t.db;
-    let tag = Tag {
-        slug: "rust".into(),
-        label: "Rust".into(),
-    };
+    let tag = Tag::new("rust", "Rust");
     Tag::objects(db).create(tag.clone()).await.unwrap();
     let err = Tag::objects(db).create(tag).await;
     assert!(

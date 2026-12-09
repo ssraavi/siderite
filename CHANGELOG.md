@@ -89,6 +89,13 @@
   `NULL` values stay `null` elements and filtered rows are left out.
   `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
   `Feature::Arrays`; inside a MySQL window only the plain form compiles.
+- **ORM:** `prefetch_related` for reverse foreign keys
+  (`Prefetch::reverse`), many-to-many relations from either side
+  (`Prefetch::many_to_many`, `Prefetch::many_to_many_reverse`) and
+  multi-hop forward keys (`a.then(b)`), plus `Prefetch::then` for nested
+  prefetches. Children land in the new `RelatedSet<T>` field
+  (`#[field(skip)]`). Each relation costs one query per bind-sized batch
+  (two for many-to-many), never one per parent.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.
@@ -247,6 +254,13 @@
   `NULL` values stay `null` elements and filtered rows are left out.
   `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
   `Feature::Arrays`; inside a MySQL window only the plain form compiles.
+- **ORM:** `prefetch_related` for reverse foreign keys
+  (`Prefetch::reverse`), many-to-many relations from either side
+  (`Prefetch::many_to_many`, `Prefetch::many_to_many_reverse`) and
+  multi-hop forward keys (`a.then(b)`), plus `Prefetch::then` for nested
+  prefetches. Children land in the new `RelatedSet<T>` field
+  (`#[field(skip)]`). Each relation costs one query per bind-sized batch
+  (two for many-to-many), never one per parent.
 - **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
   (with `query_file*!`, `#[siderite::sql_query]` item structs,
   arity-checked `*_unchecked!`, and compile-time `:name` dialect
@@ -455,6 +469,13 @@
   `NULL` values stay `null` elements and filtered rows are left out.
   `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
   `Feature::Arrays`; inside a MySQL window only the plain form compiles.
+- **ORM:** `prefetch_related` for reverse foreign keys
+  (`Prefetch::reverse`), many-to-many relations from either side
+  (`Prefetch::many_to_many`, `Prefetch::many_to_many_reverse`) and
+  multi-hop forward keys (`a.then(b)`), plus `Prefetch::then` for nested
+  prefetches. Children land in the new `RelatedSet<T>` field
+  (`#[field(skip)]`). Each relation costs one query per bind-sized batch
+  (two for many-to-many), never one per parent.
 - **Release:** prebuilt `siderite` archives for Linux (static musl,
   x86-64 and ARM64) and macOS on Intel, next to Apple silicon, each with
   signed build provenance (`gh attestation verify`). Release notes come
@@ -924,6 +945,13 @@
   `NULL` values stay `null` elements and filtered rows are left out.
   `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
   `Feature::Arrays`; inside a MySQL window only the plain form compiles.
+- **ORM:** `prefetch_related` for reverse foreign keys
+  (`Prefetch::reverse`), many-to-many relations from either side
+  (`Prefetch::many_to_many`, `Prefetch::many_to_many_reverse`) and
+  multi-hop forward keys (`a.then(b)`), plus `Prefetch::then` for nested
+  prefetches. Children land in the new `RelatedSet<T>` field
+  (`#[field(skip)]`). Each relation costs one query per bind-sized batch
+  (two for many-to-many), never one per parent.
 - **Core:** `CsrfOrigin` middleware (`App::csrf_origin`) rejects unsafe
   methods unless `Sec-Fetch-Site` is `same-origin` or `Origin` (else the
   `Referer` origin) equals a configured origin. Failures are one generic
@@ -1038,6 +1066,13 @@
   `NULL` values stay `null` elements and filtered rows are left out.
   `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
   `Feature::Arrays`; inside a MySQL window only the plain form compiles.
+- **ORM:** `prefetch_related` for reverse foreign keys
+  (`Prefetch::reverse`), many-to-many relations from either side
+  (`Prefetch::many_to_many`, `Prefetch::many_to_many_reverse`) and
+  multi-hop forward keys (`a.then(b)`), plus `Prefetch::then` for nested
+  prefetches. Children land in the new `RelatedSet<T>` field
+  (`#[field(skip)]`). Each relation costs one query per bind-sized batch
+  (two for many-to-many), never one per parent.
 - Examples `blog_postgres`, `todo_mongo` and `polyglot`, and the configuration and cache guides (`docs/CONFIG.md`, `docs/CACHE.md`).
 - Phase 6 production tooling:
   - **Configuration:** `siderite-config` layers defaults, TOML, environment and overrides with figment. It supports per-alias database URLs and redacts `Secret` values. `init_tracing` installs a subscriber.

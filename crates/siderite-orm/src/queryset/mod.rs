@@ -22,20 +22,23 @@
 mod combine;
 mod cursor;
 mod fetch;
+mod prefetch;
 mod related;
 mod rows;
 mod write;
 
 pub use cursor::CursorPage;
 pub use fetch::Page;
-pub use related::{Prefetch, Relation};
+pub use prefetch::Prefetch;
+pub use related::Relation;
 
 use crate::db::Db;
 use crate::error::QueryError;
 use crate::expr::{Column, Expr, Ident};
 use crate::model::Model;
 use crate::plan::{DistinctMode, LockMode, OrderDirection, OrderExpr, QueryPlan, SelectExpr};
-use related::{Prefetcher, RelNode};
+use prefetch::Prefetcher;
+use related::RelNode;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
