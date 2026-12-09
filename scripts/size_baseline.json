@@ -26,7 +26,7 @@
     "crates/siderite-cli": 98,
     "crates/siderite-config": 18,
     "crates/siderite-core": 292,
-    "crates/siderite-macros": 246,
+    "crates/siderite-macros": 244,
     "crates/siderite-migrations": 384,
     "crates/siderite-openapi": 16,
     "crates/siderite-orm": 216,

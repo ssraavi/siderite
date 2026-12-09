@@ -24,7 +24,7 @@ pub fn named(plans: &[FieldPlan<'_>], hooks: Hooks) -> TokenStream {
     let mutable = (!fields.is_empty()).then(|| quote!(mut));
     let entries = fields.into_iter().map(|plan| {
         let ident = plan.ident;
-        let key = &plan.key;
+        let key = &plan.output_key;
         let entry = quote! {
             __map.serialize_entry(
                 #key,

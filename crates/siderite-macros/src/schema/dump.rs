@@ -124,7 +124,7 @@ fn field_stmt(
     predicates: &mut Vec<WherePredicate>,
 ) -> TokenStream {
     let validation = quote!(::siderite::validation);
-    let (ident, ty, key) = (plan.ident, plan.ty, &plan.key);
+    let (ident, ty, key) = (plan.ident, plan.ty, &plan.output_key);
     let is_default = default_check(plan, container, predicates);
     let serialize = hooks.serialize_field(&plan.rust_name, quote!(__value));
     let inner = quote! {

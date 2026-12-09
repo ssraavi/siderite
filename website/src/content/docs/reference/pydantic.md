@@ -29,7 +29,7 @@ exact match.
 | `Field(min_length=, max_length=, pattern=, gt=, ge=, lt=, le=, multiple_of=)` | `#[field(...)]` with the same names | Regex patterns are checked at compile time |
 | `Field(alias=)` | `#[serde(rename)]` | Serde is the single source of truth for key names |
 | `Field(validation_alias=)` | `#[field(validation_alias)]` | |
-| `Field(serialization_alias=)` | Must equal the Serde key | Each type has one schema |
+| `Field(serialization_alias=)` | `#[field(serialization_alias)]` | `Dump` output only; input key `writeOnly`, output key `readOnly` in the schema |
 | `Field(default=, default_factory=)` | `#[field(default...)]` plus `#[serde(default...)]` | Serde performs the defaulting |
 | `Field(exclude=True)` | `#[field(exclude)]` | |
 | `Field(strict=True)` | `#[field(strict)]` | |

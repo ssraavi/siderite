@@ -1,7 +1,8 @@
 //! Code generation for fields: properties, tuple items and annotations.
 
 use crate::attrs::field::Keyword;
-use crate::attrs::plan::{TupleElement, resolve_named};
+use crate::attrs::plan::check_output_keys;
+use crate::attrs::plan::{FieldPlan, TupleElement, resolve_named};
 use crate::attrs::rename::RenameRule;
 use crate::diag::Errors;
 use crate::probe::Hooks;
@@ -50,6 +51,8 @@ pub struct ObjectSpec<'a> {
     pub tag: Option<(&'a str, &'a str)>,
     /// Computed-field documentation (top-level structs only).
     pub computed: Option<Hooks>,
+    /// Whether `serialization_alias` may rename output keys (structs only).
+    pub output_aliases: bool,
 }
 
 /// Object schema expression for named fields.
@@ -60,11 +63,8 @@ pub fn object_expr(
 ) -> TokenStream {
     let reserved: Vec<String> = spec.tag.iter().map(|(t, _)| (*t).to_owned()).collect();
     let plans = resolve_named(fields, spec.rule, spec.container_default, &reserved, errors);
-    let props = plans.iter().map(|plan| {
-        let (key, required) = (&plan.key, plan.required);
-        let schema = field_schema(plan.ty, &plan.schema_keywords());
-        quote!(__object.property(#key, #required, #schema);)
-    });
+    check_output_keys(&plans, spec.output_aliases, errors);
+    let props = plans.iter().map(property_stmts);
     let tag_stmt = spec.tag.map(|(tag, name)| {
         quote!(__object.property(#tag, true, ::siderite::__private::const_string(#name));)
     });
@@ -79,6 +79,37 @@ pub fn object_expr(
         #computed
         __object.build(#deny)
     }}
+}
+
+/// Property statements for one field.
+///
+/// A field whose output key differs from its input key is documented
+/// twice, like Pydantic's separate input and output names: the input key
+/// as `writeOnly` and the output key as `readOnly`, so OpenAPI shows each
+/// only in the direction it applies to.
+fn property_stmts(plan: &FieldPlan<'_>) -> TokenStream {
+    let (key, required) = (&plan.key, plan.required);
+    let mut keywords = plan.schema_keywords();
+    if plan.output_key == plan.key {
+        let schema = field_schema(plan.ty, &keywords);
+        return quote!(__object.property(#key, #required, #schema););
+    }
+    let output_key = &plan.output_key;
+    let mut stmts = TokenStream::new();
+    if plan.read {
+        keywords.push(("writeOnly", quote!(true)));
+        let schema = field_schema(plan.ty, &keywords);
+        stmts.extend(quote!(__object.property(#key, #required, #schema);));
+        keywords.pop();
+    }
+    if plan.written {
+        keywords.push(("readOnly", quote!(true)));
+        let schema = field_schema(plan.ty, &keywords);
+        stmts.extend(quote! {
+            __object.property(#output_key, #required, #schema);
+        });
+    }
+    stmts
 }
 
 /// Tuple elements of an unnamed field list.

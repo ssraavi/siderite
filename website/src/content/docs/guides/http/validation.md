@@ -90,6 +90,7 @@ from Serde (`rename`, `rename_all`).
 | `gt`, `ge`, `lt`, `le` | Numeric bounds | `exclusiveMinimum`, `minimum`, `exclusiveMaximum`, `maximum` |
 | `multiple_of` | Divisibility | `multipleOf` |
 | `validation_alias = "x"` | Extra accepted input key | — |
+| `serialization_alias = "x"` | Output key written by `Dump` | Input key `writeOnly`, output key `readOnly` |
 | `default = expr`, `default_factory = path` | Field becomes optional; Serde must also default it | Left out of `required` |
 | `strict` | Strict mode for this field only | — |
 | `exclude` | Left out of `dump` output | — |

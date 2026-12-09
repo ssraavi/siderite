@@ -1,0 +1,23 @@
+error: `alias` must equal the serde key `b`; use `#[serde(rename = "renamed")]` to rename the field, `validation_alias` for an extra accepted input name, or `serialization_alias` for a different output name
+ --> tests/ui/field_serialization_alias_conflict.rs:7:21
+  |
+7 |     #[field(alias = "renamed")]
+  |                     ^^^^^^^^^
+
+error: `serialization_alias` `b` is another field's input key; pick a name no other field uses
+ --> tests/ui/field_serialization_alias_conflict.rs:5:35
+  |
+5 |     #[field(serialization_alias = "b")]
+  |                                   ^^^
+
+error: duplicate output name `d`
+  --> tests/ui/field_serialization_alias_conflict.rs:11:35
+   |
+11 |     #[field(serialization_alias = "d")]
+   |                                   ^^^
+
+error: `serialization_alias` is only supported on struct fields; enum variants serialize with plain Serde, so use `#[serde(rename)]`
+  --> tests/ui/field_serialization_alias_conflict.rs:18:39
+   |
+18 |         #[field(serialization_alias = "out")]
+   |                                       ^^^^^

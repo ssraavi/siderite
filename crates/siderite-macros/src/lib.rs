@@ -132,9 +132,9 @@ pub fn derive_schema(input: TokenStream) -> TokenStream {
 /// compile time), `email`, `gt`, `ge`, `lt`, `le`, `multiple_of` (numeric
 /// literals). Naming: `alias` (must equal the serde key; use
 /// `#[serde(rename)]` to rename), `validation_alias` (extra accepted input
-/// key), `serialization_alias` (must equal the serde key: there is one schema
-/// per type, unlike Pydantic). Defaults: `default = <expr>` /
-/// `default_factory = path` document the default and drive
+/// key), `serialization_alias` (output key written by `Dump`; the schema
+/// marks the input key `writeOnly` and this one `readOnly`). Defaults:
+/// `default = <expr>` / `default_factory = path` document the default and drive
 /// `exclude_defaults`; the field must *also* have a serde default
 /// (`#[serde(default)]`, `#[serde(default = "path")]`, or a container
 /// default), which stays the source of truth for deserialization.

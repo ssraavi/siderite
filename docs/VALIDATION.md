@@ -84,13 +84,26 @@ The same attribute is read by both `#[derive(Validate)]` and `#[derive(Schema)]`
 | `gt`, `ge`, `lt`, `le` | Numeric bounds, compared exactly for integers | `exclusiveMinimum`, `minimum`, `exclusiveMaximum`, `maximum` |
 | `multiple_of` | Divisibility | `multipleOf` |
 | `validation_alias = "x"` | Extra accepted input key | — |
+| `serialization_alias = "x"` | Output key written by `Dump` | Input key `writeOnly`, output key `readOnly` |
 | `default = expr`, `default_factory = path` | Field becomes optional; Serde must also default it | Field left out of `required` |
 | `strict` | Strict mode for this field only | — |
 | `exclude` | Left out of `dump` output | — |
 | `validator = path` | Reusable after-validator, `fn(&T) -> Result<(), FieldError>` | — |
 | `title`, `description`, `examples(...)` | — | Annotations |
 
-Key names always come from Serde (`rename`, `rename_all`). Error locations use the key the client actually sent, which may be an alias.
+Key names come from Serde (`rename`, `rename_all`). Error locations use the key the client actually sent, which may be an alias.
+
+A field can read and write different names, as with Pydantic's `validation_alias` and `serialization_alias`:
+
+```rust
+#[derive(Serialize, Deserialize, Validate, Schema)]
+struct Account {
+    #[field(validation_alias = "login", serialization_alias = "handle")]
+    user_name: String,
+}
+```
+
+Input is read from `user_name` or `login`; `Dump` output (and so `Json<T>` responses) writes `handle`. Plain `serde_json::to_value` still writes the Serde key. Dump `include`/`exclude` sets name output keys. The schema documents the input key as `writeOnly` and the output key as `readOnly`, so OpenAPI shows each only in the direction it applies to. An output name may not repeat another field's input or output name, and enum variants do not support it (their output is plain Serde).
 
 ## Validators, computed fields and serializers
 
@@ -185,4 +198,3 @@ pub struct BookPatch {
 * `exclude_unset`: this needs to know which fields were explicitly set, which Serde does not record.
 * `wrap` and `plain` validator modes.
 * MessagePack output (spec §19).
-* Different validation and serialization aliases on the same field. Each type has a single schema, so the derive rejects this combination.

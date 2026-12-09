@@ -16,8 +16,11 @@ pub struct FieldPlan<'a> {
     pub ty: &'a Type,
     /// Rust name without `r#`.
     pub rust_name: String,
-    /// Wire key (serde `rename` / `rename_all`), used for input and output.
+    /// Wire key (serde `rename` / `rename_all`), used for input and for
+    /// plain Serde output.
     pub key: String,
+    /// Key written by `Dump`: `serialization_alias`, else the wire key.
+    pub output_key: String,
     pub serde: FieldSerde,
     pub options: FieldOptions,
     pub doc: Option<String>,
@@ -95,7 +98,7 @@ pub fn resolve_named<'a>(
             .rename
             .clone()
             .unwrap_or_else(|| rule.map_or(rust_name.clone(), |r| r.apply_to_field(&rust_name)));
-        check_names(&options, &key, errors);
+        check_alias(&options, &key, errors);
         let has_serde_default =
             serde.default.is_some() || container_default || serde.skip_deserializing;
         if let Some(default) = &options.default
@@ -120,11 +123,16 @@ pub fn resolve_named<'a>(
             continue;
         }
         let required = !(is_option(&field.ty) || has_serde_default);
+        let output_key = options
+            .serialization_alias
+            .as_ref()
+            .map_or_else(|| key.clone(), syn::LitStr::value);
         out.push(FieldPlan {
             ident,
             ty: &field.ty,
             rust_name,
             key,
+            output_key,
             read: !serde.skip_deserializing,
             written: !serde.skip_serializing,
             serde,
@@ -136,32 +144,68 @@ pub fn resolve_named<'a>(
     out
 }
 
-/// `alias` and `serialization_alias` must equal the wire key: there is one
-/// schema per type, so input and output names cannot differ.
-fn check_names(options: &FieldOptions, key: &str, errors: &mut Errors) {
+/// `alias` must equal the wire key: it names the field in both directions,
+/// which is what serde `rename` already does.
+fn check_alias(options: &FieldOptions, key: &str, errors: &mut Errors) {
     if let Some(alias) = &options.alias
         && alias.value() != key
     {
         errors.spanned(
             alias,
             format!(
-                "`alias` must equal the serde key `{key}`; use `#[serde(rename = \"{}\")]` \
-                 to rename the field, or `validation_alias` for an extra accepted input name",
+                "`alias` must equal the serde key `{key}`; use \
+                 `#[serde(rename = \"{}\")]` to rename the field, \
+                 `validation_alias` for an extra accepted input name, or \
+                 `serialization_alias` for a different output name",
                 alias.value()
             ),
         );
     }
-    if let Some(alias) = &options.serialization_alias
-        && alias.value() != key
-    {
-        errors.spanned(
-            alias,
-            format!(
-                "`serialization_alias` must equal the serde key `{key}`: validation and \
-                 serialization share one schema, so use `#[serde(rename = \"{}\")]` instead",
-                alias.value()
-            ),
-        );
+}
+
+/// Check that serialization aliases are usable and unambiguous.
+///
+/// Only struct models dump field by field, so `allowed` is `false` for
+/// enum variants, whose output is plain Serde. Two fields may not share an
+/// output key, and an alias may not reuse another field's input key, since
+/// the schema documents both under one set of properties.
+///
+/// Args:
+///     plans: The resolved fields of one struct or variant.
+///     allowed: Whether this shape honours `serialization_alias`.
+///     errors: Diagnostics sink.
+pub fn check_output_keys(plans: &[FieldPlan<'_>], allowed: bool, errors: &mut Errors) {
+    let inputs: HashSet<&str> = plans.iter().map(|p| p.key.as_str()).collect();
+    let mut seen = HashSet::new();
+    for plan in plans {
+        let alias = plan.options.serialization_alias.as_ref();
+        if let Some(alias) = alias
+            && plan.output_key != plan.key
+            && (!allowed || inputs.contains(plan.output_key.as_str()))
+        {
+            let message = if allowed {
+                format!(
+                    "`serialization_alias` `{}` is another field's input \
+                     key; pick a name no other field uses",
+                    plan.output_key
+                )
+            } else {
+                "`serialization_alias` is only supported on struct fields; \
+                 enum variants serialize with plain Serde, so use \
+                 `#[serde(rename)]`"
+                    .to_owned()
+            };
+            errors.spanned(alias, message);
+            continue;
+        }
+        if plan.written && !seen.insert(plan.output_key.as_str()) {
+            let key = &plan.output_key;
+            let message = format!("duplicate output name `{key}`");
+            match alias {
+                Some(alias) => errors.spanned(alias, message),
+                None => errors.spanned(plan.ident, message),
+            }
+        }
     }
 }
 

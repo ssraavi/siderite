@@ -108,6 +108,7 @@ fn variant_schema(
                 deny_unknown_fields: container.forbids_extra(),
                 tag,
                 computed: None,
+                output_aliases: false,
             };
             let object = object_expr(fields, &spec, errors);
             if tag.is_some() {

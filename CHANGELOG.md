@@ -38,6 +38,13 @@
   `benchmarks/run_benchmarks.py`, and the `mysql_driver_probe` crate.
 
 ### Added
+- **Validation:** `#[field(serialization_alias = "x")]` may now differ
+  from the Serde key, like Pydantic's separate validation and
+  serialization aliases. `Dump` output (and so `Json<T>` responses)
+  writes the alias, input keeps the Serde key and `validation_alias`, and
+  the schema documents the input key as `writeOnly` and the output key as
+  `readOnly`. Enum variants reject it, as do output names that collide
+  with another field's input or output name.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.

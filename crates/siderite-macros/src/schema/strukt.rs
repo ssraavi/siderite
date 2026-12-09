@@ -23,6 +23,7 @@ pub fn body(
                 deny_unknown_fields: container.forbids_extra(),
                 tag: None,
                 computed: Some(hooks),
+                output_aliases: true,
             };
             object_expr(fields, &spec, errors)
         }
