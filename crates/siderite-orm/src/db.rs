@@ -43,6 +43,15 @@ enum Target {
     Conn(Arc<ConnState>),
 }
 
+/// How a raw entry point hands its SQL to the backend.
+#[derive(Clone, Copy)]
+enum Placeholders {
+    /// Caller-written SQL; a rewriting backend may adapt it.
+    AsWritten,
+    /// Compiled for the connected dialect; passed through untouched.
+    Native,
+}
+
 /// Handle to a database: a pool, or an open transaction.
 #[derive(Clone)]
 pub struct Db {
@@ -276,17 +285,11 @@ impl Db {
     /// # Errors
     /// Backend errors.
     pub async fn raw_sql(&self, sql: &str, params: Vec<Value>) -> Result<QueryResult, OrmError> {
-        tracing::trace!(sql, "raw query");
-        let mut executor = self.executor()?;
-        let result = self
-            .traced("raw", "", executor.as_ref().fetch_raw(sql, params))
-            .await;
-        executor.finish();
-        result
+        self.fetch_sql(Placeholders::AsWritten, sql, params).await
     }
 
     /// Raw SQL whose rows go to `sink` one at a time, straight from the
-    /// backend where it supports that (the SQL macros' path).
+    /// backend where it supports that.
     ///
     /// # Errors
     /// Backend errors, or the first error `sink` returns.
@@ -296,12 +299,8 @@ impl Db {
         params: Vec<Value>,
         sink: &mut dyn RowSink,
     ) -> Result<(), OrmError> {
-        tracing::trace!(sql, "raw query");
-        let mut executor = self.executor()?;
-        let query = executor.as_ref().fetch_raw_each(sql, params, sink);
-        let result = self.traced("raw", "", query).await;
-        executor.finish();
-        result
+        self.fetch_sql_each(Placeholders::AsWritten, sql, params, sink)
+            .await
     }
 
     /// Raw SQL returning the affected-row count. Parameters are bound.
@@ -309,11 +308,108 @@ impl Db {
     /// # Errors
     /// Backend errors.
     pub async fn raw_execute(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError> {
+        self.execute_sql(Placeholders::AsWritten, sql, params).await
+    }
+
+    /// [`raw_sql`](Self::raw_sql) for SQL already written for this
+    /// backend's dialect.
+    ///
+    /// A backend that rewrites raw placeholders (`siderite_backends::any`
+    /// with `rewrite_placeholders`) passes this SQL through unscanned. The
+    /// typed SQL macros and the migrator use it; application SQL that
+    /// should stay portable uses [`raw_sql`](Self::raw_sql).
+    ///
+    /// # Errors
+    /// Backend errors.
+    pub async fn native_sql(
+        &self,
+        // Written for the connected dialect.
+        sql: &str,
+        params: Vec<Value>,
+    ) -> Result<QueryResult, OrmError> {
+        self.fetch_sql(Placeholders::Native, sql, params).await
+    }
+
+    /// [`native_sql`](Self::native_sql), handing rows to `sink` one at
+    /// a time (the typed SQL macros' path).
+    ///
+    /// # Errors
+    /// Backend errors, or the first error `sink` returns.
+    pub async fn native_sql_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        self.fetch_sql_each(Placeholders::Native, sql, params, sink)
+            .await
+    }
+
+    /// [`native_sql`](Self::native_sql), returning the affected-row
+    /// count.
+    ///
+    /// # Errors
+    /// Backend errors.
+    pub async fn native_execute(
+        &self,
+        // Written for the connected dialect.
+        sql: &str,
+        params: Vec<Value>,
+    ) -> Result<u64, OrmError> {
+        self.execute_sql(Placeholders::Native, sql, params).await
+    }
+
+    async fn fetch_sql(
+        &self,
+        mode: Placeholders,
+        sql: &str,
+        params: Vec<Value>,
+    ) -> Result<QueryResult, OrmError> {
+        tracing::trace!(sql, "raw query");
+        let mut executor = self.executor()?;
+        let exec = executor.as_ref();
+        let query = match mode {
+            Placeholders::AsWritten => exec.fetch_raw(sql, params),
+            Placeholders::Native => exec.fetch_native(sql, params),
+        };
+        let result = self.traced("raw", "", query).await;
+        executor.finish();
+        result
+    }
+
+    async fn fetch_sql_each(
+        &self,
+        mode: Placeholders,
+        sql: &str,
+        params: Vec<Value>,
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        tracing::trace!(sql, "raw query");
+        let mut executor = self.executor()?;
+        let exec = executor.as_ref();
+        let query = match mode {
+            Placeholders::AsWritten => exec.fetch_raw_each(sql, params, sink),
+            Placeholders::Native => exec.fetch_native_each(sql, params, sink),
+        };
+        let result = self.traced("raw", "", query).await;
+        executor.finish();
+        result
+    }
+
+    async fn execute_sql(
+        &self,
+        mode: Placeholders,
+        sql: &str,
+        params: Vec<Value>,
+    ) -> Result<u64, OrmError> {
         tracing::trace!(sql, "raw statement");
         let mut executor = self.executor()?;
-        let result = self
-            .traced("raw", "", executor.as_ref().execute_raw(sql, params))
-            .await;
+        let exec = executor.as_ref();
+        let query = match mode {
+            Placeholders::AsWritten => exec.execute_raw(sql, params),
+            Placeholders::Native => exec.execute_native(sql, params),
+        };
+        let result = self.traced("raw", "", query).await;
         executor.finish();
         result
     }

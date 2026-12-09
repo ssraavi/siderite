@@ -245,6 +245,55 @@ pub trait Executor: Send + Sync + 'static {
     /// Run raw SQL returning the affected-row count. `params` are bound.
     async fn execute_raw(&self, sql: &str, params: Vec<Value>) -> Result<u64, OrmError>;
 
+    /// Run SQL already written for this backend's dialect, returning rows.
+    ///
+    /// The typed SQL macros call this. The default is
+    /// [`fetch_raw`](Self::fetch_raw); a wrapper that rewrites raw SQL
+    /// overrides it to pass `sql` through untouched.
+    ///
+    /// # Errors
+    /// As [`fetch_raw`](Self::fetch_raw).
+    async fn fetch_native(
+        &self,
+        // Compiled for this backend's dialect.
+        sql: &str,
+        params: Vec<Value>,
+    ) -> Result<QueryResult, OrmError> {
+        self.fetch_raw(sql, params).await
+    }
+
+    /// [`fetch_native`](Self::fetch_native), handing each row to `sink`.
+    ///
+    /// The default is [`fetch_raw_each`](Self::fetch_raw_each).
+    ///
+    /// # Errors
+    /// As [`fetch_raw_each`](Self::fetch_raw_each).
+    async fn fetch_native_each(
+        &self,
+        sql: &str,
+        params: Vec<Value>,
+        // Receives every row.
+        sink: &mut dyn RowSink,
+    ) -> Result<(), OrmError> {
+        self.fetch_raw_each(sql, params, sink).await
+    }
+
+    /// [`fetch_native`](Self::fetch_native), returning the affected-row
+    /// count.
+    ///
+    /// The default is [`execute_raw`](Self::execute_raw).
+    ///
+    /// # Errors
+    /// As [`execute_raw`](Self::execute_raw).
+    async fn execute_native(
+        &self,
+        // Compiled for this backend's dialect.
+        sql: &str,
+        params: Vec<Value>,
+    ) -> Result<u64, OrmError> {
+        self.execute_raw(sql, params).await
+    }
+
     /// Run a multi-statement script without parameters (DDL, migrations).
     async fn execute_script(&self, sql: &str) -> Result<(), OrmError>;
 }

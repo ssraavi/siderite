@@ -58,7 +58,7 @@ pub(super) async fn reset_progress_direction(
     direction: &str,
 ) -> Result<(), MigrationError> {
     db.execute_script(&progress_ddl(kind)).await?;
-    db.raw_execute(
+    db.native_execute(
         &format!(
             "DELETE FROM {} WHERE {} = {} AND {} <> {}",
             quote_star(kind, PROGRESS_TABLE),
@@ -89,7 +89,7 @@ pub(super) async fn load_progress(
     direction: &str,
 ) -> Result<Progress, MigrationError> {
     let rows = db
-        .raw_sql(
+        .native_sql(
             &format!(
                 "SELECT {}, {}, {} FROM {} WHERE {} = {} AND {} = {}",
                 quote_star(kind, "op_index"),
@@ -142,7 +142,7 @@ pub(super) async fn save_progress(
     // The migrator holds the backend lock, so no concurrent writer can race
     // the UPDATE-then-INSERT.
     let updated = db
-        .raw_execute(
+        .native_execute(
             &format!(
                 "UPDATE {} SET {} = {}, {} = {} WHERE {} = {} AND {} = {}",
                 quote_star(kind, PROGRESS_TABLE),
@@ -177,7 +177,7 @@ pub(super) async fn save_progress(
         } else {
             String::new()
         };
-        db.raw_execute(
+        db.native_execute(
             &format!(
                 "INSERT INTO {} ({}, {}, {}, {}, {}) VALUES ({}, {}, {}, {}, {}){upsert}",
                 quote_star(kind, PROGRESS_TABLE),
@@ -211,7 +211,7 @@ pub(super) async fn clear_progress(
     id: &str,
     direction: &str,
 ) -> Result<(), MigrationError> {
-    db.raw_execute(
+    db.native_execute(
         &format!(
             "DELETE FROM {} WHERE {} = {} AND {} = {}",
             quote_star(kind, PROGRESS_TABLE),

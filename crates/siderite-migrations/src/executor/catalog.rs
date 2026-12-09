@@ -19,7 +19,7 @@ pub(super) async fn table_exists(db: &Db, table: &str) -> Result<bool, Error> {
         other => return Err(Error::UnsupportedBackend(other)),
     };
     Ok(!db
-        .raw_sql(sql, vec![Value::Text(table.to_owned())])
+        .native_sql(sql, vec![Value::Text(table.to_owned())])
         .await?
         .rows
         .is_empty())

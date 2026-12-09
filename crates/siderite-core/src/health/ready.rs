@@ -274,7 +274,7 @@ pub fn sql_check(db: Db) -> impl Fn() -> CheckFuture + Send + Sync {
     move || {
         let db = db.clone();
         Box::pin(async move {
-            db.raw_sql("SELECT 1", Vec::new())
+            db.native_sql("SELECT 1", Vec::new())
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())

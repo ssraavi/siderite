@@ -63,7 +63,7 @@ pub(super) async fn read(db: &Db, id: Option<&str>) -> Result<Intents> {
     }
     sql.push_str(" ORDER BY migration_id");
     let mut intents = Vec::new();
-    for row in db.raw_sql(&sql, params).await?.rows {
+    for row in db.native_sql(&sql, params).await?.rows {
         let direction = text(&row, "direction")?;
         if !matches!(direction.as_str(), "apply" | "unapply") {
             return Err(Error::state("invalid intent direction"));
@@ -158,7 +158,7 @@ pub(super) async fn begin(
         .collect::<Vec<_>>()
         .join(", ");
     let operation = i64::try_from(operation).map_err(|_| index_overflow())?;
-    db.raw_execute(
+    db.native_execute(
         &format!(
             "INSERT INTO {table} (migration_id, checksum, direction, \
          operation_index, callback) VALUES ({values})"
@@ -186,7 +186,7 @@ pub(super) async fn begin(
 pub(super) async fn finish(db: &Db, migration: &Migration) -> Result<()> {
     let kind = db.capabilities().kind;
     let affected = db
-        .raw_execute(
+        .native_execute(
             &format!(
                 "DELETE FROM {} WHERE migration_id = {} AND checksum = {}",
                 quote_star(kind, TABLE),

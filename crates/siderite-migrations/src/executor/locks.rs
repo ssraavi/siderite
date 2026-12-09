@@ -19,14 +19,14 @@ pub(super) async fn acquire(db: &Db, timeout: Duration) -> LockResult {
         loop {
             let result = match kind {
                 BackendKind::Postgres => {
-                    db.raw_sql(
+                    db.native_sql(
                         "SELECT pg_try_advisory_lock($1) AS acquired",
                         vec![Value::Int(PG_MIGRATE_LOCK)],
                     )
                     .await?
                 }
                 BackendKind::MySql => {
-                    db.raw_sql(
+                    db.native_sql(
                         "SELECT GET_LOCK(?, 0) AS acquired",
                         vec![Value::Text(MYSQL_LOCK_NAME.into())],
                     )
@@ -57,7 +57,7 @@ pub(super) async fn release_migrate_lock(db: &Db) -> LockResult {
         BackendKind::Postgres => {
             // `pg_advisory_unlock` returns `bool`, which decodes fine.
             let result = db
-                .raw_sql(
+                .native_sql(
                     "SELECT pg_advisory_unlock($1) AS released",
                     vec![Value::Int(PG_MIGRATE_LOCK)],
                 )
@@ -73,7 +73,7 @@ pub(super) async fn release_migrate_lock(db: &Db) -> LockResult {
         }
         BackendKind::MySql => {
             let result = db
-                .raw_sql(
+                .native_sql(
                     "SELECT RELEASE_LOCK(?) AS released",
                     vec![Value::Text(MYSQL_LOCK_NAME.into())],
                 )

@@ -39,7 +39,7 @@ pub(super) async fn load_sqlite_rebuild_extras(
         return Ok(None);
     };
     let views = db
-        .raw_sql(
+        .native_sql(
             "SELECT name, sql FROM sqlite_master WHERE type = 'view' AND sql IS NOT NULL",
             Vec::new(),
         )
@@ -55,7 +55,7 @@ pub(super) async fn load_sqlite_rebuild_extras(
         }
     }
     let found = db
-        .raw_sql(
+        .native_sql(
             "SELECT type, name, sql FROM sqlite_master WHERE type IN ('trigger','index') AND tbl_name = ? AND sql IS NOT NULL",
             vec![Value::Text(target.table.clone())],
         )
@@ -163,7 +163,7 @@ pub(super) async fn reject_lossy_sqlite_cast(
         return Ok(());
     }
     for check in schema_editor::sqlite_lossy_cast_checks(state, op) {
-        let rows = db.raw_sql(&check.sql, Vec::new()).await?;
+        let rows = db.native_sql(&check.sql, Vec::new()).await?;
         if !rows.rows.is_empty() {
             return Err(MigrationError::state(format!(
                 "refusing to cast {}.{}: table `{}` has values that would change under the cast",
@@ -209,7 +209,7 @@ pub(super) async fn reject_not_null_violations(
         }
         _ => return Ok(()),
     };
-    if db.raw_sql(&sql, Vec::new()).await?.rows.is_empty() {
+    if db.native_sql(&sql, Vec::new()).await?.rows.is_empty() {
         return Ok(());
     }
     let table = &state.require(model)?.table;

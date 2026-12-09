@@ -3,6 +3,19 @@
 ## [Unreleased]
 
 ### Fixed
+- **Backends.** With `AnyOptions::rewrite_placeholders`, the typed SQL
+  macros (`sql!`, `query!`, `query_as!`, `query_scalar!`) are no longer
+  scanned, so compiled SQL such as a PostgreSQL JSON `?` with no binds
+  runs as on `connect`. `Executor` gains `fetch_native`,
+  `fetch_native_each` and `execute_native`, which default to the raw
+  methods, and `Db` gains `native_sql`, `native_sql_each` and
+  `native_execute` for SQL already written for the connected dialect.
+- **Migrations.** The migrator's bookkeeping, lock, catalog and probe
+  SQL, and the readiness `sql_check`, use the native path, so a
+  placeholder-rewriting `Db` never scans them.
+- **Backends.** A rewritten statement whose `$n` placeholders skip a
+  bound parameter (`SELECT $2` with two binds) now fails on SQLite and
+  MySQL, as it does on PostgreSQL, instead of dropping the bind.
 - **CLI.** On macOS, delayed filesystem notifications for unchanged
   startup files no longer trigger extra `siderite dev` rebuilds.
 - **Typed SQL.** Compile-time `query_as!` model mismatches point directly

@@ -67,7 +67,7 @@ impl DialectQuery {
     /// Backend execution errors.
     pub async fn fetch_all(self, db: &Db) -> Result<Vec<Row>, OrmError> {
         let (sql, params) = self.into_parts(db.capabilities().kind);
-        Ok(db.raw_sql(sql, params).await?.rows)
+        Ok(db.native_sql(sql, params).await?.rows)
     }
 
     /// Execute and return the first row, or `None`.
@@ -98,7 +98,7 @@ impl DialectQuery {
     /// Backend execution errors.
     pub async fn execute(self, db: &Db) -> Result<u64, OrmError> {
         let (sql, params) = self.into_parts(db.capabilities().kind);
-        db.raw_execute(sql, params).await
+        db.native_execute(sql, params).await
     }
 }
 

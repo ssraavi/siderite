@@ -149,7 +149,7 @@ impl<R: Send + 'static> TypedQuery<R> {
             rows: Vec::new(),
             limit: usize::MAX,
         };
-        db.raw_sql_each(self.sql, self.params, &mut sink).await?;
+        db.native_sql_each(self.sql, self.params, &mut sink).await?;
         Ok(sink.rows)
     }
 
@@ -163,7 +163,7 @@ impl<R: Send + 'static> TypedQuery<R> {
             rows: Vec::with_capacity(1),
             limit: 1,
         };
-        db.raw_sql_each(self.sql, self.params, &mut sink).await?;
+        db.native_sql_each(self.sql, self.params, &mut sink).await?;
         Ok(sink.rows.pop())
     }
 
@@ -183,7 +183,7 @@ impl<R: Send + 'static> TypedQuery<R> {
     /// # Errors
     /// Backend errors.
     pub async fn execute(self, db: &Db) -> Result<u64, OrmError> {
-        db.raw_execute(self.sql, self.params).await
+        db.native_execute(self.sql, self.params).await
     }
 }
 

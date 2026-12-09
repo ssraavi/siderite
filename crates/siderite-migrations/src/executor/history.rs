@@ -70,7 +70,7 @@ impl Migrator<'_> {
         // damaged table) must surface: treating it as an empty history would
         // replay every migration against a live database.
         let result = db
-            .raw_sql(
+            .native_sql(
                 &format!(
                     "SELECT {} as id, {} as checksum FROM {}",
                     quote_star(self.kind(), "id"),
@@ -141,7 +141,7 @@ pub(super) async fn record_history(db: &Db, kind: BackendKind, migration: &Migra
         placeholder(kind, 3),
     );
     let applied_at = Utc::now().format(TIMESTAMP_FORMAT).to_string();
-    db.raw_execute(
+    db.native_execute(
         &sql,
         vec![
             Value::Text(migration.id.clone()),
@@ -160,7 +160,7 @@ pub(super) async fn delete_history(db: &Db, kind: BackendKind, id: &str) -> Res<
         quote_star(kind, "id"),
         placeholder(kind, 1),
     );
-    db.raw_execute(&sql, vec![Value::Text(id.to_owned())])
+    db.native_execute(&sql, vec![Value::Text(id.to_owned())])
         .await?;
     Ok(())
 }

@@ -105,17 +105,12 @@ fn rewrite_dollars<'a>(
     params: Vec<Value>,
     dollars: &[Dollar],
 ) -> Result<RawSql<'a>, OrmError> {
+    let bound = reorder(params, dollars)?;
     let mut out = String::with_capacity(sql.len());
-    let mut bound = Vec::with_capacity(dollars.len());
     let mut cursor = 0usize;
     for dollar in dollars {
-        let index = dollar.n.checked_sub(1);
-        let Some(value) = index.and_then(|at| params.get(at)) else {
-            return Err(dollar_range(dollar.n, params.len()));
-        };
         out.push_str(&sql[cursor..dollar.at]);
         out.push('?');
-        bound.push(value.clone());
         cursor = dollar.end;
     }
     out.push_str(&sql[cursor..]);
@@ -123,6 +118,36 @@ fn rewrite_dollars<'a>(
         sql: Cow::Owned(out),
         params: bound,
     })
+}
+
+/// Reordered binds, or why they do not match the placeholders.
+type Binds = Result<Vec<Value>, OrmError>;
+
+/// Binds in `?` order for `dollars`.
+///
+/// Every parameter must be referenced, as PostgreSQL requires, so a
+/// statement fails the same way on every engine. `$1..$n` used once each
+/// in order moves `params` without cloning.
+fn reorder(params: Vec<Value>, dollars: &[Dollar]) -> Binds {
+    let mut used = vec![false; params.len()];
+    for dollar in dollars {
+        let slot = dollar.n.checked_sub(1).and_then(|at| used.get_mut(at));
+        let Some(slot) = slot else {
+            return Err(dollar_range(dollar.n, params.len()));
+        };
+        *slot = true;
+    }
+    if let Some(at) = used.iter().position(|seen| !seen) {
+        return Err(dollar_unused(at + 1, params.len()));
+    }
+    let sequential = dollars.iter().zip(1..).all(|(dollar, n)| dollar.n == n);
+    let in_order = sequential && dollars.len() == params.len();
+    if in_order {
+        return Ok(params);
+    }
+    // Every `n` was range-checked above.
+    let pick = |dollar: &Dollar| params.get(dollar.n - 1).cloned();
+    Ok(dollars.iter().filter_map(pick).collect())
 }
 
 fn question_count(found: usize, given: usize) -> OrmError {
@@ -143,6 +168,12 @@ fn dollar_range(index: usize, len: usize) -> OrmError {
     invalid(format!(
         "raw SQL placeholder `${index}` is outside the {len} bound \
          parameters"
+    ))
+}
+
+fn dollar_unused(index: usize, len: usize) -> OrmError {
+    invalid(format!(
+        "raw SQL never uses `${index}` of its {len} bound parameters"
     ))
 }
 
@@ -549,6 +580,24 @@ mod tests {
         assert!(zero.contains("$0"), "{zero}");
         let numbered = plan_error(Postgres, "SELECT ?1", &[1]);
         assert!(numbered.contains("?NNN"), "{numbered}");
+    }
+
+    #[test]
+    fn rejects_dollar_parameters_the_statement_never_uses() {
+        for kind in [MySql, Sqlite] {
+            let skipped = plan_error(kind, "SELECT $2", &[1, 2]);
+            assert!(skipped.contains("`$1`"), "{skipped}");
+            let extra = plan_error(kind, "SELECT $1", &[1, 2]);
+            assert!(extra.contains("`$2`"), "{extra}");
+        }
+    }
+
+    #[test]
+    fn in_order_dollars_keep_every_bind() {
+        let got = run(Sqlite, "SELECT $1, $2, $3", &[4, 5, 6]);
+        let (out, _, params) = got.unwrap();
+        assert_eq!(out, "SELECT ?, ?, ?");
+        assert_eq!(params, [4, 5, 6]);
     }
 
     #[test]

@@ -18,13 +18,14 @@
 //!
 //! With that flag, a raw statement may use bare `?` or `$n`. PostgreSQL
 //! receives `$1`, `$2`, ... and SQLite and MySQL receive `?`, with binds
-//! reordered to match `$n`. Strings, comments, identifiers and dollar
-//! quotes are left alone. On PostgreSQL, `@?`, `?|` and `?&` stay
-//! operators. A statement that
-//! already mixes `$n` with a bare `?` is left unchanged on PostgreSQL
-//! and rejected on SQLite and MySQL. Plans and scripts are never
-//! rewritten, and [`sql!`](siderite_orm::typed::DialectQuery) does not
-//! need the flag.
+//! reordered to match `$n`. Every bound parameter must be referenced by
+//! some `$n`. Strings, comments, identifiers and dollar quotes are left
+//! alone. On PostgreSQL, `@?`, `?|` and `?&` stay operators. A statement
+//! that already mixes `$n` with a bare `?` is left unchanged on
+//! PostgreSQL and rejected on SQLite and MySQL. Plans, scripts and the
+//! typed SQL macros ([`sql!`](siderite_orm::typed::DialectQuery),
+//! `query!` and friends) already target the connected dialect and are
+//! never rewritten.
 //!
 //! Error messages name the scheme only, never the URL, which may hold a
 //! password.

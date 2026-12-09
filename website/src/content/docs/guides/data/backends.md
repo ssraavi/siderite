@@ -52,8 +52,9 @@ quotes are left alone. On PostgreSQL, `@?`, `?|` and `?&` stay
 operators. A statement that already mixes `$n` with
 a bare `?` is left unchanged on PostgreSQL and rejected on the other
 two. Use `jsonb_exists(json, text)` when the exists check itself has to
-be portable. QuerySet plans and `sql!` already compile per dialect and
-do not need the flag.
+be portable. Every bound parameter must be referenced by some `$n`.
+QuerySet plans, `sql!` and `query!` already compile per dialect and are
+never rewritten.
 
 ```rust
 use siderite_backends::any::{AnyOptions, connect_with};

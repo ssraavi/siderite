@@ -100,7 +100,7 @@ impl Migrator<'_> {
             Value::Int(PG_MIGRATE_LOCK >> 32),
             Value::Int(PG_MIGRATE_LOCK & 0xffff_ffff),
         ];
-        let rows = self.db.raw_sql(PG_HOLDER, params).await?.rows;
+        let rows = self.db.native_sql(PG_HOLDER, params).await?.rows;
         Ok(rows.first().and_then(|row| {
             let session = int(row, "session")?;
             Some(details(session, Some(row)))
@@ -109,12 +109,12 @@ impl Migrator<'_> {
 
     async fn mysql_holder(&self) -> Result<Option<LockHolder>, Error> {
         let name = vec![Value::Text(MYSQL_LOCK_NAME.into())];
-        let rows = self.db.raw_sql(MYSQL_SESSION, name).await?.rows;
+        let rows = self.db.native_sql(MYSQL_SESSION, name).await?.rows;
         let Some(session) = rows.first().and_then(|r| int(r, "session")) else {
             return Ok(None);
         };
         let id = vec![Value::Int(session)];
-        let rows = self.db.raw_sql(MYSQL_DETAILS, id).await?.rows;
+        let rows = self.db.native_sql(MYSQL_DETAILS, id).await?.rows;
         Ok(Some(details(session, rows.first())))
     }
 }

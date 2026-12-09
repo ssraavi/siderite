@@ -85,7 +85,7 @@ impl Migrator<'_> {
         if self.table_exists_on(self.db, PROGRESS_TABLE).await? {
             let result = self
                 .db
-                .raw_sql(
+                .native_sql(
                     &format!(
                         "SELECT * FROM {} ORDER BY {}",
                         quote_star(self.kind(), PROGRESS_TABLE),
