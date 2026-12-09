@@ -77,12 +77,14 @@ The full map and dependency rules live in [Crate map](/siderite/reference/crates
 
 ## Install the CLI
 
-On macOS with Apple silicon, a
+On Linux and macOS, a
 [release](https://github.com/ssraavi/siderite/releases) carries a prebuilt
-`siderite` binary; applications still build with the toolchain above.
+`siderite` binary; applications still build with the toolchain above. Set
+`t` to `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` (static,
+any distribution), or `x86_64-apple-darwin` or `aarch64-apple-darwin`:
 
 ```bash
-v=0.1.0 t=aarch64-apple-darwin
+v=0.2.0 t=aarch64-apple-darwin
 base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
@@ -91,7 +93,7 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-Elsewhere, `cargo install --git https://github.com/ssraavi/siderite
+On Windows and elsewhere, `cargo install --git https://github.com/ssraavi/siderite
 siderite-cli` builds it (add `--features mcp,postgres,mysql` for the MCP
 server and those backends).
 

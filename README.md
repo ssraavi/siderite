@@ -12,18 +12,23 @@ edition 2024, with a declared MSRV of 1.100.1.
 **Documentation:** [ssraavi.github.io/siderite](https://ssraavi.github.io/siderite/)
 
 > **Status: alpha.** The framework, ORM, adapters and CLI workflow are
-> implemented and tested; public APIs may still change before 1.0. The first
-> tagged release and crates.io publishing are pending. See the
-> [roadmap](#roadmap) for delivery scope.
+> implemented and tested; public APIs may still change before 1.0. Releases
+> are tagged on GitHub with prebuilt CLI binaries and published to
+> crates.io (the facade crate is `siderite-web`). Upgrading from 0.1? See
+> [Upgrading to 0.2](https://ssraavi.github.io/siderite/start/upgrading/).
+> The [roadmap](#roadmap) lists delivery scope.
 
 ## Start with the CLI
 
-On macOS with Apple silicon, take the prebuilt CLI from a
+On Linux (x86-64 or ARM64, static musl builds) and macOS (Intel or Apple
+silicon), take the prebuilt CLI from a
 [release](https://github.com/ssraavi/siderite/releases) (apps still build
-with Rust 1.100.1 or newer):
+with Rust 1.100.1 or newer). Pick `t` from `x86_64-unknown-linux-musl`,
+`aarch64-unknown-linux-musl`, `x86_64-apple-darwin` or
+`aarch64-apple-darwin`:
 
 ```bash
-v=0.1.0 t=aarch64-apple-darwin
+v=0.2.0 t=aarch64-apple-darwin
 base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
@@ -258,6 +263,12 @@ Implemented from the roadmap:
 - [x] **Baselines:** first run, edit-to-restart latency, context size and
   verification duration, measured by the journey test; see
   [docs/JOURNEY.md](docs/JOURNEY.md#baselines).
+- [x] **Durable queues:** opt-in Redis (`task-redis`) and RabbitMQ
+  (`task-rabbitmq`) `TaskQueue` adapters with at-least-once delivery; see
+  the [background tasks guide][durable-queues].
+- [x] **Release packaging:** v0.1.0 shipped prebuilt CLI binaries for
+  Linux (x86-64 and ARM64, static musl) and macOS (Intel and Apple
+  silicon) with build provenance attestations, and the crates on crates.io.
 
 All **66 tasks** in the detailed plans are complete:
 
@@ -269,14 +280,16 @@ Open items from every plan and guide are tracked in
 
 Still open:
 
-- [ ] **Distribution:** release tags publish a prebuilt CLI for macOS on
-  Apple silicon only (not signed or notarized); there are no Linux or
-  Windows binaries, and no operating system is advertised as supported
-  yet (the `journey` CI job runs on Linux and macOS).
+- [ ] **Distribution:** macOS binaries are not signed with a Developer ID
+  or notarized, there are no Windows binaries, and no operating system is
+  advertised as supported yet (the `journey` CI job runs on Linux and
+  macOS; a Windows job covers `dev` process-tree shutdown only).
 
 YAML export, client SDK generation, MCP write tools, Studio, storage
-adapters, durable queues and multi-tenancy remain deferred design scope,
-not current release commitments.
+adapters and multi-tenancy remain deferred design scope, not current
+release commitments.
+
+[durable-queues]: https://ssraavi.github.io/siderite/guides/http/background-tasks/#durable-queues
 
 ## License
 

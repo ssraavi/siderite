@@ -26,9 +26,9 @@ No step invokes `cargo` directly; `siderite` runs Cargo where it needs it.
 Steps that still need Cargo, rustup or manual work:
 
 - **Installing the CLI** is `cargo install siderite-cli` (with
-  `--features mcp` for the MCP server), except on macOS with Apple
-  silicon, where a release carries a prebuilt binary (see
-  [RELEASING.md](RELEASING.md#prebuilt-cli)).
+  `--features mcp` for the MCP server) on Windows, where no prebuilt
+  binary exists yet. Releases carry prebuilt binaries for Linux and
+  macOS (see [RELEASING.md](RELEASING.md#prebuilt-cli)).
 - **Installing Rust** is rustup's job. `siderite setup` prints the exact
   rustup command, and `siderite setup --install` runs rustup for a
   missing or old toolchain or component, but rustup itself has to be
@@ -72,5 +72,6 @@ these as baselines to compare against, not targets.
 No operating system is advertised as supported yet. The `journey` CI job
 runs on Linux (`ubuntu-26.04`) and on macOS with Apple silicon
 (`macos-15`); the baselines above are from Linux only. On Windows, `dev`
-stops the app by force and is untested. Add a platform to the `journey`
-CI job before advertising it.
+contains the app in a Job Object, stops it with Ctrl+Break and then by
+force; the `windows-process` CI job tests that shutdown, not the whole
+journey. Add a platform to the `journey` CI job before advertising it.

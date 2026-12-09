@@ -5,7 +5,7 @@ its source. Tick an item here when its source document is updated too.
 
 ## Verification
 
-- [ ] **bson 3 breaking change (#57).** Confirm `Backend::mongo_query` and
+- [x] **bson 3 breaking change (#57).** Confirm `Db::mongo_query` and
   `mongo_command` callers build against bson 3 (`mongodb::bson`
   re-export or `bson = "3"`), run the live MongoDB suites, and confirm
   the CHANGELOG entry covers the migration. Also confirm the explicit
@@ -17,7 +17,7 @@ its source. Tick an item here when its source document is updated too.
 - [ ] **Distribution:** signed and notarized macOS builds, Windows
   binaries, and an advertised list of supported operating systems.
   Source: README.md, Roadmap, "Still open".
-- [ ] **README status is stale:** it still says the tagged release and
+- [x] **README status is stale:** it still says the tagged release and
   crates.io publishing are pending and lists only Apple silicon binaries
   (v0.1.0 shipped Linux musl and macOS binaries), and lists durable
   queues as deferred although #41 added them. CHANGELOG.md has no entry
@@ -55,7 +55,7 @@ Source: docs/OPTIMIZATION_PROGRESS.md.
   coverage, fairness/provenance matrix, reset/cancellation/count checks
   on PostgreSQL, MySQL and MongoDB, and the full workload/durability
   matrix.
-- [ ] Fix the links to `INSERT_OPTIMIZATION_PLAN_2.md`,
+- [x] Fix the links to `INSERT_OPTIMIZATION_PLAN_2.md`,
   `INSERT_OPTIMIZATION_PLAN_3.md` and `FRAMEWORK_GAP_CLOSURE_PLAN.md`,
   which are not in the repository (also linked from docs/MIGRATIONS.md).
 

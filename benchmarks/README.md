@@ -107,8 +107,8 @@ effective settings, storage, and build flags still require recording.
 
 Short smoke results are unsuitable for performance claims. Published
 comparisons additionally need the durability/transaction matrix, sampling,
-full-pool warm-up verification and paired confidence intervals described in
-[plan 3](../docs/INSERT_OPTIMIZATION_PLAN_3.md).
+full-pool warm-up verification and paired confidence intervals listed in
+[the benchmark acceptance work](../docs/OPTIMIZATION_PROGRESS.md#remaining-benchmark-acceptance-work).
 
 ## Runner regression checks
 

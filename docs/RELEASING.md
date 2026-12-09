@@ -56,7 +56,7 @@ is quarantined by Gatekeeper until `xattr -d com.apple.quarantine
 siderite` clears it. To install it:
 
 ```bash
-v=0.1.0 t=aarch64-apple-darwin  # or another target above
+v=0.2.0 t=aarch64-apple-darwin  # or another target above
 base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"

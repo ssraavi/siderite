@@ -2,42 +2,46 @@
 
 ## [Unreleased]
 
-### Fixed
-- **Backends.** With `AnyOptions::rewrite_placeholders`, the typed SQL
-  macros (`sql!`, `query!`, `query_as!`, `query_scalar!`) are no longer
-  scanned, so compiled SQL such as a PostgreSQL JSON `?` with no binds
-  runs as on `connect`. `Executor` gains `fetch_native`,
-  `fetch_native_each` and `execute_native`, which default to the raw
-  methods, and `Db` gains `native_sql`, `native_sql_each` and
-  `native_execute` for SQL already written for the connected dialect.
-- **Migrations.** The migrator's bookkeeping, lock, catalog and probe
-  SQL, and the readiness `sql_check`, use the native path, so a
-  placeholder-rewriting `Db` never scans them.
-- **Backends.** A rewritten statement whose `$n` placeholders skip a
-  bound parameter (`SELECT $2` with two binds) now fails on SQLite and
-  MySQL, as it does on PostgreSQL, instead of dropping the bind.
-- **CLI.** On macOS, delayed filesystem notifications for unchanged
-  startup files no longer trigger extra `siderite dev` rebuilds.
-- **Typed SQL.** Compile-time `query_as!` model mismatches point directly
-  to the query invocation.
+## [0.2.0] - 2026-12-09
 
-### Removed
-- **Backends:** SQLx and the SQLx-based `SqliteBackend`, `PgBackend` and
-  `MySqlBackend`, with `connection_init::ConnectionInit`, the `from_pool`
-  constructors and `connect_with(url, sqlx::PoolOptions)`. The native
-  backends replace them: `SqliteBackend`, `PgBackend` and `MySqlBackend`
-  remain as deprecated aliases of `NativeSqliteBackend`, `NativePgBackend`
-  and `NativeMySqlBackend` (so `connect(url)` keeps compiling), and the
-  `sqlite`, `postgres` and `mysql` features are aliases of
-  `sqlite-native`, `postgres-native` and `mysql-native`. Custom session
-  statements move to `NativePgOptions::session_setup`; native MySQL takes
-  `connect_options`. `tls` now only concerns Redis (the native PostgreSQL
-  and MySQL drivers always build Rustls). `Cargo.lock` holds no SQLx crate.
-- **Benchmarks:** the SQLx baselines of `siderite-bench`, the `sqlx`
-  choices of `--sqlite-driver` / `--mysql-driver` in
-  `benchmarks/run_benchmarks.py`, and the `mysql_driver_probe` crate.
+Upgrading from 0.1: see
+[Upgrading to 0.2](https://ssraavi.github.io/siderite/start/upgrading/)
+(SQLx removal, bson 3, Rust 1.100.1).
 
 ### Added
+- **ORM (MongoDB):** QuerySet parity: inner and left joins
+  (`join`, `select_related`) through `$lookup`, `EXISTS`, `IN` and
+  scalar subqueries, window functions through `$setWindowFields`,
+  `DISTINCT ON`, `ArrayAgg` and set operations outside transactions.
+  `MongoBackend::raw_cursor_command` streams BSON results. See the backend
+  matrix for the remaining capability errors.
+- **Migrations (MongoDB):** feature `mongodb` on `siderite-migrations` and
+  `siderite-cli` runs the same JSON migrations against MongoDB:
+  collections, validators, lossless field conversions, default backfills,
+  named and unique (partial for nullable keys) indexes, history in
+  `siderite_migrations`, a lock document, an operation journal that
+  `inspectmigrations` reports after a crash, and Extended JSON output for
+  `--dry-run`. Foreign keys, check expressions and `RunSQL` are rejected.
+- **CLI:** `siderite generate model` accepts relations
+  (`ForeignKey<Target>`, `OneToOne<Target>`), text-backed enums
+  (`Enum<Draft,Published>`) and database defaults (`field:type=DEFAULT`),
+  and `#[orm(db_default = ..)]` accepts finite float literals.
+- **Background tasks:** durable `TaskQueue` adapters with at-least-once
+  delivery, behind the `task-redis` and `task-rabbitmq` features of
+  `siderite-web`. `RedisTaskQueue` (Redis 6.2+) hands out deliveries under
+  fenced visibility leases, so a stale delivery cannot acknowledge work
+  another worker has claimed, and drops entries whose payload is missing.
+  `RabbitMqTaskQueue` uses durable queues, persistent messages and
+  publisher confirms, and reconnects on the next operation after a
+  connection failure. Workers `receive`, dispatch on `TaskPayload::name()`,
+  `decode` the typed task and `ack` or `reject(requeue)`. Both accept TLS
+  URLs (`rediss://`, `amqps://`).
+- **CLI (Windows):** `siderite dev` and the other process-owning commands
+  run each child in a Job Object that contains its whole process tree, ask
+  it to stop with Ctrl+Break and kill what remains after the grace period.
+  The HTTP server also shuts down gracefully on Windows console events
+  (Ctrl+Break, close, logoff, shutdown). A `windows-process` CI job tests
+  the shutdown path.
 - **Validation:** `#[field(serialization_alias = "x")]` may now differ
   from the Serde key, like Pydantic's separate validation and
   serialization aliases. `Dump` output (and so `Json<T>` responses)
@@ -158,6 +162,84 @@
   `create` takes about 120 µs against 151 µs on the driver. On a
   three-member replica set stepped down under 16 concurrent inserters,
   neither path failed a write or applied one twice.
+- **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
+  (with `query_file*!`, `#[siderite::sql_query]` item structs,
+  arity-checked `*_unchecked!`, and compile-time `:name` dialect
+  translation `siderite::sql!`, crate `siderite-sql-macros`): checked
+  macros describe raw SQL against the database at build time and decode rows
+  by column index with the reported types: `Option<T>` unless the database
+  proves a column `NOT NULL`, argument types checked where the database
+  reports them, `ModelMeta` validation when `query_as!` targets a `Model`,
+  and overrides in column aliases (`"id!"`, `"note?"`, `"at: Timestamp"`).
+  `db = "alias"` selects `SIDERITE_DATABASE_URL_<ALIAS>` and `dbs = [...]`
+  checks compatibility across multiple databases; `*_unchecked!` skips
+  database introspection and validates placeholder arity, and `sql!`
+  expands dialect SQL at compile time without database introspection.
+  Without a database the checked macros read the offline cache in
+  `.siderite/`, invalidated on schema changes via `schema.fingerprint`
+  (`siderite migrate` / `rollback`) and refreshed or verified by
+  `siderite sql prepare [--check]` (CI checks it). Live checks need the
+  `sql-sqlite`, `sql-postgres` or `sql-mysql` feature of `siderite`.
+- **ORM:** `typed::{Introspect, Describe, DialectQuery}` report statement
+  types and catalog `schema_fingerprint` without running queries, and run
+  compile-time `:name` dialect queries; the native SQLite, PostgreSQL and
+  MySQL backends implement `Introspect` (`any::introspector` picks one by
+  URL). `Executor::fetch_raw_each` and `Db::raw_sql_each` stream raw-SQL
+  rows to a `RowSink`, straight from the driver on the native backends.
+- **PostgreSQL:** `postgres::native::NativePgBackend` (feature
+  `postgres-native`) on tokio-postgres: a bounded pool, a per-connection
+  LRU cache of prepared statements keyed by SQL and parameter types (stale
+  plans prepared again once), `BEGIN ISOLATION LEVEL` in one statement,
+  models decoded straight from driver rows, `PG*` environment variables and
+  `.pgpass` password fallback, and rustls TLS with libpq `sslmode`
+  semantics. A connection is retired when a call is cancelled
+  mid-flight or fails for any reason other than a server error, and
+  connection task failures are logged. Every `Value` variant has a native
+  type; arrays decode to JSON arrays, `NULL` elements as `null`. It
+  binds, decodes and classifies errors as the SQLx-based `PgBackend` of
+  0.1.0 did and is faster on every `drivers` workload (a primary-key
+  lookup 106 µs vs 146 µs, a 100-row fetch 152 µs vs 235 µs).
+- **Backends:** `siderite_backends::any::{connect, connect_backend}` pick
+  the SQL backend a URL scheme (in any letter case) names at runtime;
+  `url_scheme` and `backend_kind` classify URLs. The CLI connects through
+  it. Errors name the scheme only.
+- **Migrations:** `embed_migrations!("migrations")` embeds JSON migration
+  files in the binary at compile time, and `load_embedded` loads them as
+  `load_dir` loads a directory. Invalid JSON, missing or duplicate ids and
+  unresolved dependencies fail the build.
+- **SQLite:** `sqlite::native::NativeSqliteBackend` (feature
+  `sqlite-native`, on by default) calls SQLite in process through
+  rusqlite 0.43 (bundled SQLite 3.54.1). A primary-key `get` drops from
+  about 100 µs to 2–2.3 µs and a 100-row fetch from about 490 µs to 30 µs
+  against the 0.1.0 SQLx backend (`orm/get_by_pk/siderite_native`,
+  `orm/sqlite_native_fetch_100_rows`). Reads run on a set of reader
+  connections, writes queue for one writer connection behind the write
+  gate, and `Dispatch` picks per side whether statements run on the
+  calling task (reads, by default) or on Tokio's blocking pool (writes, by
+  default); inline statements block their runtime thread while they run.
+  Binding, decoding, error classification, URL forms (the scheme in any
+  letter case), multi-statement SQL and schema transactions match the
+  0.1.0 `SqliteBackend`. `group_commit` batches concurrent autocommit
+  writes on the writer connection.
+- **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens
+  the database through SQLite's `unix-excl` VFS: one exclusive lock for the
+  whole process and the WAL index in heap memory, so a read transaction no
+  longer locks the `-shm` file with `fcntl` under a process-wide mutex.
+  Readers still see each commit at once and still run beside an open write
+  transaction; durability is unchanged and a crashed process's committed
+  data is recovered on the next open. The trade-off: no other process (a
+  second server, a CLI migration, a `sqlite3` shell) can use the database
+  while the app has it open; it gets "database is locked" after its busy
+  timeout, and connecting fails that way if another process is already
+  using the file. Unix, read-write file databases only: `mode=ro` and
+  `immutable=true` (which turns locking off) are refused. On the todo
+  benchmark (`SIDERITE_SQLITE_SINGLE_PROCESS=1`) server CPU per
+  `GET /todos/1` drops about 7–8% (24.4 to 22.5 µs), the WAL begin/end
+  path falls from about 15% to 7.5% of samples, and `POST /todos` runs
+  about 5–6% faster.
+- **Benchmarks:** the todo app runs on the native SQLite backend
+  (`SIDERITE_SQLITE_DRIVER=native`, the only driver), with the same
+  journal/synchronous profiles and `--pool-size` reader connections.
 
 ### Changed
 - **Breaking:** The minimum supported Rust version is now 1.100.1.
@@ -240,107 +322,6 @@
   `httptools` versions (`null` when missing): without these
   `uvicorn[standard]` extras Uvicorn falls back to asyncio and h11, a
   slower FastAPI baseline.
-
-### Added
-- **ORM:** related traversals (`join`, `select_related`, related
-  filters) use `INNER JOIN` through non-null foreign keys and `LEFT JOIN`
-  from the first nullable hop on. `RelHop` gains `nullable` and `FkSlot`
-  gains `NULLABLE` (default `true`). Rows are unchanged under referential
-  integrity; a dangling non-null key (MongoDB, or SQL without a
-  constraint) now drops the row.
-- **ORM:** `ArrayAgg` on MySQL, decoded as a JSON array like PostgreSQL
-  and MongoDB. Plain aggregates use `JSON_ARRAYAGG`; `DISTINCT` and
-  `FILTER` concatenate JSON-encoded elements with `GROUP_CONCAT`, so
-  `NULL` values stay `null` elements and filtered rows are left out.
-  `ArrayAgg` now requires the new `Feature::ArrayAggregates` instead of
-  `Feature::Arrays`; inside a MySQL window only the plain form compiles.
-- **ORM:** `prefetch_related` for reverse foreign keys
-  (`Prefetch::reverse`), many-to-many relations from either side
-  (`Prefetch::many_to_many`, `Prefetch::many_to_many_reverse`) and
-  multi-hop forward keys (`a.then(b)`), plus `Prefetch::then` for nested
-  prefetches. Children land in the new `RelatedSet<T>` field
-  (`#[field(skip)]`). Each relation costs one query per bind-sized batch
-  (two for many-to-many), never one per parent.
-- **SQL macros:** `siderite::query!`, `query_as!` and `query_scalar!`
-  (with `query_file*!`, `#[siderite::sql_query]` item structs,
-  arity-checked `*_unchecked!`, and compile-time `:name` dialect
-  translation `siderite::sql!`, crate `siderite-sql-macros`): checked
-  macros describe raw SQL against the database at build time and decode rows
-  by column index with the reported types: `Option<T>` unless the database
-  proves a column `NOT NULL`, argument types checked where the database
-  reports them, `ModelMeta` validation when `query_as!` targets a `Model`,
-  and overrides in column aliases (`"id!"`, `"note?"`, `"at: Timestamp"`).
-  `db = "alias"` selects `SIDERITE_DATABASE_URL_<ALIAS>` and `dbs = [...]`
-  checks compatibility across multiple databases; `*_unchecked!` skips
-  database introspection and validates placeholder arity, and `sql!`
-  expands dialect SQL at compile time without database introspection.
-  Without a database the checked macros read the offline cache in
-  `.siderite/`, invalidated on schema changes via `schema.fingerprint`
-  (`siderite migrate` / `rollback`) and refreshed or verified by
-  `siderite sql prepare [--check]` (CI checks it). Live checks need the
-  `sql-sqlite`, `sql-postgres` or `sql-mysql` feature of `siderite`.
-- **ORM:** `typed::{Introspect, Describe, DialectQuery}` report statement
-  types and catalog `schema_fingerprint` without running queries, and run
-  compile-time `:name` dialect queries; the native SQLite, PostgreSQL and
-  MySQL backends implement `Introspect` (`any::introspector` picks one by
-  URL). `Executor::fetch_raw_each` and `Db::raw_sql_each` stream raw-SQL
-  rows to a `RowSink`, straight from the driver on the native backends.
-- **PostgreSQL:** `postgres::native::NativePgBackend` (feature
-  `postgres-native`) on tokio-postgres: a bounded pool, a per-connection
-  LRU cache of prepared statements keyed by SQL and parameter types (stale
-  plans prepared again once), `BEGIN ISOLATION LEVEL` in one statement,
-  models decoded straight from driver rows, `PG*` environment variables and
-  `.pgpass` password fallback, and rustls TLS with libpq `sslmode`
-  semantics. A connection is retired when a call is cancelled
-  mid-flight or fails for any reason other than a server error, and
-  connection task failures are logged. Every `Value` variant has a native
-  type; arrays decode to JSON arrays, `NULL` elements as `null`. It
-  binds, decodes and classifies errors as the SQLx-based `PgBackend` of
-  0.1.0 did and is faster on every `drivers` workload (a primary-key
-  lookup 106 µs vs 146 µs, a 100-row fetch 152 µs vs 235 µs).
-- **Backends:** `siderite_backends::any::{connect, connect_backend}` pick
-  the SQL backend a URL scheme (in any letter case) names at runtime;
-  `url_scheme` and `backend_kind` classify URLs. The CLI connects through
-  it. Errors name the scheme only.
-- **Migrations:** `embed_migrations!("migrations")` embeds JSON migration
-  files in the binary at compile time, and `load_embedded` loads them as
-  `load_dir` loads a directory. Invalid JSON, missing or duplicate ids and
-  unresolved dependencies fail the build.
-- **SQLite:** `sqlite::native::NativeSqliteBackend` (feature
-  `sqlite-native`, on by default) calls SQLite in process through
-  rusqlite 0.43 (bundled SQLite 3.54.1). A primary-key `get` drops from
-  about 100 µs to 2–2.3 µs and a 100-row fetch from about 490 µs to 30 µs
-  against the 0.1.0 SQLx backend (`orm/get_by_pk/siderite_native`,
-  `orm/sqlite_native_fetch_100_rows`). Reads run on a set of reader
-  connections, writes queue for one writer connection behind the write
-  gate, and `Dispatch` picks per side whether statements run on the
-  calling task (reads, by default) or on Tokio's blocking pool (writes, by
-  default); inline statements block their runtime thread while they run.
-  Binding, decoding, error classification, URL forms (the scheme in any
-  letter case), multi-statement SQL and schema transactions match the
-  0.1.0 `SqliteBackend`. `group_commit` batches concurrent autocommit
-  writes on the writer connection.
-- **SQLite:** `NativeSqliteOptions::single_process` (off by default) opens
-  the database through SQLite's `unix-excl` VFS: one exclusive lock for the
-  whole process and the WAL index in heap memory, so a read transaction no
-  longer locks the `-shm` file with `fcntl` under a process-wide mutex.
-  Readers still see each commit at once and still run beside an open write
-  transaction; durability is unchanged and a crashed process's committed
-  data is recovered on the next open. The trade-off: no other process (a
-  second server, a CLI migration, a `sqlite3` shell) can use the database
-  while the app has it open; it gets "database is locked" after its busy
-  timeout, and connecting fails that way if another process is already
-  using the file. Unix, read-write file databases only: `mode=ro` and
-  `immutable=true` (which turns locking off) are refused. On the todo
-  benchmark (`SIDERITE_SQLITE_SINGLE_PROCESS=1`) server CPU per
-  `GET /todos/1` drops about 7–8% (24.4 to 22.5 µs), the WAL begin/end
-  path falls from about 15% to 7.5% of samples, and `POST /todos` runs
-  about 5–6% faster.
-- **Benchmarks:** the todo app runs on the native SQLite backend
-  (`SIDERITE_SQLITE_DRIVER=native`, the only driver), with the same
-  journal/synchronous profiles and `--pool-size` reader connections.
-
-### Changed
 - **MySQL:** `mysql::native::NativeMySqlBackend` (feature
   `mysql-native`) on mysql_async replaces the SQLx-based backend. It
   decodes a result set with one shared column header, is faster on every
@@ -387,7 +368,43 @@
   `Readiness` straight from request extensions (not through the extractor)
   must use the `Readiness` extractor.
 
+### Removed
+- **Backends:** SQLx and the SQLx-based `SqliteBackend`, `PgBackend` and
+  `MySqlBackend`, with `connection_init::ConnectionInit`, the `from_pool`
+  constructors and `connect_with(url, sqlx::PoolOptions)`. The native
+  backends replace them: `SqliteBackend`, `PgBackend` and `MySqlBackend`
+  remain as deprecated aliases of `NativeSqliteBackend`, `NativePgBackend`
+  and `NativeMySqlBackend` (so `connect(url)` keeps compiling), and the
+  `sqlite`, `postgres` and `mysql` features are aliases of
+  `sqlite-native`, `postgres-native` and `mysql-native`. Custom session
+  statements move to `NativePgOptions::session_setup`; native MySQL takes
+  `connect_options`. `tls` now only concerns Redis (the native PostgreSQL
+  and MySQL drivers always build Rustls). `Cargo.lock` holds no SQLx crate.
+- **Benchmarks:** the SQLx baselines of `siderite-bench`, the `sqlx`
+  choices of `--sqlite-driver` / `--mysql-driver` in
+  `benchmarks/run_benchmarks.py`, and the `mysql_driver_probe` crate.
+
 ### Fixed
+- **CLI.** Stopping `siderite dev` during a build now stops cargo and
+  its compiler processes and waits for them, instead of leaving the
+  build running.
+- **Backends.** With `AnyOptions::rewrite_placeholders`, the typed SQL
+  macros (`sql!`, `query!`, `query_as!`, `query_scalar!`) are no longer
+  scanned, so compiled SQL such as a PostgreSQL JSON `?` with no binds
+  runs as on `connect`. `Executor` gains `fetch_native`,
+  `fetch_native_each` and `execute_native`, which default to the raw
+  methods, and `Db` gains `native_sql`, `native_sql_each` and
+  `native_execute` for SQL already written for the connected dialect.
+- **Migrations.** The migrator's bookkeeping, lock, catalog and probe
+  SQL, and the readiness `sql_check`, use the native path, so a
+  placeholder-rewriting `Db` never scans them.
+- **Backends.** A rewritten statement whose `$n` placeholders skip a
+  bound parameter (`SELECT $2` with two binds) now fails on SQLite and
+  MySQL, as it does on PostgreSQL, instead of dropping the bind.
+- **CLI.** On macOS, delayed filesystem notifications for unchanged
+  startup files no longer trigger extra `siderite dev` rebuilds.
+- **Typed SQL.** Compile-time `query_as!` model mismatches point directly
+  to the query invocation.
 - **Dependencies:** cookie 0.18.3 (RUSTSEC-2026-0594) and url 2.5.9
   (RUSTSEC-2026-0592). chrono is unmaintained (RUSTSEC-2026-0543) but
   remains in the public ORM API; see

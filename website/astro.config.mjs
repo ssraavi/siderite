@@ -49,6 +49,7 @@ export default defineConfig({
 						{ label: 'First application', slug: 'start/first-app' },
 						{ label: 'Core concepts', slug: 'start/concepts' },
 						{ label: 'Examples', slug: 'start/examples' },
+						{ label: 'Upgrading to 0.2', slug: 'start/upgrading' },
 					],
 				},
 				{
@@ -72,6 +73,7 @@ export default defineConfig({
 						{ label: 'Dependency injection', slug: 'guides/http/di' },
 						{ label: 'Security', slug: 'guides/http/security' },
 						{ label: 'Errors', slug: 'guides/http/errors' },
+						{ label: 'Background tasks', slug: 'guides/http/background-tasks' },
 					],
 				},
 				{

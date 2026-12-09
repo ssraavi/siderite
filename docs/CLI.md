@@ -1,7 +1,7 @@
 # Command line
 
-Install the CLI (on macOS with Apple silicon, a release also carries a
-prebuilt binary; see [RELEASING.md](RELEASING.md#prebuilt-cli)), then use
+Install the CLI (on Linux and macOS, a release also carries a prebuilt
+binary; see [RELEASING.md](RELEASING.md#prebuilt-cli)), then use
 it instead of typing `cargo run -- …`:
 
 ```bash
@@ -225,7 +225,7 @@ Commands that write source files share one write plan: paths are relative with n
 - Ctrl-C cancels a running build (cargo and the compilers it started are killed with their process group) and stops the app.
 - The app's stdin is not attached; `siderite dev` reads it for the `r` command.
 
-Watching uses the `notify` crate (inotify, FSEvents, ReadDirectoryChangesW). Measured idle cost on Linux: no CPU time over 10 s, about 14 MB resident, 6 threads. Process groups, graceful stop and group cleanup apply on Linux and macOS (tested on Linux). On Windows the app is stopped by force and runs from a copy of the binary, so the next build can replace the original; this path is untested.
+Watching uses the `notify` crate (inotify, FSEvents, ReadDirectoryChangesW). Measured idle cost on Linux: no CPU time over 10 s, about 14 MB resident, 6 threads. Process groups, graceful stop and group cleanup apply on Linux and macOS (tested on Linux). On Windows each child runs in a Job Object that contains its process tree; `dev` asks it to stop with Ctrl+Break, kills what remains after the grace period, and runs the app from a copy of the binary so the next build can replace the original. The `windows-process` CI job tests this shutdown path.
 
 ## `services`
 

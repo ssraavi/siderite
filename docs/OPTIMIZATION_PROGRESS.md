@@ -1,10 +1,12 @@
 # Performance and framework closure progress
 
 The active objective includes SQL/NoSQL rewrites where they improve measured
-performance, plus closure of the framework gaps. Completion requires the
-acceptance gates in [plan 3](INSERT_OPTIMIZATION_PLAN_3.md) and the
-[gap closure plan](FRAMEWORK_GAP_CLOSURE_PLAN.md). Historical forecasts in
-[plan 2](INSERT_OPTIMIZATION_PLAN_2.md) remain unverified.
+performance, plus closure of the framework gaps (G01-G19). Completion
+requires the [benchmark acceptance gates](#remaining-benchmark-acceptance-work)
+and the open gap items recorded below. The insert optimization plans 2 and 3
+and the gap closure plan that first set these gates were working documents
+and are not kept in the repository; this file is the record. Historical
+forecasts from plan 2 remain unverified.
 
 ## Roadmap reliability checkpoint: 2026-10-11
 
