@@ -1,0 +1,11 @@
+error: a `fields_set` field needs `#[serde(default, skip_serializing)]` and must be read
+ --> tests/ui/field_fields_set_misuse.rs:7:5
+  |
+7 |     set: FieldsSet,
+  |     ^^^
+
+error: only one field can be `fields_set`
+  --> tests/ui/field_fields_set_misuse.rs:17:5
+   |
+17 |     b: FieldsSet,
+   |     ^

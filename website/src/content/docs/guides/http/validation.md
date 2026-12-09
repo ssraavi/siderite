@@ -94,6 +94,7 @@ from Serde (`rename`, `rename_all`).
 | `default = expr`, `default_factory = path` | Field becomes optional; Serde must also default it | Left out of `required` |
 | `strict` | Strict mode for this field only | — |
 | `exclude` | Left out of `dump` output | — |
+| `fields_set` | The model's `FieldsSet` tracker for `exclude_unset` | Not documented |
 | `validator = path` | Reusable after-validator, `fn(&T) -> Result<(), FieldError>` | — |
 | `title`, `description`, `examples(...)` | — | Annotations |
 
@@ -156,8 +157,12 @@ or `plain` validator. Model validators take only `before` and `after`.
 - Computed fields, field serializers, and model serializers are included,
   including those of nested models inside `Vec`, `Option`, or maps.
 - `JsonDump(value, DumpOptions::new().exclude_none())` controls output per
-  response. Options: `exclude_none`, `exclude_defaults`,
+  response. Options: `exclude_none`, `exclude_defaults`, `exclude_unset`,
   `include(FieldSet)`, `exclude(FieldSet)`.
+- `exclude_unset` drops fields absent from the validated input. It needs
+  a tracker field, `#[field(fields_set)] #[serde(default, skip_serializing)]
+  set: FieldsSet`, which validation fills; models without one, and values
+  built in code, dump every field.
 - A hand-written type opts in with `impl Dump for T {}`, which uses plain
   Serde output.
 

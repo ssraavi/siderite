@@ -141,7 +141,10 @@ pub fn derive_schema(input: TokenStream) -> TokenStream {
 /// Annotations: `title`, `description`, `examples(..)`, `url`,
 /// `max_digits`/`decimal_places` (documented as `x-` schema extensions,
 /// not enforced). Behaviour: `exclude` (skipped by `Dump`, input still
-/// accepted), `strict` (strict coercion for this field only) and
+/// accepted), `fields_set` (on a `FieldsSet` field with
+/// `#[serde(default, skip_serializing)]`: validation records the fields
+/// present in the input there, for `DumpOptions::exclude_unset`),
+/// `strict` (strict coercion for this field only) and
 /// `validator = path` (repeatable reusable after-validator
 /// `fn(&FieldTy) -> Result<(), FieldError>`). Unknown keys are compile
 /// errors listing the valid ones.

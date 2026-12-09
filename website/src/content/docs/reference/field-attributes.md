@@ -29,6 +29,7 @@ Key names for JSON always come from Serde (`rename`, `rename_all`).
 | `default = expr`, `default_factory = path` | Field optional; Serde must also default it | Left out of `required` |
 | `strict` | Strict mode for this field | — |
 | `exclude` | Left out of `dump` | — |
+| `fields_set` | The model's `FieldsSet` tracker for `exclude_unset` | Not documented |
 | `validator = path` | Reusable after-validator | — |
 | `title`, `description`, `examples(...)` | — | Annotations |
 | `max_digits`, `decimal_places` | Documented as `x-` extensions unless the type is `Decimal<D, P>` | column metadata for `Model` |

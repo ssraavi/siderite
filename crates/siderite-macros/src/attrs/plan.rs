@@ -209,6 +209,57 @@ pub fn check_output_keys(plans: &[FieldPlan<'_>], allowed: bool, errors: &mut Er
     }
 }
 
+/// Positions of the fields read from input, as numbered by `FieldSpec`s
+/// and `FieldsSet`: declaration order among fields that are read and are
+/// not the tracker. `None` for every other field.
+pub fn input_indices(plans: &[FieldPlan<'_>]) -> Vec<Option<usize>> {
+    let mut next = 0;
+    plans
+        .iter()
+        .map(|plan| {
+            if !plan.read || plan.options.fields_set {
+                return None;
+            }
+            next += 1;
+            Some(next - 1)
+        })
+        .collect()
+}
+
+/// The `#[field(fields_set)]` tracker, after checking its declaration.
+///
+/// Args:
+///     plans: The resolved fields of one struct.
+///     errors: Diagnostics sink.
+///
+/// Returns:
+///     The tracker, if the struct declares one.
+pub fn fields_set_tracker<'p, 'a>(
+    plans: &'p [FieldPlan<'a>],
+    errors: &mut Errors,
+) -> Option<&'p FieldPlan<'a>> {
+    let mut trackers = plans.iter().filter(|p| p.options.fields_set);
+    let tracker = trackers.next()?;
+    for extra in trackers {
+        errors.spanned(extra.ident, "only one field can be `fields_set`");
+    }
+    if tracker.serde.default.is_none() || tracker.written || !tracker.read {
+        errors.spanned(
+            tracker.ident,
+            "a `fields_set` field needs \
+             `#[serde(default, skip_serializing)]` and must be read",
+        );
+    }
+    let count = input_indices(plans).into_iter().flatten().count();
+    if count > 128 {
+        errors.spanned(
+            tracker.ident,
+            "`fields_set` tracks at most 128 input fields",
+        );
+    }
+    Some(tracker)
+}
+
 /// An element of a tuple struct or variant.
 pub struct TupleElement<'a> {
     pub ty: &'a Type,

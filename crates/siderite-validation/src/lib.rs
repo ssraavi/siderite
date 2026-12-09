@@ -18,6 +18,7 @@ pub mod change;
 pub mod context;
 pub mod dump;
 pub mod error;
+pub mod fields_set;
 pub mod hooks;
 pub mod model;
 pub mod pipeline;
@@ -30,6 +31,7 @@ pub use change::Change;
 pub use context::{Extra, InputKind, ModelConfig, ValidationContext};
 pub use dump::{Dump, DumpError, DumpOptions, FieldSet};
 pub use error::{FieldError, LocationItem, ValidationError, ValidationResult};
+pub use fields_set::FieldsSet;
 pub use hooks::{FieldHandler, ModelHooks};
 pub use pipeline::{parse_json, parse_value, text_pairs_to_value, validate};
 pub use rules::{

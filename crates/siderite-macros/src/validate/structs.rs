@@ -3,6 +3,7 @@
 use super::constraints::{checks, has_rules};
 use crate::attrs::model::Container;
 use crate::attrs::plan::{FieldPlan, resolve_named, resolve_unnamed};
+use crate::attrs::plan::{fields_set_tracker, input_indices};
 use crate::diag::Errors;
 use crate::probe::Hooks;
 use proc_macro2::{Literal, TokenStream};
@@ -35,14 +36,22 @@ pub fn named(
     let mut arms = Vec::new();
     let mut validate = Vec::new();
     let mut keys = Vec::new();
-    for plan in &plans {
+    let record = fields_set_tracker(&plans, errors).map(|tracker| {
+        let key = &tracker.key;
+        let key = quote!(::std::string::ToString::to_string(#key));
+        quote! {
+            if let #value::Object(__map) = input {
+                __map.insert(#key, __set.to_value());
+            }
+        }
+    });
+    for (plan, index) in plans.iter().zip(input_indices(&plans)) {
         let key = &plan.key;
         let rust_name = &plan.rust_name;
         keys.push(quote!(#rust_name => #key,));
-        if !plan.read {
+        let Some(index) = index else {
             continue;
-        }
-        let index = specs.len();
+        };
         let aliases = plan.input_aliases(populate);
         let required = plan.required;
         specs.push(quote! {
@@ -77,7 +86,7 @@ pub fn named(
         impl #impl_generics #validation::Validate for #ident #ty_generics #where_clause {
             fn prepare(input: &mut #value, ctx: &mut #validation::ValidationContext) {
                 #before_model
-                #validation::model::prepare_object(
+                let __set = #validation::model::prepare_object(
                     input,
                     ctx,
                     __CONFIG,
@@ -87,6 +96,7 @@ pub fn named(
                         _ => {}
                     },
                 );
+                #record
             }
 
             fn validate(&self, ctx: &mut #validation::ValidationContext) {

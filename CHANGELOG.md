@@ -52,6 +52,13 @@
   can adjust the value around them or recover from their errors.
   `ModelHooks` gains `prepare_field`, which defaults to the previous
   behaviour, so hand-written implementations keep compiling.
+- **Validation:** `DumpOptions::exclude_unset`. A model opts in with a
+  `#[field(fields_set)] #[serde(default, skip_serializing)]` field of the
+  new `FieldsSet` type, which validation fills with the fields present in
+  the input (Pydantic's `model_fields_set`); the client cannot set it.
+  Untracked models and values built in code dump every field.
+  `model::prepare_object` now returns the present fields as a
+  `FieldsSet`, and `DumpOptions` gains the `exclude_unset` field.
 - **Backends:** `siderite_backends::any::{connect_with, connect_backend_with}`
   take `AnyOptions`. `rewrite_placeholders` (default `false`) rewrites raw
   SQL so the same `?` or `$n` text runs on SQLite, MySQL and PostgreSQL.

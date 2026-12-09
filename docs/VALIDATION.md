@@ -88,6 +88,7 @@ The same attribute is read by both `#[derive(Validate)]` and `#[derive(Schema)]`
 | `default = expr`, `default_factory = path` | Field becomes optional; Serde must also default it | Field left out of `required` |
 | `strict` | Strict mode for this field only | — |
 | `exclude` | Left out of `dump` output | — |
+| `fields_set` | Marks the model's `FieldsSet` tracker, used by `exclude_unset` | Not documented |
 | `validator = path` | Reusable after-validator, `fn(&T) -> Result<(), FieldError>` | — |
 | `title`, `description`, `examples(...)` | — | Annotations |
 
@@ -161,8 +162,26 @@ After-validators and the typed `Validate::validate` still run after deserializat
 
 * `#[derive(Schema)]` implements `Dump` for any type that also derives `Serialize`. The impl is emitted under a trait bound, so input-only types still compile. `#[schema(no_dump)]` opts out explicitly.
 * Computed fields, field serializers and model serializers are included, including those of nested models inside `Vec`, `Option` or maps.
-* Use `JsonDump(value, DumpOptions::new().exclude_none())` to control the output per response. The available options are `exclude_none`, `exclude_defaults`, `include(FieldSet)` and `exclude(FieldSet)`.
+* Use `JsonDump(value, DumpOptions::new().exclude_none())` to control the output per response. The available options are `exclude_none`, `exclude_defaults`, `exclude_unset`, `include(FieldSet)` and `exclude(FieldSet)`.
 * A hand-written type opts in with `impl Dump for T {}`, which uses plain Serde output.
+
+### `exclude_unset`
+
+Serde does not record which keys were present, so a model that should support `exclude_unset` declares a tracker field, like Pydantic's `model_fields_set`:
+
+```rust
+#[derive(Serialize, Deserialize, Validate, Schema)]
+struct Settings {
+    #[serde(default)]
+    dark_mode: bool,
+    language: Option<String>,
+    #[field(fields_set)]
+    #[serde(default, skip_serializing)]
+    set: FieldsSet,
+}
+```
+
+Validation records the fields present in the input (under any accepted name, `null` included) in `set`; the client cannot send it, and it is neither serialized nor documented. `DumpOptions::new().exclude_unset()` then drops the other fields, and nested models apply their own trackers. A `FieldsSet::default()` (a value built in code) counts every field as set, and models without a tracker are dumped in full. A tracked model holds at most 128 input fields.
 
 Computed fields appear in the OpenAPI schema as `readOnly` properties.
 
@@ -217,6 +236,5 @@ pub struct BookPatch {
 
 ## Deferred
 
-* `exclude_unset`: this needs to know which fields were explicitly set, which Serde does not record.
 * `wrap` model validators: a model's typed value is built by Serde, so there is no inner step to wrap.
 * MessagePack output (spec §19).

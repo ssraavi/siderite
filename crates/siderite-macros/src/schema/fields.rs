@@ -64,7 +64,8 @@ pub fn object_expr(
     let reserved: Vec<String> = spec.tag.iter().map(|(t, _)| (*t).to_owned()).collect();
     let plans = resolve_named(fields, spec.rule, spec.container_default, &reserved, errors);
     check_output_keys(&plans, spec.output_aliases, errors);
-    let props = plans.iter().map(property_stmts);
+    let documented = plans.iter().filter(|plan| !plan.options.fields_set);
+    let props = documented.map(property_stmts);
     let tag_stmt = spec.tag.map(|(tag, name)| {
         quote!(__object.property(#tag, true, ::siderite::__private::const_string(#name));)
     });

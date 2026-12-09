@@ -13,7 +13,8 @@ This table maps Pydantic v2 features to their siderite equivalents. Where the be
 | `model_dump(exclude_none=True)` | `DumpOptions::new().exclude_none()` | |
 | `model_dump(include=..., exclude=...)` | `FieldSet` trees | A nested selection applies to every element of a list. Pydantic's index-keyed selection is not supported. |
 | `model_dump(exclude_defaults=True)` | `exclude_defaults()` | Only fields that declare `#[field(default)]`. |
-| `model_dump(exclude_unset=True)` | **Deferred** | Serde does not record which fields were set. |
+| `model_dump(exclude_unset=True)` | `exclude_unset()` | Needs a `#[field(fields_set)] FieldsSet` tracker on the model; untracked models dump every field. |
+| `model_fields_set` | `#[field(fields_set)]` field of type `FieldsSet` | Filled by validation; a value built in code counts every field as set. |
 | `model_dump(by_alias=True)` | Always on | Output keys are Serde keys. |
 | `model_json_schema()` | `schema_for::<M>()` / `App::openapi()` | JSON Schema 2020-12, with named models under `$ref` components. |
 | `ConfigDict(strict=True)` | `#[model_config(strict)]` | |

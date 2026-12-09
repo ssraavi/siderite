@@ -62,6 +62,8 @@ pub struct DumpOptions {
     pub exclude_none: bool,
     /// Drop fields equal to their declared default (derived models only).
     pub exclude_defaults: bool,
+    /// Drop fields absent from the input (models with a `FieldsSet`).
+    pub exclude_unset: bool,
     /// Keep only these fields.
     pub include: Option<FieldSet>,
     /// Drop these fields.
@@ -85,6 +87,15 @@ impl DumpOptions {
     #[must_use]
     pub fn exclude_defaults(mut self) -> Self {
         self.exclude_defaults = true;
+        self
+    }
+
+    /// Drop fields that were not in the validated input. Only models with
+    /// a `#[field(fields_set)]` tracker know this; for others every field
+    /// counts as set.
+    #[must_use]
+    pub fn exclude_unset(mut self) -> Self {
+        self.exclude_unset = true;
         self
     }
 

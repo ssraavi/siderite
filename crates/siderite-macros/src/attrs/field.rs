@@ -20,7 +20,8 @@ use syn::{Attribute, Expr, ExprLit, ExprUnary, Lit, LitInt, LitStr, Path, Token,
 /// Every key accepted by `#[field(...)]`.
 pub const FIELD_KEYS: &str = "min_length, max_length, pattern (or regex), email, url, gt, ge, lt, \
      le, multiple_of, default, default_factory, alias, validation_alias, serialization_alias, \
-     title, description, examples, exclude, strict, max_digits, decimal_places, validator, \
+     title, description, examples, exclude, strict, fields_set, max_digits, decimal_places, \
+     validator, \
      primary_key, auto, unique, index, column, db_default, auto_now_add, auto_now, on_delete, \
      related_name, skip";
 
@@ -149,6 +150,8 @@ pub struct FieldOptions {
     pub examples: Option<Vec<Expr>>,
     pub exclude: bool,
     pub strict: bool,
+    /// The field is the model's `FieldsSet` tracker.
+    pub fields_set: bool,
     pub max_digits: Option<u64>,
     pub decimal_places: Option<u64>,
     /// Reusable after-validators (`validator = path`), in source order.
@@ -247,6 +250,7 @@ impl FieldOptions {
             "url" => self.url = flag(meta)?,
             "exclude" => self.exclude = flag(meta)?,
             "strict" => self.strict = flag(meta)?,
+            "fields_set" => self.fields_set = flag(meta)?,
             "title" => self.title = Some(lit_str(meta)?),
             "description" => self.description = Some(lit_str(meta)?),
             "examples" => {

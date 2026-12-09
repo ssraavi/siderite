@@ -15,11 +15,15 @@
 
 use crate::attrs::model::Container;
 use crate::attrs::plan::{FieldPlan, resolve_named, resolve_unnamed};
+use crate::attrs::plan::{fields_set_tracker, input_indices};
 use crate::diag::Errors;
 use crate::probe::Hooks;
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Data, DeriveInput, Fields, Type, WherePredicate, parse_quote};
+use syn::{Data, DeriveInput, Fields, Ident, Type, WherePredicate, parse_quote};
+
+/// Generated code.
+type Tokens = TokenStream;
 
 pub fn expand(input: &DeriveInput, container: &Container, hooks: Hooks) -> TokenStream {
     // Diagnostics were already reported by the Schema expansion.
@@ -101,9 +105,15 @@ fn named_body(
     predicates: &mut Vec<WherePredicate>,
 ) -> TokenStream {
     let mut stmts = Vec::new();
-    for plan in plans.iter().filter(|p| p.written && !p.options.exclude) {
+    // Diagnostics were already reported by the Validate expansion.
+    let tracker = fields_set_tracker(plans, &mut Errors::default());
+    for (plan, index) in plans.iter().zip(input_indices(plans)) {
+        if !plan.written || plan.options.exclude {
+            continue;
+        }
         predicates.push(dump_bound(plan.ty));
-        stmts.push(field_stmt(plan, container, hooks, predicates));
+        let unset = unset_check(tracker.map(|t| t.ident), index);
+        stmts.push(field_stmt(plan, container, hooks, unset, predicates));
     }
     let computed = hooks.computed_fields();
     let model = hooks.serialize_model(quote! {
@@ -117,10 +127,24 @@ fn named_body(
     }
 }
 
+/// Expression: should `exclude_unset` drop the field at `index`?
+///
+/// Without a tracker every field counts as set. A field that is never
+/// read from input (no index) is unset unless the value was built in code.
+fn unset_check(set: Option<&Ident>, index: Option<usize>) -> Option<Tokens> {
+    let set = set?;
+    let is_set = match index {
+        Some(index) => quote!(self.#set.contains(#index)),
+        None => quote!(self.#set.is_all()),
+    };
+    Some(quote!(opts.exclude_unset && !#is_set))
+}
+
 fn field_stmt(
     plan: &FieldPlan<'_>,
     container: &Container,
     hooks: Hooks,
+    unset: Option<TokenStream>,
     predicates: &mut Vec<WherePredicate>,
 ) -> TokenStream {
     let validation = quote!(::siderite::validation);
@@ -136,6 +160,10 @@ fn field_stmt(
                 __map.insert(::std::string::ToString::to_string(#key), __value);
             }
         }
+    };
+    let inner = match unset {
+        Some(unset) => quote!(if !(#unset) { #inner }),
+        None => inner,
     };
     match &plan.serde.skip_serializing_if {
         Some(path) => quote!(if !#path(&self.#ident) { #inner }),

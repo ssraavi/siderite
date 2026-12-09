@@ -5,6 +5,7 @@
 
 use crate::context::{Extra, ModelConfig, ValidationContext};
 use crate::error::FieldError;
+use crate::fields_set::FieldsSet;
 use crate::rules;
 use crate::validate::{Validate, json_type};
 use regex::Regex;
@@ -35,13 +36,17 @@ impl FieldSpec {
 /// Prepare a model object: installs `config`, checks the input is an object,
 /// resolves aliases, reports missing and extra keys, and calls `field` for
 /// each present field with the location set to the key the client sent.
+///
+/// Returns the indices (into `specs`) of the fields present in the input,
+/// which `#[field(fields_set)]` stores for `exclude_unset`.
 pub fn prepare_object(
     input: &mut Value,
     ctx: &mut ValidationContext,
     config: ModelConfig,
     specs: &[FieldSpec],
     mut field: impl FnMut(usize, &mut Value, &mut ValidationContext),
-) {
+) -> FieldsSet {
+    let mut present = FieldsSet::empty();
     ctx.with_config(config, |ctx| {
         let Value::Object(map) = input else {
             let got = json_type(input);
@@ -71,7 +76,10 @@ pub fn prepare_object(
                 map.insert(spec.key.to_owned(), value);
             }
             match map.get_mut(spec.key) {
-                Some(slot) => ctx.at(sent_as, |ctx| field(index, slot, ctx)),
+                Some(slot) => {
+                    present.insert(index);
+                    ctx.at(sent_as, |ctx| field(index, slot, ctx));
+                }
                 None if spec.required => {
                     ctx.at(spec.input_name(), |ctx| {
                         ctx.error("missing", "field required")
@@ -93,6 +101,7 @@ pub fn prepare_object(
             }
         }
     });
+    present
 }
 
 /// A field constraint checked on the (already coerced) raw value.
