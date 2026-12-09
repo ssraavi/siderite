@@ -66,6 +66,11 @@
   `Content-Type: application/vnd.msgpack`, and OpenAPI documents them
   under that media type. `msgpack::to_msgpack` encodes without a
   response.
+- **MongoDB:** scalar subqueries no longer need `LIMIT 1`. No row yields
+  `NULL` (an ungrouped aggregate subquery yields its empty value, so
+  `COUNT` is 0), and several rows fail the query, as in SQL. Window
+  functions now also run in grouped queries, over the groups after
+  `HAVING`, including aggregates of aggregates (`SUM(COUNT(*)) OVER`).
 - **ORM:** window frames. `Window::rows(start, end)` and
   `Window::range(start, end)` take `FrameBound`s and compile to
   `ROWS|RANGE BETWEEN ..` on PostgreSQL, SQLite and MySQL, and to

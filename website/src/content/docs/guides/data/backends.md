@@ -271,16 +271,18 @@ let db = Db::new(backend);
 - No foreign keys or cascades. Only `_id` is unique, plus indexes made with
   `MongoBackend::create_unique_index`.
 - Inner and left joins, `DISTINCT ON`, `ArrayAgg`, and read `EXISTS` and
-  `IN` subqueries compile to aggregation pipelines. Scalar subqueries
-  need an explicit limit of at most one row. Set operations run
-  outside transactions. Ungrouped windows support row number, single-key
+  `IN` subqueries compile to aggregation pipelines. A scalar subquery
+  yields `NULL` for no row (an ungrouped aggregate yields its empty
+  value, `COUNT` 0) and fails the query for several rows, as SQL does.
+  Set operations run outside transactions. Windows, grouped or not
+  (evaluated over the groups after `HAVING`), support row number, single-key
   rank and dense rank, lag and lead with literal defaults, first and last
   value, and non-distinct aggregates. `ROWS` frames map to `documents`
   windows; `RANGE` frames, and the default frame of an ordered window,
   need one numeric ordering term. Windows in transactions require
   MongoDB 5.3+.
-- Row locking, unbounded scalar subqueries, and subqueries in writes return capability
-  errors.
+- Row locking, subqueries in writes, and subqueries outside the filter
+  of a grouped query return capability errors.
 
 ### Native MongoDB path
 

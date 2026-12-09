@@ -113,10 +113,8 @@ pub(super) fn build_with_outer(
     }
 
     let windows = windows::collect(plan);
-    if grouped && !windows.is_empty() {
-        return Err(unsupported(Feature::WindowFunctions));
-    }
-    let ctx = if windows.is_empty() {
+    // Grouped windows run over the groups, after `$group` and HAVING.
+    let ctx = if windows.is_empty() || grouped {
         ctx
     } else {
         if !ctx.wrapped {
@@ -126,7 +124,7 @@ pub(super) fn build_with_outer(
             wrapped: true,
             ..ctx
         };
-        windows::append(&mut pipeline, &windows, &ctx)?;
+        windows::append(&mut pipeline, &windows, &Scope::row(&ctx))?;
         Ctx {
             windows: &windows,
             ..ctx
@@ -192,13 +190,20 @@ pub(super) fn build_with_outer(
             pipeline.push(doc! { "$group": group_doc });
         }
 
+        let windowed = Ctx {
+            windows: &windows,
+            ..ctx
+        };
         let post = Scope {
-            ctx: &ctx,
+            ctx: &windowed,
             group: Some(&group),
         };
         if !only_count_star && let Some(having) = &plan.having {
             let filter = expr_bson(having, &post)?;
             pipeline.push(doc! { "$match": { "$expr": filter } });
+        }
+        if !windows.is_empty() {
+            windows::append(&mut pipeline, &windows, &post)?;
         }
         if !only_count_star && matches!(plan.distinct, DistinctMode::On(_)) {
             distinct_on(&mut pipeline, plan, &post)?;

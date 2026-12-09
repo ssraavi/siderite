@@ -164,3 +164,11 @@ async fn frames_follow_the_shared_contract() {
     seed(&db).await;
     common::frames::window_frames(&db).await;
 }
+
+#[tokio::test]
+async fn grouped_windows_and_unbounded_scalar_subqueries() {
+    let db = db().await;
+    seed(&db).await;
+    common::grouped::grouped_windows(&db).await;
+    common::grouped::unbounded_scalar_subqueries(&db).await;
+}

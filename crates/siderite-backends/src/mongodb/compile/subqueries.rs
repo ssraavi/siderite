@@ -4,6 +4,7 @@
 use super::expr::expr_bson;
 use super::pipeline::build_with_outer;
 use super::{Ctx, Keys, Res, Scope, invalid, unsupported};
+use crate::mongodb::value::to_bson;
 use mongodb::bson::{Bson, Document, doc};
 use siderite_orm::expr::Lookup;
 use siderite_orm::{DistinctMode, Expr, Feature, QueryPlan};
@@ -46,11 +47,6 @@ fn visit(expr: &Expr, out: &mut Vec<Expr>) -> Res<()> {
         visit(child, out)?;
     }
     if expr.subplan().is_some() && !out.contains(expr) {
-        if let Expr::Subquery(plan) = expr
-            && !matches!(plan.limit, Some(0 | 1))
-        {
-            return Err(unsupported(Feature::Subqueries));
-        }
         out.push(expr.clone());
     }
     Ok(())
@@ -67,7 +63,7 @@ pub(super) fn append(
         .subplan()
         .ok_or_else(|| invalid("expected a MongoDB subquery"))?;
     let mut inner = build_with_outer(plan, keys, Some(ctx))?;
-    if inner.empty_row.is_some() {
+    if inner.empty_row.is_some() && !matches!(expr, Expr::Subquery(_)) {
         return Err(unsupported(Feature::Subqueries));
     }
     let mut bindings = doc! { "outerRow": "$$ROOT" };
@@ -121,6 +117,11 @@ pub(super) fn append(
                 "_id": 0_i32,
                 "value": { "$ifNull": [format!("${column}"), Bson::Null] },
             } });
+            let fallback = match inner.empty_row.as_deref() {
+                Some([value]) => to_bson(value)?,
+                _ => Bson::Null,
+            };
+            inner.pipeline.extend(single_row(fallback));
         }
         _ => return Err(unsupported(Feature::Subqueries)),
     }
@@ -131,6 +132,32 @@ pub(super) fn append(
         "as": format!("subquery{index}"),
     } });
     Ok(())
+}
+
+/// Stages reducing a scalar subquery's `{value}` rows to exactly one, as
+/// SQL does: `fallback` when there is none (`NULL`, or the value of an
+/// ungrouped aggregate over no rows), and an error when there are several.
+fn single_row(fallback: Bson) -> [Document; 2] {
+    let rows = doc! { "$size": "$rows" };
+    // Converting this non-constant text fails, aborting the query with
+    // the message; `$switch` evaluates only the matching branch.
+    let several = doc! { "$toInt": { "$concat": [
+        "more than one row returned by a scalar subquery: ",
+        { "$toString": rows.clone() },
+    ] } };
+    [
+        doc! { "$facet": { "rows": [{ "$limit": 2_i32 }] } },
+        doc! { "$project": { "value": { "$switch": {
+            "branches": [
+                {
+                    "case": { "$eq": [rows.clone(), 0_i32] },
+                    "then": { "$literal": fallback },
+                },
+                { "case": { "$gt": [rows, 1_i32] }, "then": several },
+            ],
+            "default": { "$arrayElemAt": ["$rows.value", 0_i32] },
+        } } } },
+    ]
 }
 
 pub(super) fn result(expr: &Expr, index: usize) -> Bson {

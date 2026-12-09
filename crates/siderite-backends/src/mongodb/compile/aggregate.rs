@@ -28,23 +28,22 @@ fn non_null_items(array: &str) -> Bson {
 
 /// The `$group` plan of the `i`th aggregate of a grouped query.
 pub(super) fn aggregate_plan(i: usize, a: &Aggregate, ctx: &Ctx<'_>) -> Plan {
-    named_plan(&format!("a{i}"), a, ctx)
+    named_plan(&format!("a{i}"), a, &Scope::row(ctx))
 }
 
-/// Accumulators named `main` (and `{main}n`) computing `agg`; shared by
-/// `$group` and `$setWindowFields`.
+/// Accumulators named `main` (and `{main}n`) computing `agg` over the
+/// documents of `row`; shared by `$group` and `$setWindowFields`.
 #[allow(clippy::too_many_lines)]
-pub(super) fn named_plan(main: &str, agg: &Aggregate, ctx: &Ctx<'_>) -> Plan {
+pub(super) fn named_plan(main: &str, agg: &Aggregate, row: &Scope) -> Plan {
     let main = main.to_owned();
     let num = format!("{main}n");
     let field = format!("${main}");
-    let row = Scope::row(ctx);
     let raw = match &agg.arg {
-        Some(arg) => Some(expr_bson(arg, &row)?),
+        Some(arg) => Some(expr_bson(arg, row)?),
         None => None,
     };
     let filter = match &agg.filter {
-        Some(f) => Some(expr_bson(f, &row)?),
+        Some(f) => Some(expr_bson(f, row)?),
         None => None,
     };
     if agg.func == AggFunc::ArrayAgg {

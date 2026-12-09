@@ -22,11 +22,11 @@ The PostgreSQL, MySQL, MongoDB and Redis suites were run and passed against dock
 | Filtering, ordering, limit, offset, distinct | yes | yes | yes | yes |
 | `DISTINCT ON` | yes | capability error | capability error | yes |
 | Joins (`join`, `select_related`) | yes | yes | yes | inner and left joins via `$lookup` |
-| Subqueries (`Exists`, `Subquery`, `in` subquery) | yes | yes | yes | read `EXISTS`, `IN`, and scalars with `LIMIT 1` |
+| Subqueries (`Exists`, `Subquery`, `in` subquery) | yes | yes | yes | read `EXISTS`, `IN` and scalar subqueries (several rows are an error, as in SQL) |
 | Transactions, savepoints | yes | yes | yes | flat transactions only |
 | Isolation levels | read committed, repeatable read, serializable | serializable only | all three | none requestable |
 | Row locking (`select_for_update`) | yes, plus `nowait`, `skip_locked` | capability error before any I/O | yes, plus `nowait`, `skip_locked` | capability error |
-| Window functions | yes | yes (3.25+) | yes | ungrouped subset via `$setWindowFields` |
+| Window functions | yes | yes (3.25+) | yes | subset via `$setWindowFields`, grouped or not |
 | Aggregates: count, sum, avg, min, max | yes | yes | yes | yes (`$group`) |
 | `StdDev`, `Variance` | yes | capability error (`StatisticalAggregates`) | yes | yes |
 | `StringAgg` | `STRING_AGG` | `group_concat` (no `DISTINCT`) | `GROUP_CONCAT(.. SEPARATOR ..)` | `$push` + `$reduce` (order unspecified) |
@@ -144,4 +144,3 @@ Feature `mongodb-native` (off by default) adds `MongoBackend::connect_native(url
 * Multi-hop `prefetch_related` (use `select_related`).
 * `INNER JOIN` for non-null foreign keys (all traversals use `LEFT JOIN`, which returns the same rows for them).
 * `ArrayAgg` on MySQL (`JSON_ARRAYAGG` has no `DISTINCT`).
-* Unbounded scalar subqueries and grouped windows on MongoDB

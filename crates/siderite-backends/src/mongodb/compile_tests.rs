@@ -405,8 +405,14 @@ fn unsupported_plans_are_rejected_at_compile_time() {
         feature(&base().lock(LockMode::ForUpdate)),
         Some(Feature::RowLocking)
     );
-    let scalar = base().select(Expr::Subquery(Box::new(base())), Some("scalar"));
-    assert_eq!(feature(&scalar), Some(Feature::Subqueries));
+    // Unbounded scalar subqueries compile; several rows fail at run time.
+    let inner = base().select(Expr::col("a"), None);
+    let scalar = base().select(Expr::Subquery(Box::new(inner)), Some("s"));
+    assert!(compile_query(&scalar, &keys).is_ok());
+    // EXISTS over an ungrouped aggregate still needs its empty row.
+    let counted = base().select(siderite_orm::Count::all(), None);
+    let exists = base().filter(Expr::exists(counted));
+    assert_eq!(feature(&exists), Some(Feature::Subqueries));
     // Structural problems are InvalidPlan, not capability errors.
     let outer = base().filter(Expr::outer("a").eq(1_i64));
     assert!(feature(&outer).is_none());

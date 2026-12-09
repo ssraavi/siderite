@@ -5,7 +5,7 @@
 
 use super::aggregate::named_plan;
 use super::expr::expr_bson;
-use super::{Ctx, Res, Scope, invalid, unsupported};
+use super::{Res, Scope, invalid, unsupported};
 use mongodb::bson::{Bson, Document, doc};
 use siderite_orm::{Expr, Feature, OrderDirection, QueryPlan};
 use siderite_orm::{FrameBound, FrameUnits, Window, WindowFunc};
@@ -40,18 +40,23 @@ fn visit(expr: &Expr, windows: &mut Vec<Window>) {
     }
 }
 
-pub(super) fn append(pipeline: &mut Vec<Document>, windows: &[Window], ctx: &Ctx<'_>) -> Res<()> {
-    let scope = Scope::row(ctx);
+/// Append the window stages, evaluating window expressions in `scope`:
+/// the documents of an ungrouped query, or the groups of a grouped one.
+pub(super) fn append(
+    pipeline: &mut Vec<Document>,
+    windows: &[Window],
+    scope: &Scope<'_>,
+) -> Res<()> {
     for (i, window) in windows.iter().enumerate() {
         let mut partition = Document::new();
         for (index, expr) in window.partition_by.iter().enumerate() {
-            partition.insert(format!("k{index}"), normalize(expr, &scope)?);
+            partition.insert(format!("k{index}"), normalize(expr, scope)?);
         }
         let mut keys = Document::new();
         let mut sort = Document::new();
         for (index, order) in window.order_by.iter().enumerate() {
             let key = format!("k{index}");
-            keys.insert(key.clone(), normalize(&order.expr, &scope)?);
+            keys.insert(key.clone(), normalize(&order.expr, scope)?);
             sort.insert(
                 format!("windowSort.{key}"),
                 match order.direction {
@@ -67,7 +72,7 @@ pub(super) fn append(pipeline: &mut Vec<Document>, windows: &[Window], ctx: &Ctx
             sort.insert("windowSort.k0", 1_i32);
         }
         let output = format!("window{i}");
-        let (outputs, finish) = outputs(window, &output, &scope)?;
+        let (outputs, finish) = outputs(window, &output, scope)?;
         pipeline.push(doc! { "$set": { "windowSort": keys } });
         let mut stage = doc! { "sortBy": sort, "output": outputs.clone() };
         if !partition.is_empty() {
@@ -103,7 +108,7 @@ fn outputs(window: &Window, output: &str, scope: &Scope<'_>) -> Res<Outputs> {
     if agg.distinct {
         return Err(unsupported(Feature::WindowFunctions));
     }
-    let plan = named_plan(output, agg, scope.ctx)?;
+    let plan = named_plan(output, agg, scope)?;
     let bounds = bounds(window)?;
     let mut outputs = Document::new();
     for (name, spec) in plan.accumulators {

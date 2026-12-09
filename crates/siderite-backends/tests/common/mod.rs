@@ -34,6 +34,7 @@ macro_rules! model_boilerplate {
 pub mod backend;
 pub mod cursor;
 pub mod frames;
+pub mod grouped;
 
 fn auto_pk() -> FieldMeta {
     FieldMeta {

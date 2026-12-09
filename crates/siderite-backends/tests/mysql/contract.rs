@@ -11,3 +11,13 @@ async fn window_frames() {
     common::frames::window_frames(&t.db).await;
     t.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires explicit MYSQL_URL and an isolated live service"]
+async fn grouped_windows_and_scalar_subqueries() {
+    let t = TestDb::open().await.unwrap();
+    common::seed(&t.db).await;
+    common::grouped::grouped_windows(&t.db).await;
+    common::grouped::unbounded_scalar_subqueries(&t.db).await;
+    t.cleanup().await;
+}
