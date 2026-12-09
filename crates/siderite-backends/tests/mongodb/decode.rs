@@ -281,9 +281,13 @@ async fn fetch_each_reports_sink_and_decode_errors() {
     t.backend
         .database()
         .collection::<Document>("things")
-        .insert_one(
-            doc! { "_id": 4_i64, "re": Regex { pattern: "a".into(), options: String::new() } },
-        )
+        .insert_one(doc! {
+            "_id": 4_i64,
+            "re": Regex {
+                pattern: "a".try_into().unwrap(),
+                options: "".try_into().unwrap(),
+            },
+        })
         .await
         .unwrap();
     let projected = things().select(Expr::col("re"), None);

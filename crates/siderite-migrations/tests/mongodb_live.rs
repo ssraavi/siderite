@@ -210,7 +210,7 @@ async fn schema_operations_round_trip() {
     assert!(
         indexes
             .iter()
-            .any(|index| index.get_str("name") == Ok("person_code"))
+            .any(|index| index.get_str("name").ok() == Some("person_code"))
     );
     assert_eq!(migrator.show().await.unwrap().len(), 2);
 
@@ -460,7 +460,7 @@ async fn failed_ddl_requires_reconciliation_before_replay() {
     assert!(
         !indexes
             .iter()
-            .any(|index| index.get_str("name") == Ok("person_name"))
+            .any(|index| index.get_str("name").ok() == Some("person_name"))
     );
     db.mongo_command(
         doc! { "update": "people", "updates": [

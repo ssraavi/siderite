@@ -8,7 +8,8 @@
 //! `NULL`.
 
 use super::value::from_bson;
-use ::mongodb::bson::raw::{Error as RawError, RawBsonRef, RawDocument};
+use ::mongodb::bson::error::Error as RawError;
+use ::mongodb::bson::raw::{RawBsonRef, RawDocument};
 use ::mongodb::bson::{Bson, Document};
 use siderite_orm::{Cells, QueryError, Row, RowSink, Value};
 use std::sync::Arc;
@@ -83,8 +84,9 @@ impl Decoder {
     fn whole_row(&mut self, doc: &RawDocument) -> Result<Row, QueryError> {
         let fields = doc
             .iter()
+            .map(|entry| entry.map(|(key, value)| (key.as_str(), value)))
             .collect::<Result<Vec<(&str, RawBsonRef<'_>)>, _>>()
-            .map_err(|e| malformed(e.key().unwrap_or_default(), &e))?;
+            .map_err(|e| malformed(e.key.as_deref().unwrap_or_default(), &e))?;
         let pk = self.pk.as_str();
         let has_pk_field = fields.iter().any(|(key, _)| *key == pk);
         let kept = || {

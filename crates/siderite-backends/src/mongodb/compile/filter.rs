@@ -200,41 +200,39 @@ pub(super) fn check_pattern(pattern: &str) -> Res<()> {
     Ok(())
 }
 
-fn regex_bson(pattern: &str, insensitive: bool) -> Bson {
-    Bson::RegularExpression(::mongodb::bson::Regex {
-        pattern: pattern.into(),
-        options: if insensitive {
-            "i".into()
-        } else {
-            String::new()
-        },
-    })
+fn regex_bson(pattern: &str, insensitive: bool) -> Res<Bson> {
+    let nul = |_| invalid("a pattern cannot contain a NUL character");
+    Ok(Bson::RegularExpression(::mongodb::bson::Regex {
+        pattern: pattern.try_into().map_err(nul)?,
+        options: (if insensitive { "i" } else { "" })
+            .try_into()
+            .map_err(nul)?,
+    }))
 }
 
-fn regex_doc(field: &str, pattern: &str, insensitive: bool, neg: bool) -> Document {
-    if neg {
+fn regex_doc(field: &str, pattern: &str, insensitive: bool, neg: bool) -> Res<Document> {
+    Ok(if neg {
         // `$not` alone would also match NULL and missing values.
-        doc! {
-            field: { "$ne": Bson::Null, "$not": regex_bson(pattern, insensitive) }
-        }
+        let not = regex_bson(pattern, insensitive)?;
+        doc! { field: { "$ne": Bson::Null, "$not": not } }
     } else if insensitive {
         doc! { field: { "$regex": pattern, "$options": "i" } }
     } else {
         doc! { field: { "$regex": pattern } }
-    }
+    })
 }
 
 fn lookup_doc(field: &str, lookup: &Lookup, neg: bool) -> Res<Option<Document>> {
     Ok(Some(match lookup {
         Lookup::IExact(Value::Text(text)) => {
-            regex_doc(field, &format!("^{}\\z", escape_regex(text)?), true, neg)
+            regex_doc(field, &format!("^{}\\z", escape_regex(text)?), true, neg)?
         }
         Lookup::IExact(Value::Null) | Lookup::IsNull(true) => is_null_doc(field, !neg),
         Lookup::IExact(_) => return Ok(None),
         Lookup::Contains {
             needle,
             case_insensitive,
-        } => regex_doc(field, &escape_regex(needle)?, *case_insensitive, neg),
+        } => regex_doc(field, &escape_regex(needle)?, *case_insensitive, neg)?,
         Lookup::StartsWith {
             needle,
             case_insensitive,
@@ -243,7 +241,7 @@ fn lookup_doc(field: &str, lookup: &Lookup, neg: bool) -> Res<Option<Document>> 
             &format!("^{}", escape_regex(needle)?),
             *case_insensitive,
             neg,
-        ),
+        )?,
         Lookup::EndsWith {
             needle,
             case_insensitive,
@@ -252,10 +250,10 @@ fn lookup_doc(field: &str, lookup: &Lookup, neg: bool) -> Res<Option<Document>> 
             &format!("{}\\z", escape_regex(needle)?),
             *case_insensitive,
             neg,
-        ),
+        )?,
         Lookup::Regex(pattern) => {
             check_pattern(pattern)?;
-            regex_doc(field, pattern, false, neg)
+            regex_doc(field, pattern, false, neg)?
         }
         Lookup::IsNull(false) => is_null_doc(field, neg),
         Lookup::In(values) => {

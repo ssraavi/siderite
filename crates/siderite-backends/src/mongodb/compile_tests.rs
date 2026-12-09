@@ -179,8 +179,8 @@ fn text_lookups_are_escaped_regexes() {
     );
     // Negation keeps NULL out.
     let negated = Bson::RegularExpression(Regex {
-        pattern: "q".into(),
-        options: String::new(),
+        pattern: "q".try_into().unwrap(),
+        options: "".try_into().unwrap(),
     });
     assert_eq!(
         matched(&base().exclude(T::name.contains("q"))),

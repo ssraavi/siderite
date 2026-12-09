@@ -7,8 +7,8 @@ use super::conn::Conn;
 use super::pool::{Lease, Pool};
 use super::wire::{DocWriter, Res};
 use crate::mongodb::compile::{FindQuery, Read};
-use ::mongodb::bson::Document;
 use ::mongodb::bson::raw::{RawArray, RawBsonRef, RawDocument};
+use ::mongodb::bson::{Document, deserialize_from_slice};
 use ::mongodb::error::CommandError;
 use siderite_orm::OrmError;
 use std::sync::Arc;
@@ -152,7 +152,7 @@ where
 fn cursor_batch<'r>(
     reply: &'r RawDocument,
     field: &str,
-) -> Result<(i64, &'r RawArray), ::mongodb::bson::raw::ValueAccessError> {
+) -> Result<(i64, &'r RawArray), ::mongodb::bson::error::Error> {
     let cursor = reply.get_document("cursor")?;
     Ok((cursor.get_i64("id")?, cursor.get_array(field)?))
 }
@@ -206,7 +206,7 @@ pub(super) fn check_ok(reply: &RawDocument) -> Native<()> {
     if ok {
         return Ok(());
     }
-    match ::mongodb::bson::from_slice::<CommandError>(reply.as_bytes()) {
+    match deserialize_from_slice::<CommandError>(reply.as_bytes()) {
         Ok(e) => {
             let state_change = STATE_CHANGE_CODES.contains(&e.code);
             Err(NativeError::Command(e, state_change))

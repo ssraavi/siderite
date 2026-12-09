@@ -27,7 +27,7 @@ use super::{Native, NativeError};
 use crate::mongodb::compile::UpdateSpec;
 use ::mongodb::bson::raw::{RawBsonRef, RawDocument};
 use ::mongodb::bson::spec::BinarySubtype;
-use ::mongodb::bson::{Document, from_slice};
+use ::mongodb::bson::{Document, deserialize_from_slice as decode};
 use ::mongodb::error::{ErrorKind, InsertManyError, WriteConcernError};
 use ::mongodb::error::{WriteError, WriteFailure};
 use std::time::Instant;
@@ -465,7 +465,7 @@ fn insert_reply(reply: &RawDocument, at: usize) -> Step<u64> {
         || reply.get("writeConcernError").ok().flatten().is_some();
     if failed {
         let bytes = reply.as_bytes();
-        let mut error: InsertManyError = from_slice(bytes).map_err(malformed)?;
+        let mut error: InsertManyError = decode(bytes).map_err(malformed)?;
         for e in error.write_errors.iter_mut().flatten() {
             e.index += at;
         }
@@ -491,11 +491,11 @@ fn single_write_error(reply: &RawDocument) -> Step<()> {
             return Err(NativeError::Server("malformed write error".into()));
         };
         let bytes = first.as_bytes();
-        let error: WriteError = from_slice(bytes).map_err(malformed)?;
+        let error: WriteError = decode(bytes).map_err(malformed)?;
         WriteFailure::WriteError(error)
     } else if let Ok(concern) = reply.get_document("writeConcernError") {
         let bytes = concern.as_bytes();
-        let error: WriteConcernError = from_slice(bytes).map_err(malformed)?;
+        let error: WriteConcernError = decode(bytes).map_err(malformed)?;
         WriteFailure::WriteConcernError(error)
     } else {
         return Ok(());

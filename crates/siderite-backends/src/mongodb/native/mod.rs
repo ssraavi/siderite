@@ -16,7 +16,7 @@ mod write;
 use super::compile::Read;
 use super::exec::map_error;
 use ::mongodb::bson::raw::RawDocument;
-use ::mongodb::bson::{Document, to_document};
+use ::mongodb::bson::{Document, serialize_to_document};
 use ::mongodb::error::{CommandError, Error as DriverError, ErrorKind};
 use ::mongodb::options::SelectionCriteria as Selection;
 use ::mongodb::options::WriteConcern;
@@ -191,7 +191,7 @@ impl WriteSpec {
         let unacknowledged = concern
             .is_some_and(|wc| wc.w == Some(Acknowledgment::Nodes(0)) && wc.journal != Some(true));
         let write_concern = concern
-            .map(to_document)
+            .map(serialize_to_document)
             .transpose()
             .map_err(|e| e.to_string())?
             .filter(|doc| !doc.is_empty());
@@ -217,12 +217,12 @@ impl Native {
     ) -> Result<Self, String> {
         let spec = pool_spec(parsed, wait_timeout, options)?;
         let read_preference = router_preference(db.selection_criteria())?
-            .map(to_document)
+            .map(serialize_to_document)
             .transpose()
             .map_err(|e| e.to_string())?;
         let read_concern = db
             .read_concern()
-            .map(to_document)
+            .map(serialize_to_document)
             .transpose()
             .map_err(|e| e.to_string())?;
         let writes = WriteSpec::new(parsed, db.write_concern(), options)?;
@@ -332,9 +332,9 @@ fn pool_spec(
                 .server_api
                 .as_ref()
                 .map_or_else(
-                    || Ok::<_, ::mongodb::bson::ser::Error>(Vec::new()),
+                    || Ok::<_, ::mongodb::bson::error::Error>(Vec::new()),
                     |api| {
-                        let bytes = ::mongodb::bson::to_vec(api)?;
+                        let bytes = ::mongodb::bson::serialize_to_vec(api)?;
                         Ok(bytes[4..bytes.len() - 1].to_vec())
                     },
                 )
@@ -548,7 +548,7 @@ mod tests {
 
     #[tokio::test]
     async fn stable_api_fields_are_written_after_the_command_name() {
-        use ::mongodb::bson::{doc, from_slice};
+        use ::mongodb::bson::{deserialize_from_slice, doc};
         use ::mongodb::options::{ServerApi, ServerApiVersion};
 
         let uri = "mongodb://localhost";
@@ -568,7 +568,7 @@ mod tests {
         let mut writer = writer.with_api_fields(fields);
         writer.str("find", "items").unwrap();
         writer.finish().unwrap();
-        let command: Document = from_slice(&bytes).unwrap();
+        let command: Document = deserialize_from_slice(&bytes).unwrap();
         assert_eq!(command.keys().next().map(String::as_str), Some("find"));
         assert_eq!(
             command,
@@ -593,8 +593,8 @@ mod tests {
 
     #[test]
     fn errors_classify_like_the_driver_path() {
-        use ::mongodb::bson::{doc, from_document};
-        let duplicate: CommandError = from_document(doc! {
+        use ::mongodb::bson::{deserialize_from_document, doc};
+        let duplicate: CommandError = deserialize_from_document(doc! {
             "code": 11000, "codeName": "DuplicateKey", "errmsg": "E11000",
         })
         .unwrap();

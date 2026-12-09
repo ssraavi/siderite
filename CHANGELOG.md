@@ -103,6 +103,14 @@
 
 ### Changed
 - **Breaking:** The minimum supported Rust version is now 1.100.1.
+- **Breaking (MongoDB):** `bson` is now 3.x and the `mongodb` driver uses
+  its `bson-3` feature. `Backend::mongo_query` and `mongo_command` take and
+  return `bson` 3 documents; applications passing their own documents must
+  depend on `bson = "3"` (or use the driver's `mongodb::bson` re-export).
+- **JSON key order.** `serde_json` now always enables `preserve_order`, so
+  `serde_json::Value` objects keep declaration order. bson 2 used to turn
+  this on only when the `mongodb` feature was built; without it, a value
+  dump sorted keys while a streamed dump kept declaration order.
 - **Validation:** Decimal, IP address, URL and UUID types support string
   parsing through `FromStr` and retain their `TryFrom<&str>` conversions.
 - **ORM codecs.** Native PostgreSQL reads `INET`, `CIDR` and enum

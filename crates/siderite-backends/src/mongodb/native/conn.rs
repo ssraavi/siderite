@@ -3,7 +3,8 @@
 
 use super::wire::{self, DocWriter, HEADER_LEN, protocol};
 use ::mongodb::bson::Document;
-use ::mongodb::bson::raw::{Error as RawError, RawBsonRef as Raw, RawDocument};
+use ::mongodb::bson::error::Error as RawError;
+use ::mongodb::bson::raw::{RawBsonRef as Raw, RawDocument};
 use std::fmt;
 use std::io::{Error, ErrorKind};
 use std::sync::Arc;

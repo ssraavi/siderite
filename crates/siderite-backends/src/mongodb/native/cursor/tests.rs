@@ -5,7 +5,7 @@ use crate::mongodb::compile::Read;
 use crate::mongodb::native::conn::{Address, ConnSpec};
 use crate::mongodb::native::pool::PoolSpec;
 use crate::mongodb::native::{Native, NativeError, WriteSpec, wire};
-use ::mongodb::bson::{Document, doc, from_slice};
+use ::mongodb::bson::{Document, deserialize_from_slice, doc};
 use siderite_orm::QueryError;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -81,7 +81,7 @@ impl Peer {
             .await
             .unwrap();
         self.request_id = i32::from_le_bytes(header[4..8].try_into().unwrap());
-        let doc: Document = from_slice(wire::request_body(&message)).unwrap();
+        let doc: Document = deserialize_from_slice(wire::request_body(&message)).unwrap();
         assert_eq!(
             doc.keys().next().map(String::as_str),
             Some(command),

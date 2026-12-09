@@ -207,7 +207,7 @@ impl Journal {
             .await?
             .pop()
             .map(|doc| {
-                bson::from_document(doc).map_err(|error| {
+                bson::deserialize_from_document(doc).map_err(|error| {
                     Error::state(format!(
                         "invalid MongoDB migration journal: \
                         {error}"
@@ -218,7 +218,7 @@ impl Journal {
     }
 
     async fn save(&self, db: &Db) -> Result<()> {
-        let record = bson::to_document(self);
+        let record = bson::serialize_to_document(self);
         let record = record.map_err(|error| Error::state(error.to_string()))?;
         write(
             db,
