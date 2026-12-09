@@ -106,6 +106,7 @@ PostgreSQL stores every `Value` natively. SQLite has fewer storage classes, so t
 * `update()`/`delete()` on a queryset with a limit, `distinct` or joins becomes `pk IN (subquery)` and is therefore a `Subqueries` capability error.
 * No foreign keys or cascades; only `_id` is unique, plus indexes made with `MongoBackend::create_unique_index`. Duplicate-key and validation failures map to `BackendError::Constraint`.
 * `Update`/`Delete` with `RETURNING` pin the matching ids first; outside a transaction a concurrent writer can interleave.
+* BSON escape hatches (`Db::mongo_command`, `Db::mongo_query`, `MongoBackend::raw_command`, `raw_cursor_command`) take `bson` 3 documents. Build them with `mongodb::bson`, or depend on `bson = { version = "3", features = ["serde"] }`; a `bson` 2 `Document` does not type-check.
 
 ### Native MongoDB path
 

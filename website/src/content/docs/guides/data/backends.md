@@ -344,7 +344,11 @@ the driver's message.
 never format untrusted input into the SQL text.
 
 MongoDB accepts BSON commands through `MongoBackend::raw_command` and
-cursor queries through `MongoBackend::raw_cursor_command`.
+cursor queries through `MongoBackend::raw_cursor_command`; on a `Db`, use
+`Db::mongo_command` and `Db::mongo_query`. These take `bson` 3 documents:
+build them with the driver's `mongodb::bson` re-export, or depend on
+`bson = { version = "3", features = ["serde"] }` yourself. A `bson` 2
+`Document` does not type-check here.
 
 ## See also
 

@@ -104,9 +104,21 @@
 ### Changed
 - **Breaking:** The minimum supported Rust version is now 1.100.1.
 - **Breaking (MongoDB):** `bson` is now 3.x and the `mongodb` driver uses
-  its `bson-3` feature. `Backend::mongo_query` and `mongo_command` take and
-  return `bson` 3 documents; applications passing their own documents must
-  depend on `bson = "3"` (or use the driver's `mongodb::bson` re-export).
+  its `bson-3` feature. `Db::mongo_command` and `Db::mongo_query` (and the
+  matching `Executor` methods), `MongoBackend::raw_command` and
+  `raw_cursor_command` take and return `bson` 3 documents, and
+  `MongoBackend::database` hands out a driver built on `bson` 3. To
+  upgrade, use the driver's `mongodb::bson` re-export, or depend on
+  `bson = { version = "3", features = ["serde"] }` (serde support is
+  optional in 3.x). Application code that calls `bson` directly meets its
+  3.0 renames: `to_document` / `from_document` are now
+  `serialize_to_document` / `deserialize_from_document` (likewise
+  `to_vec` / `from_slice`), the `ser` / `de` error types merged into
+  `bson::error::Error`, which `Document::get_*` accessors now return, and
+  `Regex` takes `CString` fields (`"a".try_into()?`). An application that
+  also depends on `mongodb` with default features builds both `bson` 2
+  and 3; `default-features = false` with `compat-3-3-0` and `bson-3`
+  builds only 3.
 - **JSON key order.** `serde_json` now always enables `preserve_order`, so
   `serde_json::Value` objects keep declaration order. bson 2 used to turn
   this on only when the `mongodb` feature was built; without it, a value
