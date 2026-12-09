@@ -13,7 +13,7 @@ pub fn run(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
         errors.spanned(args, "`#[model_hooks]` takes no arguments");
     }
     let mut imp: ItemImpl = syn::parse2(item)?;
-    if let Some((_, path, _)) = &imp.trait_ {
+    if let Some((path, _)) = &imp.trait_ {
         errors.spanned(path, "`#[model_hooks]` goes on an inherent `impl` block");
     }
     let mut hooks = Vec::new();

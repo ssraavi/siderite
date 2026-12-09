@@ -50,7 +50,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 jsonschema = { version = "0.63", default-features = false }
 proc-macro2 = "1.0.91"
 quote = "1.0.35"
-syn = { version = "2.0.89", features = ["full", "extra-traits"] }
+syn = { version = "3.0.6", features = ["full", "extra-traits"] }
 tower-http = { version = "0.6", features = ["cors", "compression-gzip", "compression-br", "request-id", "trace", "timeout", "fs", "limit", "set-header", "util", "normalize-path"] }
 trybuild = "1"
 url = { version = "2.5.4", features = ["serde"] }
