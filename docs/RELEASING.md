@@ -80,6 +80,13 @@ The `crates-io` job of the release workflow runs
 A manual run of the workflow runs the same script as a dry run
 (`cargo publish --dry-run`). Locally: `python3 scripts/publish_crates.py`.
 
+If the release went out but publishing failed, run **Actions → Release →
+Run workflow** on `master` with **publish_tag** checked. It waits for CI
+on `master`, then publishes the existing `vX.Y.Z` tag's sources with
+`master`'s publish script, skipping crates already uploaded. Names first
+published from `github.com/jraavis/siderite`, this repository's URL before
+the account rename, count as this repository's.
+
 ### Authentication: trusted publishing
 
 The workflow authenticates with crates.io

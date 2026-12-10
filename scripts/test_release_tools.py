@@ -67,6 +67,15 @@ class PublishPlanTests(unittest.TestCase):
         self.assertEqual(len(plan.conflicts), 1)
         self.assertIn("someone/else", plan.conflicts[0])
 
+    def test_former_repository_url_is_ours(self):
+        former = "https://github.com/old-owner/siderite"
+        renamed = Published(former, frozenset({"0.1.0"}))
+        plan = make_plan(
+            self.crates, {"siderite": renamed}, REPO, former=(former,)
+        )
+        self.assertFalse(plan.conflicts)
+        self.assertEqual(plan.publish, self.crates)
+
     def test_published_version_is_skipped_and_excluded(self):
         ours = Published(REPO + ".git/", frozenset({"0.2.0"}))
         plan = make_plan(self.crates, {"siderite-core": ours}, REPO)

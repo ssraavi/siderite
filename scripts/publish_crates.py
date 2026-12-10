@@ -69,6 +69,11 @@ class Plan:
     conflicts: list = field(default_factory=list)
 
 
+# Earlier URLs of this repository, before the GitHub account rename.
+# Crates published from them belong to this workspace.
+FORMER_REPOSITORIES = ("https://github.com/jraavis/siderite",)
+
+
 def normalize_repository(url):
     """Reduce a repository URL to a comparable form.
 
@@ -106,7 +111,7 @@ def workspace_crates(metadata):
     return crates, repository
 
 
-def make_plan(crates, published, repository):
+def make_plan(crates, published, repository, former=FORMER_REPOSITORIES):
     """Decide what to upload and what blocks the release.
 
     Args:
@@ -114,17 +119,19 @@ def make_plan(crates, published, repository):
         published: Mapping of crate name to Published, for names that
             exist on crates.io.
         repository: This workspace's repository URL.
+        former: Earlier URLs of the same repository, also accepted as
+            the owner of an existing name.
 
     Returns:
         The Plan.
     """
     plan = Plan()
-    ours = normalize_repository(repository)
+    ours = {normalize_repository(url) for url in (repository, *former)}
     for crate in crates:
         existing = published.get(crate.name)
         if existing is None:
             plan.publish.append(crate)
-        elif normalize_repository(existing.repository) != ours:
+        elif normalize_repository(existing.repository) not in ours:
             plan.conflicts.append(
                 f"{crate.name}: crates.io already has this name for "
                 f"{existing.repository or 'an unknown repository'}"

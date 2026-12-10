@@ -46,6 +46,13 @@ Several crates use `siderite-testkit` (and `siderite-cli` uses `siderite-web`)
 as a path-only dev-dependency while those crates depend on them. Cargo strips
 path-only dev-dependencies from published manifests when packaging.
 
+## Publishing an existing tag
+
+If the release went out but publishing failed, run **Actions → Release →
+Run workflow** on `master` with **publish_tag** checked. It waits for CI on
+`master`, then publishes the existing tag's sources with `master`'s publish
+script, skipping crates already uploaded.
+
 ## See also
 
 - [Development](/siderite/contributing/development/)

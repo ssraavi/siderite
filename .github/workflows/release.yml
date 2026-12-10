@@ -17,6 +17,12 @@ on:
         description: Release the workspace version (master only)
         type: boolean
         default: false
+      publish_tag:
+        description: >-
+          Publish the crates of the existing tag of the workspace version
+          (master only; builds and releases nothing else)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +50,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       release: ${{ steps.version.outputs.release }}
+      publish_only: ${{ steps.version.outputs.publish_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,12 +59,18 @@ jobs:
         id: version
         env:
           DISPATCH_RELEASE: ${{ inputs.release }}
+          DISPATCH_PUBLISH: ${{ inputs.publish_tag }}
         run: |
           version=$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "siderite-cli")
                      | .version')
           tag="v$version"
           release=false
+          publish_only=false
+          if [ "$DISPATCH_RELEASE" = true ] && [ "$DISPATCH_PUBLISH" = true ]; then
+            echo "choose either release or publish_tag" >&2
+            exit 1
+          fi
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "$GITHUB_REF_NAME" != "$tag" ]; then
               echo "tag $GITHUB_REF_NAME does not match $tag" >&2
@@ -75,6 +88,17 @@ jobs:
               exit 1
             fi
             release=true
+          elif [ "$DISPATCH_PUBLISH" = true ]; then
+            if [ "$GITHUB_REF" != refs/heads/master ]; then
+              echo "publish_tag runs only from master, not $GITHUB_REF" >&2
+              exit 1
+            fi
+            if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" \
+              > /dev/null; then
+              echo "$tag does not exist; release it first" >&2
+              exit 1
+            fi
+            publish_only=true
           fi
           if [ "$release" = true ]; then
             python3 scripts/release_notes.py "$version" > /dev/null
@@ -83,9 +107,11 @@ jobs:
             echo "version=$version"
             echo "tag=$tag"
             echo "release=$release"
+            echo "publish_only=$publish_only"
           } >> "$GITHUB_OUTPUT"
 
   build:
+    if: needs.version.outputs.publish_only != 'true'
     needs: [ci, version]
     strategy:
       fail-fast: false
@@ -199,9 +225,15 @@ jobs:
   # of the `crates-io` environment. It authenticates with trusted
   # publishing (OIDC); the CARGO_REGISTRY_TOKEN environment secret is only
   # for the very first release, before trusted publishing can be set up.
+  # With `publish_tag` it publishes the existing tag's sources with this
+  # commit's publish script, after CI passes on this commit.
   crates-io:
-    if: needs.version.outputs.release == 'true'
-    needs: [version, github-release]
+    if: >-
+      !cancelled() && needs.ci.result == 'success' && (
+      (needs.version.outputs.release == 'true'
+        && needs.github-release.result == 'success')
+      || needs.version.outputs.publish_only == 'true')
+    needs: [ci, version, github-release]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment:
@@ -212,6 +244,7 @@ jobs:
       id-token: write
     env:
       BOOTSTRAP_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      PUBLISH_ONLY: ${{ needs.version.outputs.publish_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,15 +252,29 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: "false"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.PUBLISH_ONLY == 'true'
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+          path: tagged
+          persist-credentials: false
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         if: env.BOOTSTRAP_TOKEN == ''
         id: auth
-      - run: python3 scripts/publish_crates.py --execute
+      - name: Publish the crates
+        run: |
+          script="$PWD/scripts/publish_crates.py"
+          if [ "$PUBLISH_ONLY" = true ]; then
+            cd tagged
+          fi
+          python3 "$script" --execute
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || env.BOOTSTRAP_TOKEN }}
 
   crates-io-dry-run:
-    if: needs.version.outputs.release != 'true'
+    if: >-
+      needs.version.outputs.release != 'true'
+      && needs.version.outputs.publish_only != 'true'
     needs: version
     runs-on: ubuntu-26.04
     timeout-minutes: 60
