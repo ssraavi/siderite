@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- **Docs:** every published crate has a README for its crates.io page:
+  what the crate does, installation, examples, features and links.
+
 ## [0.2.0] - 2026-12-09
 
 Upgrading from 0.1: see

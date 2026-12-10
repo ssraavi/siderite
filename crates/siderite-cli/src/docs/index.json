@@ -2575,14 +2575,14 @@
       "path": "CHANGELOG.md",
       "line": 3,
       "features": [],
-      "text": ""
+      "text": "### Added\n- **Docs:** every published crate has a README for its crates.io page:\n  what the crate does, installation, examples, features and links."
     },
     {
       "id": "changelog#0.2.0",
       "kind": "changelog",
       "title": "Changelog > 0.2.0",
       "path": "CHANGELOG.md",
-      "line": 5,
+      "line": 9,
       "features": [
         "mongodb",
         "mongodb-native",
@@ -2595,7 +2595,7 @@
       "kind": "changelog",
       "title": "Changelog > 0.1.0",
       "path": "CHANGELOG.md",
-      "line": 413,
+      "line": 417,
       "features": [
         "mcp",
         "mysql-native",
