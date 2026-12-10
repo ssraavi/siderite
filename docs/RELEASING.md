@@ -1,5 +1,8 @@
 # Releasing
 
+> Generated from the website pages ([contributing/releasing](https://ssraavi.github.io/siderite/contributing/releasing/)),
+> followed by reference detail that is only kept here.
+
 ## Checklist
 
 1. Run the gates: `cargo fmt --check`,
@@ -7,18 +10,57 @@
    `cargo test --workspace --all-features`,
    `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features`.
 2. Run the live-database suites against `docker-compose.yml` (see
-   [TESTING.md](TESTING.md)).
+   [Testing](https://ssraavi.github.io/siderite/guides/production/testing/)).
 3. Check the MSRV: `cargo +1.100.1 check --workspace --all-features --all-targets`.
 4. Run `cargo deny check`.
 5. Move the `[Unreleased]` section of `CHANGELOG.md` under the new version
    and bump `workspace.package.version` plus the `version` of every internal
    dependency in the root `Cargo.toml`.
-6. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` does the rest:
-   it re-runs CI on the tag, publishes the prebuilt CLI (below), then
-   waits for approval of the `crates-io` environment and publishes the
-   crates (see [crates.io](#cratesio)).
+6. Push the tag `vX.Y.Z` (or dispatch `.github/workflows/release.yml`
+   from `master` with **release** checked). The workflow re-runs CI,
+   publishes prebuilt CLI archives, creates the GitHub release, and
+   publishes the crates to crates.io in the order below after approval.
 
-## Prebuilt CLI
+## Publish order
+
+Each crate depends only on crates listed before it (normal dependencies):
+
+1. `siderite-config`
+2. `siderite-macros`
+3. `siderite-validation`
+4. `siderite-openapi`
+5. `siderite-orm`
+6. `siderite-backends`
+7. `siderite-sql-macros`
+8. `siderite-core`
+9. `siderite-migrations`
+10. `siderite-cache`
+11. `siderite-sessions`
+12. `siderite-cli`
+13. `siderite-testkit`
+14. `siderite-web`
+
+`siderite-bench` and the examples are `publish = false`.
+
+Several crates use `siderite-testkit` (and `siderite-cli` uses `siderite-web`)
+as a path-only dev-dependency while those crates depend on them. Cargo strips
+path-only dev-dependencies from published manifests when packaging.
+
+## Publishing an existing tag
+
+If the release went out but publishing failed, run **Actions → Release →
+Run workflow** on `master` with **publish_tag** checked. It waits for CI on
+`master`, then publishes the existing tag's sources with `master`'s publish
+script, skipping crates already uploaded.
+
+## See also
+
+- [Development](https://ssraavi.github.io/siderite/contributing/development/)
+- [Crate map](https://ssraavi.github.io/siderite/reference/crates/)
+
+## Further detail
+
+### Prebuilt CLI
 
 Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`. It fails
 unless the tag matches the `siderite-cli` version and `CHANGELOG.md` has a
@@ -56,7 +98,7 @@ is quarantined by Gatekeeper until `xattr -d com.apple.quarantine
 siderite` clears it. To install it:
 
 ```bash
-v=0.2.0 t=aarch64-apple-darwin  # or another target above
+v=0.2.1 t=aarch64-apple-darwin  # or another target above
 base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
@@ -65,7 +107,7 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-## crates.io
+### crates.io
 
 The `crates-io` job of the release workflow runs
 `scripts/publish_crates.py --execute`, which:
@@ -87,7 +129,7 @@ on `master`, then publishes the existing `vX.Y.Z` tag's sources with
 published from `github.com/jraavis/siderite`, this repository's URL before
 the account rename, count as this repository's.
 
-### Authentication: trusted publishing
+#### Authentication: trusted publishing
 
 The workflow authenticates with crates.io
 [trusted publishing](https://crates.io/docs/trusted-publishing): GitHub
@@ -120,7 +162,7 @@ One-time setup:
    settings, require trusted publishing so API tokens can no longer
    publish it.
 
-### Package name: `siderite-web`
+#### Package name: `siderite-web`
 
 The crate name `siderite` on crates.io belongs to an unrelated project
 (`maugier/siderite`, 2021). The facade (`crates/siderite`) is therefore
@@ -137,32 +179,3 @@ name = "siderite"
 Applications depend on `siderite-web = "X.Y"` and still write
 `use siderite::...`. The CLI recognizes apps by a normal dependency on
 the `siderite-web` package (`crates/siderite-cli/src/workspace.rs`).
-
-### Publish order
-
-Each crate depends only on crates listed before it (normal dependencies):
-
-1. `siderite-config`
-2. `siderite-macros`
-3. `siderite-validation`
-4. `siderite-openapi`
-5. `siderite-orm`
-6. `siderite-backends`
-7. `siderite-sql-macros`
-8. `siderite-core`
-9. `siderite-migrations`
-10. `siderite-cache`
-11. `siderite-sessions`
-12. `siderite-cli`
-13. `siderite-testkit`
-14. `siderite-web`
-
-`siderite-bench` and the examples are `publish = false`.
-
-Several crates use `siderite-testkit` (and `siderite-cli` uses `siderite-web`)
-as a dev-dependency while those crates depend on them. Those
-dev-dependencies are path-only, without a version, so Cargo strips them
-from the published manifests and the cycle never reaches crates.io;
-`cargo publish --workspace --dry-run` packages all fourteen crates in the
-order above. Keep any new dev-dependency on a crate published later in
-this order path-only too.

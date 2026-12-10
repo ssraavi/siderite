@@ -41,3 +41,7 @@ bytes.workspace = true
 futures-util.workspace = true
 tokio.workspace = true
 redis.workspace = true
+
+[package.metadata.docs.rs]
+# Document every optional backend and integration.
+all-features = true

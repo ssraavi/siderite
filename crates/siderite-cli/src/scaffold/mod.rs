@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 mod api;
 
-const GIT_DEP: &str = r#"git = "https://github.com/ssraavi/siderite""#;
+/// This CLI's version: projects made without `--path` depend on the
+/// matching crates.io release.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Database engine for a new project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,7 +256,7 @@ fn project_plan(dest: &Path, options: &NewOptions) -> Result<Plan, CliError> {
 /// `.siderite/template.toml`: where the project started, for upgrades.
 fn manifest(template: Template) -> String {
     let (name, version) = (template.name(), template.version());
-    let siderite = env!("CARGO_PKG_VERSION");
+    let siderite = VERSION;
     format!(
         "\
 # Written by `siderite new`: the template this project started from.
@@ -277,11 +279,12 @@ struct Deps {
 impl Deps {
     fn new(engine: Engine, root: Option<&Path>) -> Result<Self, CliError> {
         let Some(root) = root else {
+            let registry = format!("version = \"{VERSION}\"");
             return Ok(Self {
-                siderite: GIT_DEP.to_owned(),
-                cli: format!("{GIT_DEP}{}", engine.cli_features()),
-                backends: engine.backends_dep(GIT_DEP),
-                testkit: GIT_DEP.to_owned(),
+                cli: format!("{registry}{}", engine.cli_features()),
+                backends: engine.backends_dep(&registry),
+                testkit: registry.clone(),
+                siderite: registry,
             });
         };
         let root = root
@@ -467,6 +470,18 @@ mod tests {
         assert!(parse(&args(&["new"])).is_err());
         assert!(parse(&args(&["new", "Demo"])).is_err());
         assert!(parse(&args(&["new", "1demo"])).is_err());
+    }
+
+    #[test]
+    fn depends_on_the_matching_release_without_a_path() {
+        let version = VERSION;
+        let deps = Deps::new(Engine::Postgres, None).unwrap();
+        let expected = format!("version = \"{version}\"");
+        assert_eq!(deps.siderite, expected);
+        assert_eq!(deps.testkit, expected);
+        assert!(deps.cli.starts_with(&expected), "{}", deps.cli);
+        assert!(deps.backends.contains(&expected), "{}", deps.backends);
+        assert!(!deps.cli.contains("git"), "{}", deps.cli);
     }
 
     #[test]

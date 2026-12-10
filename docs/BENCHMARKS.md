@@ -1,25 +1,54 @@
 # Benchmarks
 
-Criterion benchmarks live in the `siderite-bench` crate (not published). Its README, [`crates/siderite-bench/README.md`](../crates/siderite-bench/README.md), is the reference: it lists what each benchmark measures, notes on how to read them, and the latest results with the machine they were taken on.
+> Generated from the website pages ([contributing/benchmarks](https://ssraavi.github.io/siderite/contributing/benchmarks/)),
+> followed by reference detail that is only kept here.
+
+Criterion benchmarks live in the `siderite-bench` crate (not published). Its
+README, `crates/siderite-bench/README.md`, lists what each benchmark
+measures and the latest snapshot with the machine they were taken on.
 
 ```bash
 cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
 ```
 
-Run a single target with `cargo bench -p siderite-bench --bench routing`.
-The other targets are `extract`, `orm`, `cache`, `drivers`, `mongo`,
-`validation`, `formats`, `migrations`, and `orm_features`. The
-sources are in [`crates/siderite-bench/benches`](../crates/siderite-bench/benches).
-Criterion writes HTML and SVG reports to `target/criterion/report/index.html`.
+Run a single target, for example `cargo bench -p siderite-bench --bench routing`.
+The targets are `routing`, `extract`, `orm`, `cache`, `drivers`, `mongo`,
+`validation`, `formats`, `migrations`, and `orm_features`. Criterion writes HTML
+reports with SVG charts to `target/criterion/report/index.html`.
 
-Numbers are machine-specific. Compare runs only on the same machine, and treat the README's table as a snapshot, not a guarantee.
+Numbers are machine-specific. Compare runs only on the same machine, and
+treat the README’s table as a snapshot, not a guarantee.
+
+| Group | Measures |
+|---|---|
+| `routing` | dispatch through siderite’s `RouterService` versus a raw axum `Router` |
+| `extract` | validating `Json<T>` versus raw `axum::Json`; `Dump` versus `serde_json::to_vec` |
+| `orm` | QuerySet → QueryPlan, SQL compilation (SQLite and PostgreSQL), fetching 100 SQLite rows on `NativeSqliteBackend`, primary-key lookup (`get_by_pk`) versus synchronous `rusqlite`, and model decoding without a driver (`borrowed`, `moved`, `planned`) |
+| `drivers` | the same ORM workloads on `NativeSqliteBackend`, plus `NativePgBackend`, `NativeMySqlBackend` and `MongoBackend` when `DATABASE_URL`, `MYSQL_URL` and `MONGODB_URL` are set |
+| `cache` | route cache hits, refreshes and write invalidation on `MemoryCache` |
+| `mongo` | MongoDB reads and inserts through the ORM, the raw driver and a hand-rolled `OP_MSG` floor |
+| `validation` | parsing a nested model with field rules (valid and 20 errors) and dumping it to a value tree or JSON bytes |
+| `formats` | MessagePack versus JSON bodies, and `exclude_unset` dumps with a `fields_set` tracker |
+| `migrations` | project state from ten models, the autodetector, DDL per backend, graph build, applying the initial migration to SQLite |
+| `orm_features` | `prefetch_related` (reverse FK, many-to-many, multi-hop) next to the N+1 loop, `select_related`, window frames and `ArrayAgg` on every reachable backend |
+
+## Comparing releases
+
+Run the benches in a worktree of the previous tag and on the candidate, then
+diff the two Criterion trees:
+
+```bash
+python3 scripts/bench_compare.py ../base/target/criterion target/criterion
+```
+
+A change is flagged when it exceeds `--threshold` percent (10 by default) and
+the confidence intervals do not overlap; the script exits non-zero on a
+regression. Re-run flagged ids with a longer `--measurement-time` first.
 
 ## 0.2.0 release check (2026-12-09)
 
-Every Criterion target and the HTTP suite were run on master at 0.2.0,
-and the Criterion targets also on a `v0.1.0` worktree, on a 4 vCPU Intel Xeon @ 2.30 GHz Linux container, Rust 1.100.1, PostgreSQL 17.12, MySQL 8.4.13 and MongoDB 8 in local Docker containers.
-`scripts/bench_compare.py` compared the two trees. Full tables:
-[`benchmarks/evidence/release-0.2.0-20261209`](../benchmarks/evidence/release-0.2.0-20261209/README.md).
+Master at 0.2.0 against the `v0.1.0` tag on a 4 vCPU Intel Xeon @ 2.30 GHz Linux container, Rust 1.100.1, PostgreSQL 17.12, MySQL 8.4.13 and MongoDB 8 in local Docker containers. Full tables
+are in the [0.2.0 release report](https://github.com/ssraavi/siderite/blob/master/benchmarks/evidence/release-0.2.0-20261209/README.md).
 
 - No Siderite regression against 0.1.0 on any Criterion benchmark. The
   one persistent flag, plain `serde_json::to_vec` (+15 %), has no
@@ -35,7 +64,96 @@ and the Criterion targets also on a `v0.1.0` worktree, on a 4 vCPU Intel Xeon @ 
 - Known hotspots: `select_related` on MongoDB (22 ms per 100 rows) and
   the streaming `exclude_none` dump (6x the default dump).
 
-## Incremental route-cache rebuild
+HTTP versus FastAPI on the same machine (3 paired runs of at least 5 s;
+SQLite with `--fast`; diagnostic, not a published claim):
+
+| DB / route | Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) |
+|---|---|---|---|---|---|
+| plain | `GET /` | 35,491 | 7,203 | 4.93x | 5.2 ms / 27.5 ms |
+| plain | `GET /hello/world` | 35,568 | 6,131 | 5.80x | 5.2 ms / 28.6 ms |
+| plain | `POST /echo` | 32,546 | 5,975 | 5.45x | 3.0 ms / 15.2 ms |
+| SQLite (native, smoke) | list 20 | 21,870 | 694 | 31.5x | 1.4 ms / 85.6 ms |
+| SQLite (native, smoke) | get one | 21,703 | 1,970 | 11.0x | 1.5 ms / 18.6 ms |
+| SQLite (native, smoke) | insert | 1,466 | 808 | 1.81x | 12.7 ms / 184.6 ms |
+| PostgreSQL 17 | list 20 | 13,694 | 3,058 | 4.48x | 6.8 ms / 33.3 ms |
+| PostgreSQL 17 | get one | 15,097 | 3,151 | 4.79x | 6.5 ms / 31.5 ms |
+| PostgreSQL 17 | insert | 11,231 | 2,378 | 4.72x | 4.1 ms / 15.0 ms |
+| MySQL 8.4 | list 20 | 12,800 | 2,806 | 4.56x | 8.0 ms / 32.3 ms |
+| MySQL 8.4 | get one | 13,003 | 3,576 | 3.64x | 8.6 ms / 28.0 ms |
+| MySQL 8.4 | insert | 6,649 | 3,510 | 1.89x | 6.1 ms / 10.9 ms |
+| MongoDB 8 (native) | list 20 | 11,708 | 1,022 | 11.5x | 8.3 ms / 71.2 ms |
+| MongoDB 8 (native) | get one | 13,574 | 1,052 | 12.9x | 7.7 ms / 69.3 ms |
+| MongoDB 8 (native) | insert | 6,083 | 1,032 | 5.89x | 8.4 ms / 34.4 ms |
+
+## HTTP benchmarks versus FastAPI
+
+End-to-end throughput measured with ApacheBench (`ab -l`) on the same
+machine, one server at a time (DB rounds) or side by side on different ports
+(plain-HTTP round). Siderite runs a `--release` build; FastAPI runs under
+Uvicorn with a single worker, no reload, and warning log level. Automated benchmark harnesses
+live in `benchmarks/`.
+
+Machine: Darwin arm64 (Apple M3 Pro), rustc 1.99.0, Python 3.13.14,
+FastAPI 0.142.1, Uvicorn 0.54.0. Databases run in local containers: PostgreSQL 17,
+MySQL 8.4, MongoDB 8 (single-node replica set).
+
+### Plain HTTP (`examples/hello_world`)
+
+Direct streaming response serialization without intermediate JSON tree construction:
+
+| Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) |
+|---|---|---|---|---|
+| `GET /` | 36,701 | 18,441 | 1.99x | 3.5 ms / 3.6 ms |
+| `GET /hello/{name}` | 37,884 | 12,692 | 2.98x | 3.3 ms / 5.8 ms |
+| `POST /echo` (JSON) | 24,084 | 13,510 | 1.78x | 3.2 ms / 3.3 ms |
+
+`Speedup` is the Siderite throughput divided by the FastAPI throughput of the same row; below 1.00x FastAPI is faster. These runs predate the workspace release profile (fat LTO, one codegen unit) and the shared-header row decoding; rerun the harness before comparing against them.
+
+### Database-backed Todo API
+
+A minimal Todo API (`id`, `title`, `done`) with `GET /todos` (latest 20),
+`GET /todos/{id}`, and `POST /todos` → 201, implemented once with the
+siderite ORM (`NativeSqliteBackend`, `NativePgBackend`, `NativeMySqlBackend`, `MongoBackend`, matching pool of 10) and
+once with FastAPI (`sqlite3`, `asyncpg`, `aiomysql`, `motor`, matching pool of 10). Tables are
+truncated and reseeded with 100 rows before each phase.
+
+| DB | Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) | Notes |
+|---|---|---|---|---|---|---|
+| SQLite (default) | list 20 | 18,108 | 1,709 | 10.60x | 2.3 ms / 28.1 ms | Rollback journal, pool 10 |
+| SQLite (default) | get one | 23,592 | 5,598 | 4.21x | 2.7 ms / 11.4 ms | Single row lookup |
+| SQLite (default) | insert | 2,715 | 1,286 | 2.11x | 5.4 ms / 150.3 ms | In-process `WriteGate` eliminates busy-sleep |
+| SQLite (group commit) | insert | 8,589 | 1,457 | 5.89x | 3.7 ms / 120.1 ms | `--siderite-group-commit` shares commit sync |
+| SQLite (WAL) | list 20 | 17,406 | 1,705 | 10.21x | 2.8 ms / 24.4 ms | `--sqlite-wal` |
+| SQLite (WAL) | get one | 20,818 | 6,052 | 3.44x | 3.2 ms / 8.2 ms | |
+| SQLite (WAL) | insert | 14,508 | 4,414 | 3.29x | 1.9 ms / 27.7 ms | |
+| SQLite (native WAL) | list 20 | 20,359 | 789 | 25.89x | 1.8 ms / 73.2 ms | `--sqlite-driver native`, pool 10 |
+| SQLite (native WAL) | get one | 19,301 | 2,303 | 9.13x | 1.7 ms / 13.8 ms | Direct driver row decode |
+| SQLite (native WAL) | insert | 9,945 | 1,959 | 5.20x | 22.9 ms / 19.4 ms | Dedicated writer task |
+| PostgreSQL 17 | list 20 | 9,583 | 7,606 | 1.26x | 6.1 ms / 9.0 ms | Pool 10 |
+| PostgreSQL 17 | get one | 10,723 | 8,422 | 1.27x | 3.5 ms / 8.0 ms | |
+| PostgreSQL 17 | insert | 8,546 | 5,957 | 1.43x | 1.7 ms / 2.7 ms | |
+| MySQL 8.4 | list 20 | 10,473 | 5,089 | 2.06x | 3.7 ms / 15.6 ms | Pool 10 |
+| MySQL 8.4 | get one | 9,886 | 7,386 | 1.34x | 3.7 ms / 4.7 ms | |
+| MySQL 8.4 | insert | 3,371 | 3,433 | 0.98x | 6.5 ms / 5.9 ms | |
+| MongoDB 8 | list 20 | 10,729 | 3,825 | 2.80x | 5.5 ms / 10.2 ms | Replica set |
+| MongoDB 8 | get one | 13,049 | 4,116 | 3.17x | 3.5 ms / 11.5 ms | |
+| MongoDB 8 | insert | 2,970 | 2,580 | 1.15x | 6.8 ms / 7.2 ms | |
+
+### Optimization Highlights
+
+- **SQLite write gate:** Siderite's `WriteGate` serializes write requests across pool connections in-process via a FIFO queue. This avoids SQLite file lock races where losing connections sleep in SQLite's busy handler (exponential backoff up to 100 ms), dropping p99 tail latency from ~150 ms to **5.4 ms**.
+- **SQLite group commit:** The opt-in `NativeSqliteBackend::group_commit` batches concurrent autocommit writes into a single transaction and commit sync, driving insert throughput to **8,589 req/s** (**5.89x** speedup).
+- **SQLite WAL mode:** In write-ahead log mode, readers and writers operate concurrently without blocking, reaching **14,508 req/s** (**3.29x** speedup) at **1.9 ms** p99.
+- **Native SQLite backend & direct row decoding:** `NativeSqliteBackend` (`sqlite-native`, now the default SQLite backend) uses dedicated reader connections and an asynchronous `WriteGate`. Combined with direct row-to-model decoding (`QuerySet::all` row sink) that skips intermediary `Row` and `Vec<Value>` allocations, 20-row listing throughput reached **20,359 req/s** (**25.89x** speedup over FastAPI) with **1.8 ms** p99 latency in the snapshot above.
+
+## See also
+
+- [Development](https://ssraavi.github.io/siderite/contributing/development/)
+- [Architecture](https://ssraavi.github.io/siderite/internals/architecture/)
+
+## Further detail
+
+### Incremental route-cache rebuild
 
 Measured on 2026-12-07 on an Apple M2 (arm64, macOS 26.6.2) with Rust
 1.100.1. Each checkout had a separate warm target directory. Seven timed
@@ -57,77 +175,7 @@ CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=none \
 The medians were similar on this workload. Each timing includes Cargo
 startup and the rebuild of `siderite-cache` with cached dependencies.
 
-## HTTP benchmarks versus FastAPI
-
-End-to-end throughput measured with ApacheBench (`ab -l`) on the same machine (Darwin arm64, rustc 1.99.0, Python 3.13.14, FastAPI 0.142.1, Uvicorn 0.54.0; PostgreSQL 17, MySQL 8.4 and MongoDB 8 in local containers). Siderite runs a `--release` build; FastAPI runs under Uvicorn with a single worker, no reload, and warning log level. Automated harnesses live in [`benchmarks/`](../benchmarks/).
-
-Plain HTTP (`examples/hello_world`; direct streaming response serialization):
-
-| Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) |
-|---|---|---|---|---|
-| `GET /` | 36,701 | 18,441 | 1.99x | 3.5 ms / 3.6 ms |
-| `GET /hello/{name}` | 37,884 | 12,692 | 2.98x | 3.3 ms / 5.8 ms |
-| `POST /echo` (JSON) | 24,084 | 13,510 | 1.78x | 3.2 ms / 3.3 ms |
-
-`Speedup` is the Siderite throughput divided by the FastAPI throughput of the same row; below 1.00x FastAPI is faster. These runs predate the workspace release profile (fat LTO, one codegen unit) and the shared-header row decoding; rerun the harness before comparing against them.
-
-Database-backed minimal Todo API (`GET /todos` latest 20, `GET /todos/{id}`, `POST /todos` → 201; siderite ORM versus `sqlite3` / `asyncpg` / `aiomysql` / `motor` with matching pools of 10; tables truncated and reseeded with 100 rows before each phase):
-
-| DB | Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) | Notes |
-|---|---|---|---|---|---|---|
-| SQLite (default) | list 20 | 18,108 | 1,709 | 10.60x | 2.3 ms / 28.1 ms | Rollback journal, pool 10 |
-| SQLite (default) | get one | 23,592 | 5,598 | 4.21x | 2.7 ms / 11.4 ms | Single row lookup |
-| SQLite (default) | insert | 2,715 | 1,286 | 2.11x | 5.4 ms / 150.3 ms | In-process `WriteGate` eliminates busy-sleep |
-| SQLite (group commit) | insert | 8,589 | 1,457 | 5.89x | 3.7 ms / 120.1 ms | `--siderite-group-commit` shares commit sync |
-| SQLite (WAL) | list 20 | 17,406 | 1,705 | 10.21x | 2.8 ms / 24.4 ms | `--sqlite-wal` |
-| SQLite (WAL) | get one | 20,818 | 6,052 | 3.44x | 3.2 ms / 8.2 ms | |
-| SQLite (WAL) | insert | 14,508 | 4,414 | 3.29x | 1.9 ms / 27.7 ms | |
-| SQLite (native WAL) | list 20 | 20,359 | 789 | 25.89x | 1.8 ms / 73.2 ms | `--sqlite-driver native`, pool 10 |
-| SQLite (native WAL) | get one | 19,301 | 2,303 | 9.13x | 1.7 ms / 13.8 ms | Direct driver row decode |
-| SQLite (native WAL) | insert | 9,945 | 1,959 | 5.20x | 22.9 ms / 19.4 ms | Dedicated writer task |
-| PostgreSQL 17 | list 20 | 9,583 | 7,606 | 1.26x | 6.1 ms / 9.0 ms | Pool 10 |
-| PostgreSQL 17 | get one | 10,723 | 8,422 | 1.27x | 3.5 ms / 8.0 ms | |
-| PostgreSQL 17 | insert | 8,546 | 5,957 | 1.43x | 1.7 ms / 2.7 ms | |
-| MySQL 8.4 | list 20 | 10,473 | 5,089 | 2.06x | 3.7 ms / 15.6 ms | Pool 10 |
-| MySQL 8.4 | get one | 9,886 | 7,386 | 1.34x | 3.7 ms / 4.7 ms | |
-| MySQL 8.4 | insert | 3,371 | 3,433 | 0.98x | 6.5 ms / 5.9 ms | |
-| MongoDB 8.0 | list 20 | 11,521 | 1,178 | 9.78x | 7.8 ms / 56.4 ms | Replica set, Linux host (see below) |
-| MongoDB 8.0 | get one | 13,266 | 1,228 | 10.80x | 6.7 ms / 55.1 ms | `find`, raw BSON decode |
-| MongoDB 8.0 | insert | 6,125 | 1,125 | 5.44x | 7.4 ms / 29.9 ms | Both apps reserve keys in blocks of 64 |
-| MongoDB 8.0 (native) | list 20 | 14,923 | 1,008 | 14.80x | 6.9 ms / 64.3 ms | `--mongo-driver native` (`OP_MSG`) |
-| MongoDB 8.0 (native) | get one | 19,185 | 1,062 | 18.07x | 5.5 ms / 60.8 ms | |
-| MongoDB 8.0 (native) | insert | 6,390 | 1,075 | 5.94x | 7.8 ms / 31.1 ms | Native retryable writes |
-
-### 0.2.0, Linux container (2026-12-09)
-
-Same harness on the 0.2.0 release check machine (4 vCPU Intel Xeon @ 2.30 GHz Linux container, Rust 1.100.1, PostgreSQL 17.12, MySQL 8.4.13 and MongoDB 8 in local Docker containers; Python 3.13,
-FastAPI 0.162+, one Uvicorn worker), 3 paired runs of at least 5 s
-(SQLite: `--fast`, since FastAPI could not finish the calibrated count in
-time). `Speedup` is the ratio of the medians. These rows are diagnostic:
-the runner wants five pairs of at least 10 s for a published claim.
-
-| DB / route | Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) |
-|---|---|---|---|---|---|
-| plain | `GET /` | 35,491 | 7,203 | 4.93x | 5.2 ms / 27.5 ms |
-| plain | `GET /hello/world` | 35,568 | 6,131 | 5.80x | 5.2 ms / 28.6 ms |
-| plain | `POST /echo` | 32,546 | 5,975 | 5.45x | 3.0 ms / 15.2 ms |
-| SQLite (native, smoke) | list 20 | 21,870 | 694 | 31.5x | 1.4 ms / 85.6 ms |
-| SQLite (native, smoke) | get one | 21,703 | 1,970 | 11.0x | 1.5 ms / 18.6 ms |
-| SQLite (native, smoke) | insert | 1,466 | 808 | 1.81x | 12.7 ms / 184.6 ms |
-| PostgreSQL 17 | list 20 | 13,694 | 3,058 | 4.48x | 6.8 ms / 33.3 ms |
-| PostgreSQL 17 | get one | 15,097 | 3,151 | 4.79x | 6.5 ms / 31.5 ms |
-| PostgreSQL 17 | insert | 11,231 | 2,378 | 4.72x | 4.1 ms / 15.0 ms |
-| MySQL 8.4 | list 20 | 12,800 | 2,806 | 4.56x | 8.0 ms / 32.3 ms |
-| MySQL 8.4 | get one | 13,003 | 3,576 | 3.64x | 8.6 ms / 28.0 ms |
-| MySQL 8.4 | insert | 6,649 | 3,510 | 1.89x | 6.1 ms / 10.9 ms |
-| MongoDB 8 (native) | list 20 | 11,708 | 1,022 | 11.5x | 8.3 ms / 71.2 ms |
-| MongoDB 8 (native) | get one | 13,574 | 1,052 | 12.9x | 7.7 ms / 69.3 ms |
-| MongoDB 8 (native) | insert | 6,083 | 1,032 | 5.89x | 8.4 ms / 34.4 ms |
-
-The tables above come from other machines; compare rows only within one
-table.
-
-### Analysis
+#### Analysis
 
 - **SQLite write serialization:** In standard rollback journal mode with concurrent pooled connections, uncoordinated writers previously collided on SQLite's file lock, causing connection threads to sleep in SQLite's busy handler (1, 2, 5 … 100 ms backoff) and inflating tail latency to ~150 ms. Siderite's `WriteGate` serializes write acquisition in-process via a FIFO queue, cutting p99 latency to **5.4 ms** and delivering **2.11x** speedup over FastAPI.
 - **SQLite group commit:** `--siderite-group-commit` batches concurrent autocommit writes into a single transaction and shared `fsync`, boosting write throughput to **8,589 req/s** (**5.89x** speedup) at **3.7 ms** p99.
@@ -136,7 +184,7 @@ table.
 - **Network databases:** On the Darwin host, network-bound writes range from parity to a clear lead (0.98x on MySQL, where FastAPI is marginally ahead, to 1.43x on PostgreSQL), and reads favor Siderite on every engine (2.06x on MySQL, 1.27x on PostgreSQL and 10.60x on SQLite).
 - **MongoDB (Linux host):** The MongoDB rows come from a different machine (4 vCPU Linux, MongoDB 8.0.15 single-node replica set, one Rust scheduler worker and one Uvicorn worker with uvloop/httptools, pool 10, no keep-alive, five alternating pairs of at least 10 s; [`benchmarks/evidence/mongodb-final-push-20261117`](../benchmarks/evidence/mongodb-final-push-20261117/)). There FastAPI's single process is CPU-bound at about 1,000-1,250 req/s for every operation, so the ratios are not comparable with the other engines' rows. The FastAPI baseline reserves keys in blocks of 64 like Siderite, so both inserts cost one `insert` per request plus one counter `$inc` per 64. Against the code before the MongoDB work (interleaved runs on the same host, `ab -k`), the driver path serves 1.04x / 1.21x `GET /todos/1`, 1.26x / 1.34x `GET /todos` and 2.31x / 2.35x `POST /todos` at 1 / 4 workers; the native path 1.74x / 2.36x, 1.89x / 2.24x and 2.69x / 2.76x. With native reads at four workers `mongod` uses more CPU per request than Siderite (57 vs 43 µs for `GET /todos/1`), and inserts are bound by `mongod` (75-80 % of the CPU per request).
 
-## Driver comparison (`drivers`)
+### Driver comparison (`drivers`)
 
 `cargo bench -p siderite-bench --bench drivers` runs the same ORM
 workloads on every SQL backend the environment reaches, SQLx-based and

@@ -30,3 +30,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+
+[package.metadata.docs.rs]
+# Document every optional backend and integration.
+all-features = true

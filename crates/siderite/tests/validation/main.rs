@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 mod aliases;
+mod columns;
 mod differential;
 mod edge;
 mod fixtures;

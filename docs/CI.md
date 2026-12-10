@@ -33,7 +33,7 @@ builds use no cache at all.
 - Release archives carry signed SLSA build provenance. Verify one with:
 
 ```bash
-gh attestation verify siderite-0.1.0-x86_64-unknown-linux-musl.tar.gz --repo ssraavi/siderite
+gh attestation verify siderite-0.2.1-x86_64-unknown-linux-musl.tar.gz --repo ssraavi/siderite
 ```
 
 ## Coverage

@@ -28,7 +28,7 @@ with Rust 1.100.1 or newer). Pick `t` from `x86_64-unknown-linux-musl`,
 `aarch64-apple-darwin`:
 
 ```bash
-v=0.2.0 t=aarch64-apple-darwin
+v=0.2.1 t=aarch64-apple-darwin
 base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
@@ -37,10 +37,10 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-Elsewhere, install from the repository using Rust 1.100.1 or newer and Cargo:
+Elsewhere, install from crates.io using Rust 1.100.1 or newer and Cargo:
 
 ```bash
-cargo install --git https://github.com/ssraavi/siderite siderite-cli
+cargo install siderite-cli
 siderite new my_api
 cd my_api
 siderite check

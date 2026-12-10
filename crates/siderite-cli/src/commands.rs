@@ -111,6 +111,15 @@ pub enum Group {
 }
 
 impl Group {
+    /// The order of the help sections.
+    pub const ORDER: [Self; 5] = [
+        Self::App,
+        Self::Migrations,
+        Self::Ai,
+        Self::Cargo,
+        Self::Tool,
+    ];
+
     const fn title(self) -> &'static str {
         match self {
             Self::App => "Create, run and inspect an app",
@@ -772,19 +781,27 @@ pub fn list() -> CommandList {
 }
 
 /// Help lines for the commands `filter` keeps, grouped and aligned.
+///
+/// Each section appears once, in [`Group::ORDER`], with its commands in
+/// table order.
 pub fn help(filter: impl Fn(&Command) -> bool) -> String {
     let mut out = String::new();
-    let mut group = None;
-    for command in COMMANDS.iter().filter(|c| filter(c)) {
-        if group != Some(command.group) {
-            group = Some(command.group);
-            out.push_str(&format!("\n{}:\n", command.group.title()));
+    for group in Group::ORDER {
+        let mut commands = COMMANDS
+            .iter()
+            .filter(|c| c.group == group && filter(c))
+            .peekable();
+        if commands.peek().is_none() {
+            continue;
         }
-        let (usage, summary) = (command.usage, command.summary);
-        if usage.len() <= 30 {
-            out.push_str(&format!("  {usage:<30}  {summary}\n"));
-        } else {
-            out.push_str(&format!("  {usage}\n  {:<30}  {summary}\n", ""));
+        out.push_str(&format!("\n{}:\n", group.title()));
+        for command in commands {
+            let (usage, summary) = (command.usage, command.summary);
+            if usage.len() <= 30 {
+                out.push_str(&format!("  {usage:<30}  {summary}\n"));
+            } else {
+                out.push_str(&format!("  {usage}\n  {:<30}  {summary}\n", ""));
+            }
         }
     }
     out
@@ -848,6 +865,20 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len(), "duplicate command names");
+    }
+
+    #[test]
+    fn help_lists_each_section_once_in_order() {
+        let text = help(|_| true);
+        let titles: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.starts_with(' ') && line.ends_with(':'))
+            .collect();
+        let expected: Vec<String> = Group::ORDER
+            .iter()
+            .map(|g| format!("{}:", g.title()))
+            .collect();
+        assert_eq!(titles, expected);
     }
 
     #[test]

@@ -94,8 +94,10 @@ records headers, query strings or bodies.
 **Lifespan.** `on_startup` / `on_shutdown` hooks, `lifespan_resource`
 values with teardown, graceful shutdown on Ctrl-C and SIGTERM with a
 shared deadline (`shutdown_timeout`), server limits for sockets, HTTP/2
-streams and WebSocket upgrades, and a `Readiness` extractor for health
-probes.
+streams and WebSocket upgrades, and a `Readiness` extractor. Opt-in
+probe routes: `health::liveness("/livez")` and
+`health::readiness("/readyz", checks)` with bounded, cached checks such
+as `sql_check(db)`.
 
 **Background tasks.** `BackgroundTasks` runs bounded, process-local work
 after a successful response; shutdown drains it. Durable queues on Redis

@@ -1,7 +1,10 @@
 # Cache
 
+> Generated from the website pages ([guides/production/cache](https://ssraavi.github.io/siderite/guides/production/cache/)),
+> followed by reference detail that is only kept here.
+
 `siderite::cache` (crate `siderite-cache`) provides a small async cache API,
-two backends and a response-caching middleware.
+two backends, and a response-caching middleware.
 
 ## The `Cache` trait
 
@@ -10,10 +13,10 @@ two backends and a response-caching middleware.
 | `get(key)` | `Option<Vec<u8>>`; expired entries count as missing |
 | `set(key, value, ttl)` | store bytes; `None` TTL keeps the entry until evicted |
 | `set_if_absent(key, value)` | atomic non-expiring creation; optional for custom backends |
-| `set_if_absent_with_ttl(key, value, ttl)` | atomic expiring creation; optional, default is `CacheError::Unsupported` |
+| `set_if_absent_with_ttl(key, value, ttl)` | atomic expiring creation (zero TTL rejected, sub-millisecond rounded up, TTL above `i64::MAX / 2` ms rejected); implemented by `MemoryCache` and `RedisCache` (one `SET NX PX`); optional, default is `CacheError::Unsupported` |
 | `delete(key)` | `true` when an entry was removed |
 | `increment(key, by)` | Redis `INCRBY` semantics: a missing key starts at `0`, a non-integer value is an error |
-| `clear()` | remove every entry (Redis: only this cache's key prefix) |
+| `clear()` | remove every entry (Redis: only this cache’s key prefix) |
 
 `CacheExt` is implemented for every `Cache` and adds JSON helpers:
 
@@ -29,19 +32,19 @@ let stats: Stats = cache
     .await?;
 ```
 
-`get_or_set` returns a cached value when it decodes as `T`. Otherwise it runs
-the closure and stores the result. An error from the closure is returned and
-nothing is stored. Concurrent misses may each run the closure; there is no
-stampede lock.
+`get_or_set` returns a cached value when it decodes as `T`. Otherwise it
+runs the closure and stores the result. An error from the closure is
+returned and nothing is stored. Concurrent misses may each run the
+closure; there is no stampede lock.
 
 ## Backends
 
-- **`MemoryCache::new(capacity)`**: in-process LRU with per-entry TTL, bounded
-  to `capacity` entries. The least recently used entry is evicted first.
+- **`MemoryCache::new(capacity)`**: in-process LRU with per-entry TTL,
+  bounded to `capacity` entries. The least recently used entry is evicted
+  first.
 - **`RedisCache`** (feature `redis`): `RedisCache::connect(url)` or
-  `RedisCache::new(store)` on the Phase 5 `RedisStore`. It uses the store's key
-  prefix and native TTLs. Live tests run when `REDIS_URL` points at database
-  15 (see [TESTING.md](TESTING.md)).
+  `RedisCache::new(store)` on `RedisStore`. It uses the store’s key prefix
+  and native TTLs. Live tests run when `REDIS_URL` points at database 15.
 
 ## Route caching
 
@@ -105,6 +108,12 @@ the app is safe to share between users.
   original response.
 - **Backend errors fail open:** the request is served as a miss.
 
+## See also
+
+- [Security](https://ssraavi.github.io/siderite/guides/http/security/)
+- [Middleware and lifespan](https://ssraavi.github.io/siderite/guides/http/middleware/)
+- [Backends](https://ssraavi.github.io/siderite/guides/data/backends/) — Redis client
+
 
 ## Freshness, invalidation and isolation
 
@@ -129,7 +138,98 @@ invalidation. Cache key scheme uses `.trusted_proxies(...)`, the same exact
 peer policy as redirect and rate limiting; untrusted forwarded headers are
 ignored. The proxy must replace headers. Malformed trusted context fails.
 
-## Generation contract
+The cache requires atomic `Cache::set_if_absent_with_ttl` and
+`Cache::increment_with_expiry`; MemoryCache and RedisCache implement both.
+Custom backends without them bypass route storage;
+see [Generation lifetime](#generation-lifetime).
+Backend read/store errors serve the origin. Failed write invalidation
+disables the affected layer, preserving the already completed write.
+Database commits and cache invalidation are separate operations: other
+nodes or restarted processes can retain stale entries during a partition.
+Use bounded TTLs and a coordinated invalidation/outbox policy where that
+consistency matters; this middleware does not offer distributed atomicity.
+
+## Generation lifetime
+
+Each target's invalidation marker (its generation) expires after
+`.generation_ttl(duration)`, one hour by default. Stored representations
+never outlive it: their TTL is `min(response lifetime, generation_ttl)`.
+A write deletes the marker, and the next request draws a fresh random
+generation, so older or still-running fills can never be served. Markers are
+created with the cache's atomic `set_if_absent_with_ttl`. A custom `Cache`
+that does not implement it (it returns `CacheError::Unsupported`) makes
+the layer bypass storage and serve every request from the origin with
+`x-cache: miss`; the layer logs one warning, remembers this and stops
+probing the backend for the life of the layer (restart after switching to a
+capable backend). A `generation_ttl` of zero disables route caching without
+touching the backend.
+
+Because representations are clamped to `generation_ttl`, a `max-age`,
+`s-maxage` or `default_ttl` above it (one hour by default) is effectively
+capped: raise `generation_ttl` for longer-lived entries. When upgrading
+with a persistent Redis, markers written by earlier versions have no
+expiry and are kept until a write to that target deletes them (or until
+the namespace changes).
+
+## Metadata bound
+
+Unique targets (for example per-request query strings) cannot grow the
+backend without limit. Each namespace admits at most `.max_new_targets(n)`
+new target markers per `generation_ttl` window (10,000 by default),
+counted exactly: a marker over the budget is never created. A marker is
+created, and counted, only when a response is actually stored, so
+uncacheable responders never use the budget. When the window's budget is
+spent, new targets are served from the origin with `x-cache: miss` (the
+layer remembers the spent window and makes one backend read per such
+request); targets that already have a marker keep hitting. A namespace
+therefore holds at most `2 x max_new_targets` markers, two or three window
+counters and 64 invalidation epoch keys, and at most
+`3 x max_new_targets x variants` representations (a representation can
+outlive its marker's creation window by up to one `generation_ttl`);
+ten thousand admitted targets measured about 8 MB of Redis `used_memory`.
+`max_new_targets(0)` stores nothing: `GET` and `HEAD` make no backend
+calls, but successful writes still invalidate with one call, because other
+processes sharing the namespace may have markers.
+
+The counter lives in the backend, so the bound holds across processes that
+share a namespace, but only while the backend does not evict it. Use Redis
+`noeviction` or a dedicated database for cache metadata; the layer never
+changes the server's eviction policy. With Redis the window index comes
+from the Redis server clock inside the admission script, so client clock
+skew does not matter (a single Redis node, version 5 or newer, is
+required). Admission, and a write's epoch replacement plus marker delete,
+are one backend call each.
+
+A custom `Cache` that forwards `get`, `set`, `delete`,
+`set_if_absent_with_ttl` and `increment_with_expiry` keeps working: the
+provided `admit_marker` and `invalidate_marker` methods run the same steps
+from those primitives (not atomic, and the window then comes from each
+process's own clock; override them to take the store's atomic path). An
+adapter missing either primitive makes the layer stop storing, with one
+warning, before any budget is spent. The cache hit path is unchanged and
+does no budget accounting.
+
+## Byte budgets
+
+MemoryCache defaults to 64 MiB of retained key/value bytes, a 2 MiB value
+limit and a 4 KiB key limit. `MemoryCache::with_limits(capacity, limits)`
+uses `MemoryCacheLimits` to change them. Entry capacity also remains a hard
+limit. Writes evict least recently used entries to fit; oversized writes
+fail without replacing the prior entry. Replacement, deletion, expiry,
+clear and increment account bytes. Overflowing TTLs fail explicitly.
+The budget covers retained key/value payloads; allocator metadata is
+bounded by entry count, and temporary read copies are outside this budget.
+
+RouteCache separately defaults to 4 KiB keys, 8 KiB stored header bytes,
+2 MiB encoded entries and 1 MiB bodies. `.byte_limits(key, headers, encoded)`
+and `.max_body_bytes(bytes)` configure admission; oversized responses pass
+through. The versioned representation uses base64 binary payloads, avoiding
+JSON numeric byte arrays and an extra whole-body clone. Old encodings miss.
+Redis deployments must configure server capacity and eviction separately.
+
+## Further detail
+
+### Generation contract
 
 Generations are the only mechanism that makes invalidation, expiry and
 eviction safe for route caching. The invariants below are normative for
@@ -204,7 +304,7 @@ overflows its clock. `MemoryCache` implements this under one lock
 acquisition; `RedisCache` sends a single `SET key value NX PX ms` on the
 prefixed key, so a dropped future leaves either no key or an expiring one.
 
-### Metadata resource bound
+#### Metadata resource bound
 
 Marker metadata is bounded across all processes sharing a backend. Each
 namespace admits at most `max_new_targets` (default 10,000,
@@ -297,7 +397,7 @@ closed exactly as before: it logs one warning, stops storing for the life
 of the layer and serves every response as `x-cache: miss`. It never falls
 back to unbounded markers.
 
-#### Fills that start without a marker
+##### Fills that start without a marker
 
 With lazy creation a request that found no marker has nothing for a
 concurrent write to delete, so a naive late fill would create a new marker
@@ -328,7 +428,7 @@ Cost: one `get` of the epoch before the origin when no marker exists (two
 more calls once per stripe per `generation_ttl`), one `admit_marker` call
 at admission, one backend call per write.
 
-### Retired namespaces
+#### Retired namespaces
 
 Namespaces are never scanned or deleted. When a namespace is retired
 (layer dropped, process restarted with the default unique namespace, or an
@@ -338,7 +438,7 @@ within `generation_ttl`. Total metadata is therefore at most
 namespaces for up to one `generation_ttl`. Use a fixed `.namespace(...)` in
 long-lived deployments so restarts do not orphan namespaces.
 
-### External `Cache` adapters
+#### External `Cache` adapters
 
 `set_if_absent_with_ttl` and `increment_with_expiry` are provided methods
 whose defaults return `CacheError::Unsupported`, so existing adapters keep
@@ -391,30 +491,3 @@ targets, uncacheable responses, namespace churn, concurrent bursts and
 window rollover and count live marker, counter, epoch and representation
 keys against the bound (`crates/siderite-cache/tests/metadata_bound.rs`;
 the Redis variants are `#[ignore]` and need `REDIS_URL`).
-
-### Failures and consistency
-
-Backend read/store errors serve the origin. Failed write invalidation
-disables the affected layer, preserving the already completed write.
-Database commits and cache invalidation are separate operations: other
-nodes or restarted processes can retain stale entries during a partition.
-Use bounded TTLs and a coordinated invalidation/outbox policy where that
-consistency matters; this middleware does not offer distributed atomicity.
-
-## Byte budgets
-
-MemoryCache defaults to 64 MiB of retained key/value bytes, a 2 MiB value
-limit and a 4 KiB key limit. `MemoryCache::with_limits(capacity, limits)`
-uses `MemoryCacheLimits` to change them. Entry capacity also remains a hard
-limit. Writes evict least recently used entries to fit; oversized writes
-fail without replacing the prior entry. Replacement, deletion, expiry,
-clear and increment account bytes. Overflowing TTLs fail explicitly.
-The budget covers retained key/value payloads; allocator metadata is
-bounded by entry count, and temporary read copies are outside this budget.
-
-RouteCache separately defaults to 4 KiB keys, 8 KiB stored header bytes,
-2 MiB encoded entries and 1 MiB bodies. `.byte_limits(key, headers, encoded)`
-and `.max_body_bytes(bytes)` configure admission; oversized responses pass
-through. The versioned representation uses base64 binary payloads, avoiding
-JSON numeric byte arrays and an extra whole-body clone. Old encodings miss.
-Redis deployments must configure server capacity and eviction separately.

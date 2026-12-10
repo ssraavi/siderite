@@ -212,6 +212,20 @@ pub struct BookPatch {
 | `BoundedFloat<B: FloatBounds>` | Finite floats (`UnitInterval`, `NonNegative`, `Positive`, or your own) |
 | `ConstrainedVec<T, MIN, MAX>` | List with MIN..=MAX items |
 
+The ORM column types are field types too, each a formatted JSON string:
+
+| Type | Schema `format` | Errors |
+|---|---|---|
+| `DateTime<Utc>`, `DateTime<FixedOffset>`, `NaiveDateTime` | `date-time` | `datetime_type`, `datetime_parsing` |
+| `NaiveDate` | `date` | `date_type`, `date_parsing` |
+| `NaiveTime` | `time` | `time_type`, `time_parsing` |
+| `uuid::Uuid` | `uuid` | `uuid_type`, `uuid_parsing` |
+| `rust_decimal::Decimal` | `decimal` | `decimal_type`, `decimal_parsing` |
+
+Input is parsed exactly as Serde parses it (RFC 3339 for `DateTime`, any
+offset, stored as UTC). In lax mode a `Decimal` also accepts a JSON number.
+Use the constrained `Uuid` and `Decimal<D, P>` above for stricter input.
+
 `#[field(max_digits, decimal_places)]` on a plain field only documents the
 limits (as `x-` schema extensions). Use the `Decimal` type to enforce them.
 

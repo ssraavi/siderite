@@ -3,14 +3,17 @@ title: Installation
 description: Add siderite to a Rust project, pick cargo features, and set the MSRV.
 ---
 
-siderite is a Cargo workspace. Until the first crates.io release, depend on the
-git repository (or a path checkout).
+siderite is published on crates.io. Add the facade crate, Tokio and Serde:
 
 ```toml
 [dependencies]
-siderite-web = { git = "https://github.com/ssraavi/siderite" }
+siderite-web = "0.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
 ```
+
+To follow unreleased changes, depend on the repository instead:
+`siderite-web = { git = "https://github.com/ssraavi/siderite" }`.
 
 The `siderite-web` package is the public facade; its library is named
 `siderite`, so code still writes `use siderite::prelude::*;`. (The crates.io
@@ -31,9 +34,14 @@ rustup toolchain install 1.100.1
 
 ## Cargo features
 
-SQLite is always available. Other backends are opt-in on `siderite-backends`
-(re-exported through the workspace). Enable them on the crate that opens the
-connection — typically your binary, an example, or `siderite-cli`.
+Database adapters live in `siderite-backends`, which the facade does not
+re-export. Add it to the crate that opens the connection (typically your
+binary) with the backends you need; SQLite is on by default:
+
+```toml
+[dependencies]
+siderite-backends = { version = "0.2", features = ["postgres-native"] }
+```
 
 | Feature | What it unlocks | Live-test variable |
 |---|---|---|
@@ -41,7 +49,13 @@ connection — typically your binary, an example, or `siderite-cli`.
 | `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |
 | `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |
 | `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |
+| `mongodb-native` | MongoDB plus the native `OP_MSG` read and write path | `MONGODB_URL=mongodb://...` |
 | `redis` | Redis key/hash/set client and `RedisCache` | `REDIS_URL=redis://...` |
+| `tls` | Redis over TLS (`rediss://`); PostgreSQL and MySQL always build Rustls | none |
+
+Features of `siderite-web` itself: `msgpack` (MessagePack responses),
+`task-redis` and `task-rabbitmq` (durable background task queues), and the
+`sql-*` features below.
 
 For compile-time checked SQL macros (`query!`, `query_as!`, `query_scalar!`),
 enable `sql-sqlite`, `sql-postgres`, or `sql-mysql` on `siderite-web` when
@@ -84,7 +98,7 @@ On Linux and macOS, a
 any distribution), or `x86_64-apple-darwin` or `aarch64-apple-darwin`:
 
 ```bash
-v=0.2.0 t=aarch64-apple-darwin
+v=0.2.1 t=aarch64-apple-darwin
 base=https://github.com/ssraavi/siderite/releases/download/v$v
 a=siderite-$v-$t.tar.gz
 curl -fLO "$base/$a" -fLO "$base/$a.sha256"
@@ -93,9 +107,9 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-On Windows and elsewhere, `cargo install --git https://github.com/ssraavi/siderite
-siderite-cli` builds it (add `--features mcp,postgres,mysql` for the MCP
-server and those backends).
+On Windows and elsewhere, `cargo install siderite-cli` builds it from
+crates.io (add `--features mcp,postgres,mysql` for the MCP server and those
+backends).
 
 ## Clone and run the examples
 

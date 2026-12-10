@@ -88,7 +88,7 @@ Models and queries:
 ```rust
 use siderite::prelude::*;
 
-#[derive(Model, Serialize, Deserialize, Debug, Clone)]
+#[derive(Model, Serialize, Deserialize, Schema, Debug, Clone)]
 #[model(table = "users", ordering = ["name"])]
 pub struct User {
     #[field(primary_key, auto)]

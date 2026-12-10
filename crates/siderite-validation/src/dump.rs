@@ -219,7 +219,7 @@ macro_rules! plain_dump {
                 serializer: S,
                 _: &DumpOptions,
             ) -> Result<S::Ok, S::Error> {
-                self.serialize(serializer)
+                Serialize::serialize(self, serializer)
             }
         }
     )*};
@@ -240,6 +240,13 @@ plain_dump!(
     String,
     str,
     (),
+    chrono::DateTime<chrono::Utc>,
+    chrono::DateTime<chrono::FixedOffset>,
+    chrono::NaiveDateTime,
+    chrono::NaiveDate,
+    chrono::NaiveTime,
+    uuid::Uuid,
+    rust_decimal::Decimal,
 );
 
 impl Dump for f32 {}

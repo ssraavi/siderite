@@ -30,6 +30,9 @@ let team = user.fetch_team(&db).await?; // Option<Arc<Team>>
 ```
 
 One struct can derive `Model, Validate, Schema, Serialize, Deserialize`.
+The column types `DateTime<Utc>`, `NaiveDateTime`, `NaiveDate`,
+`NaiveTime`, `Uuid` and `Decimal` validate and document themselves as
+formatted strings (`date-time`, `date`, `time`, `uuid`, `decimal`).
 `Validate` and `Schema` ignore ORM keys; `Model` ignores validation keys
 except `max_length`, `max_digits`, and `decimal_places`, which become
 column metadata. Unknown keys are compile errors.

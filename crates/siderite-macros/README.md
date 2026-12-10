@@ -71,7 +71,7 @@ implementation and relation accessors (`fetch_<fk>`, reverse querysets,
 many-to-many managers).
 
 ```rust
-#[derive(Model, Serialize, Deserialize, Debug, Clone)]
+#[derive(Model, Serialize, Deserialize, Schema, Debug, Clone)]
 #[model(table = "posts", ordering = ["-published_at"])]
 pub struct Post {
     #[field(primary_key, auto)]

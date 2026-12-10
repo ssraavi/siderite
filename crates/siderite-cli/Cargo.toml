@@ -58,3 +58,7 @@ mysql = ["siderite-backends/mysql-native"]
 name = "siderite"
 path = "src/main.rs"
 doc = false
+
+[package.metadata.docs.rs]
+# Document every optional backend and integration.
+all-features = true

@@ -134,6 +134,12 @@ impl CreateUser {
 `Ipv4Address`, `Ipv6Address`, `Uuid`, `Decimal<MAX_DIGITS,
 DECIMAL_PLACES>`, `BoundedFloat<B>` and `ConstrainedVec<T, MIN, MAX>`.
 
+The ORM's column types are field types as well: `chrono` dates and times
+(`DateTime<Utc>`, `NaiveDateTime`, `NaiveDate`, `NaiveTime`),
+`uuid::Uuid` and `rust_decimal::Decimal` validate and document themselves
+as formatted strings, so one struct can derive `Model`, `Validate` and
+`Schema`.
+
 ## Documentation
 
 - [Validation guide][guide]

@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
@@ -20,19 +20,19 @@ keywords = ["web", "framework", "orm", "openapi", "validation"]
 categories = ["web-programming::http-server", "database"]
 
 [workspace.dependencies]
-siderite-web = { path = "crates/siderite", version = "0.2.0" }
-siderite-core = { path = "crates/siderite-core", version = "0.2.0" }
-siderite-macros = { path = "crates/siderite-macros", version = "0.2.0" }
-siderite-sql-macros = { path = "crates/siderite-sql-macros", version = "0.2.0" }
-siderite-validation = { path = "crates/siderite-validation", version = "0.2.0" }
-siderite-orm = { path = "crates/siderite-orm", version = "0.2.0" }
-siderite-backends = { path = "crates/siderite-backends", version = "0.2.0" }
-siderite-migrations = { path = "crates/siderite-migrations", version = "0.2.0" }
-siderite-openapi = { path = "crates/siderite-openapi", version = "0.2.0" }
-siderite-testkit = { path = "crates/siderite-testkit", version = "0.2.0" }
-siderite-config = { path = "crates/siderite-config", version = "0.2.0" }
-siderite-cache = { path = "crates/siderite-cache", version = "0.2.0" }
-siderite-cli = { path = "crates/siderite-cli", version = "0.2.0" }
+siderite-web = { path = "crates/siderite", version = "0.2.1" }
+siderite-core = { path = "crates/siderite-core", version = "0.2.1" }
+siderite-macros = { path = "crates/siderite-macros", version = "0.2.1" }
+siderite-sql-macros = { path = "crates/siderite-sql-macros", version = "0.2.1" }
+siderite-validation = { path = "crates/siderite-validation", version = "0.2.1" }
+siderite-orm = { path = "crates/siderite-orm", version = "0.2.1" }
+siderite-backends = { path = "crates/siderite-backends", version = "0.2.1" }
+siderite-migrations = { path = "crates/siderite-migrations", version = "0.2.1" }
+siderite-openapi = { path = "crates/siderite-openapi", version = "0.2.1" }
+siderite-testkit = { path = "crates/siderite-testkit", version = "0.2.1" }
+siderite-config = { path = "crates/siderite-config", version = "0.2.1" }
+siderite-cache = { path = "crates/siderite-cache", version = "0.2.1" }
+siderite-cli = { path = "crates/siderite-cli", version = "0.2.1" }
 
 # The scheduled minimum-version check resolves these bounds across the workspace.
 async-trait = "0.1.89"

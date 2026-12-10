@@ -12,9 +12,12 @@
 //! - [`Schema`]: JSON Schema / OpenAPI 3.1 metadata.
 //! - [`Change`]: a partial-update field, absent or set (`null` included).
 //! - [`rules`] and constrained [`types`].
+//! - [`columns`]: `chrono` dates and times, `uuid::Uuid` and
+//!   `rust_decimal::Decimal` as validated, documented field types.
 #![forbid(unsafe_code)]
 
 pub mod change;
+pub mod columns;
 pub mod context;
 pub mod dump;
 pub mod error;

@@ -16,6 +16,7 @@ mod url;
 mod uuid;
 mod vec;
 
+pub(crate) use decimal::number_to_decimal;
 pub use decimal::{Decimal, UnboundedDecimal};
 pub use float::{BoundedFloat, FloatBounds, NonNegative, Positive, UnitInterval};
 pub use int::{NegativeInt, NonNegativeInt};
@@ -394,7 +395,7 @@ impl crate::dump::Dump for Email {}
 impl crate::dump::Dump for SecretString {}
 
 #[cfg(test)]
-pub(super) fn prepare_codes<T: crate::validate::Validate>(
+pub(crate) fn prepare_codes<T: crate::validate::Validate>(
     mut input: serde_json::Value,
     mut ctx: crate::context::ValidationContext,
 ) -> (serde_json::Value, Vec<String>) {

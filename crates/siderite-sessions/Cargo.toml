@@ -39,3 +39,7 @@ tracing.workspace = true
 # stripped from the published manifest, breaking the publish cycle.
 siderite-testkit = { path = "../siderite-testkit" }
 siderite-backends = { workspace = true, features = ["redis"] }
+
+[package.metadata.docs.rs]
+# Document every optional backend and integration.
+all-features = true

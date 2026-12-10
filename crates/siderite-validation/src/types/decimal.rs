@@ -140,7 +140,7 @@ impl<const MAX_DIGITS: u32, const DECIMAL_PLACES: u32> From<Decimal<MAX_DIGITS, 
     }
 }
 
-fn number_to_decimal(n: &Number) -> Result<RawDecimal, FieldError> {
+pub(crate) fn number_to_decimal(n: &Number) -> Result<RawDecimal, FieldError> {
     if let Some(i) = n.as_i64() {
         return Ok(RawDecimal::from(i));
     }

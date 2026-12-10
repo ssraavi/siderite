@@ -36,3 +36,7 @@ uuid.workspace = true
 [dev-dependencies.siderite-backends]
 workspace = true
 features = ["sqlite-native", "mysql-native", "postgres-native"]
+
+[package.metadata.docs.rs]
+# Document every optional backend and integration.
+all-features = true

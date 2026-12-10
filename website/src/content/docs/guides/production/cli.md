@@ -6,13 +6,16 @@ description: AppCli versus the standalone siderite binary, commands, flags, chec
 Install the CLI, then use it instead of typing `cargo run -- …`:
 
 ```bash
-cargo install --path crates/siderite-cli
+cargo install siderite-cli
 siderite new myapp                 # or: siderite new myapp --template api
 cd myapp
 siderite run
 ```
 
-`new` writes an API crate. In a Cargo package, `run`, `routes`, `check`,
+`new` writes an API crate that depends on the crates.io release
+matching the CLI's version (`siderite-web = { version = "0.2.1" }` from
+CLI 0.2.1); `--path DIR` points the dependencies at a local checkout
+instead. In a Cargo package, `run`, `routes`, `check`,
 `dbshell`, `makemigrations` and the other migration commands invoke
 `cargo run -- <command>` so `AppCli` in your binary sees the app. `build`,
 `test`, `fmt`, `lint` and `clean` are `cargo build` / `test` / `fmt` /
@@ -35,7 +38,7 @@ error.
 ## Standalone binary
 
 ```bash
-cargo install --path crates/siderite-cli --features postgres,mysql
+cargo install siderite-cli --features postgres,mysql
 siderite migrate --database-url postgres://app@localhost/app
 siderite showmigrations --migrations-dir db/migrations
 ```

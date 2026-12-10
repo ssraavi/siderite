@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "siderite": "0.2.0",
+  "siderite": "0.2.1",
   "entries": [
     {
       "id": "start/concepts",
@@ -144,14 +144,14 @@
       "path": "website/src/content/docs/start/installation.md",
       "line": 5,
       "features": [],
-      "text": "siderite is a Cargo workspace. Until the first crates.io release, depend on the\ngit repository (or a path checkout).\n\n```toml\n[dependencies]\nsiderite-web = { git = \"https://github.com/ssraavi/siderite\" }\ntokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }\n```\n\nThe `siderite-web` package is the public facade; its library is named\n`siderite`, so code still writes `use siderite::prelude::*;`. (The crates.io\nname `siderite` belongs to an unrelated project.) Most applications depend\nonly on it."
+      "text": "siderite is published on crates.io. Add the facade crate, Tokio and Serde:\n\n```toml\n[dependencies]\nsiderite-web = \"0.2\"\ntokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }\nserde = { version = \"1\", features = [\"derive\"] }\n```\n\nTo follow unreleased changes, depend on the repository instead:\n`siderite-web = { git = \"https://github.com/ssraavi/siderite\" }`.\n\nThe `siderite-web` package is the public facade; its library is named\n`siderite`, so code still writes `use siderite::prelude::*;`. (The crates.io\nname `siderite` belongs to an unrelated project.) Most applications depend\nonly on it."
     },
     {
       "id": "start/installation#toolchain",
       "kind": "guide",
       "title": "Installation > Toolchain",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 20,
+      "line": 23,
       "features": [],
       "text": "| Requirement | Value |\n|---|---|\n| Rust edition | 2024 |\n| MSRV | 1.100.1 |\n| Async runtime | Tokio |\n\n```bash\nrustup toolchain install 1.100.1\n```"
     },
@@ -160,16 +160,18 @@
       "kind": "guide",
       "title": "Installation > Cargo features",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 32,
-      "features": [],
-      "text": "SQLite is always available. Other backends are opt-in on `siderite-backends`\n(re-exported through the workspace). Enable them on the crate that opens the\nconnection — typically your binary, an example, or `siderite-cli`.\n\n| Feature | What it unlocks | Live-test variable |\n|---|---|---|\n| *(default)* (`sqlite-native`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |\n| `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |\n| `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |\n| `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |\n| `redis` | Redis key/hash/set client and `RedisCache` | `REDIS_URL=redis://...` |\n\nFor compile-time checked SQL macros (`query!`, `query_as!`, `query_scalar!`),\nenable `sql-sqlite`, `sql-postgres`, or `sql-mysql` on `siderite-web` when\nchecking against a live database; without them, macros read `.siderite/`.\nSee [Checked SQL](/siderite/guides/data/sql-macros/).\n\nA URL for a backend that was not compiled in is an error. Unsupported QuerySet\nfeatures fail with a `BackendCapabilityError` before any I/O. Redis is a typed\nclient, not a QuerySet backend.\n\nSee [Backends](/siderite/guides/data/backends/) for the feature matrix."
+      "line": 35,
+      "features": [
+        "postgres-native"
+      ],
+      "text": "Database adapters live in `siderite-backends`, which the facade does not\nre-export. Add it to the crate that opens the connection (typically your\nbinary) with the backends you need; SQLite is on by default:\n\n```toml\n[dependencies]\nsiderite-backends = { version = \"0.2\", features = [\"postgres-native\"] }\n```\n\n| Feature | What it unlocks | Live-test variable |\n|---|---|---|\n| *(default)* (`sqlite-native`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |\n| `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |\n| `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |\n| `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |\n| `mongodb-native` | MongoDB plus the native `OP_MSG` read and write path | `MONGODB_URL=mongodb://...` |\n| `redis` | Redis key/hash/set client and `RedisCache` | `REDIS_URL=redis://...` |\n| `tls` | Redis over TLS (`rediss://`); PostgreSQL and MySQL always build Rustls | none |\n\nFeatures of `siderite-web` itself: `msgpack` (MessagePack responses),\n`task-redis` and `task-rabbitmq` (durable background task queues), and the\n`sql-*` features below.\n\nFor compile-time checked SQL macros (`query!`, `query_as!`, `query_scalar!`),\nenable `sql-sqlite`, `sql-postgres`, or `sql-mysql` on `siderite-web` when\nchecking against a live database; without them, macros read `.siderite/`.\nSee [Checked SQL](/siderite/guides/data/sql-macros/).\n\nA URL for a backend that was not compiled in is an error. Unsupported QuerySet\nfeatures fail with a `BackendCapabilityError` before any I/O. Redis is a typed\nclient, not a QuerySet backend.\n\nSee [Backends](/siderite/guides/data/backends/) for the feature matrix."
     },
     {
       "id": "start/installation#workspace-crates",
       "kind": "guide",
       "title": "Installation > Workspace crates",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 57,
+      "line": 71,
       "features": [],
       "text": "| Crate | Role |\n|---|---|\n| `siderite-web` | Facade and prelude (library `siderite`) |\n| `siderite-core` | App, routing, extractors, RFC 7807 errors |\n| `siderite-validation` | `Validate`, rules, constrained types, `Schema` |\n| `siderite-orm` | `Model`, `QuerySet`, relations, transactions |\n| `siderite-backends` | SQLite, PostgreSQL, MySQL, MongoDB, Redis |\n| `siderite-macros` | Route attributes, `routes![]`, derives |\n| `siderite-sql-macros` | Compile-time checked `query!`, `query_as!`, `query_scalar!`, `sql!` |\n| `siderite-openapi` | OpenAPI 3.1 document and UIs |\n| `siderite-migrations` | Autodetector, JSON migrations, schema editor |\n| `siderite-config` | Layered settings, `Secret`, tracing |\n| `siderite-cache` | Memory/Redis cache, `RouteCache` |\n| `siderite-sessions` | Cookie sessions and CSRF tokens (not in the facade) |\n| `siderite-cli` | `AppCli` and the standalone `siderite` binary |\n| `siderite-testkit` | In-process `TestClient` and `TestDatabase` |\n\nThe full map and dependency rules live in [Crate map](/siderite/reference/crates/)."
     },
@@ -178,16 +180,16 @@
       "kind": "guide",
       "title": "Installation > Install the CLI",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 78,
+      "line": 92,
       "features": [],
-      "text": "On Linux and macOS, a\n[release](https://github.com/ssraavi/siderite/releases) carries a prebuilt\n`siderite` binary; applications still build with the toolchain above. Set\n`t` to `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` (static,\nany distribution), or `x86_64-apple-darwin` or `aarch64-apple-darwin`:\n\n```bash\nv=0.2.0 t=aarch64-apple-darwin\nbase=https://github.com/ssraavi/siderite/releases/download/v$v\na=siderite-$v-$t.tar.gz\ncurl -fLO \"$base/$a\" -fLO \"$base/$a.sha256\"\nshasum -a 256 -c \"$a.sha256\"\ntar -xzf \"$a\"\ninstall -m 755 \"siderite-$v-$t/siderite\" ~/.local/bin/\n```\n\nOn Windows and elsewhere, `cargo install --git https://github.com/ssraavi/siderite\nsiderite-cli` builds it (add `--features mcp,postgres,mysql` for the MCP\nserver and those backends)."
+      "text": "On Linux and macOS, a\n[release](https://github.com/ssraavi/siderite/releases) carries a prebuilt\n`siderite` binary; applications still build with the toolchain above. Set\n`t` to `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` (static,\nany distribution), or `x86_64-apple-darwin` or `aarch64-apple-darwin`:\n\n```bash\nv=0.2.1 t=aarch64-apple-darwin\nbase=https://github.com/ssraavi/siderite/releases/download/v$v\na=siderite-$v-$t.tar.gz\ncurl -fLO \"$base/$a\" -fLO \"$base/$a.sha256\"\nshasum -a 256 -c \"$a.sha256\"\ntar -xzf \"$a\"\ninstall -m 755 \"siderite-$v-$t/siderite\" ~/.local/bin/\n```\n\nOn Windows and elsewhere, `cargo install siderite-cli` builds it from\ncrates.io (add `--features mcp,postgres,mysql` for the MCP server and those\nbackends)."
     },
     {
       "id": "start/installation#clone-and-run-the-examples",
       "kind": "guide",
       "title": "Installation > Clone and run the examples",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 100,
+      "line": 114,
       "features": [],
       "text": "```bash\ngit clone https://github.com/ssraavi/siderite\ncd siderite\ncargo install --path crates/siderite-cli\ncd examples/hello_world\nsiderite run\n```\n\n`cargo run -p hello_world -- run` is the same thing without installing the CLI.\n\nOpen [http://127.0.0.1:8000/hello/ann](http://127.0.0.1:8000/hello/ann) and\n[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) (Swagger UI).\n\nPostgreSQL, MySQL, MongoDB, and Redis examples need the matching URL. Start\nthem from the repository `docker-compose.yml`:\n\n```bash\ndocker compose up -d --wait\n```\n\nThe compose header lists host ports and credentials. Details are in\n[Testing](/siderite/guides/production/testing/)."
     },
@@ -196,7 +198,7 @@
       "kind": "guide",
       "title": "Installation > Next",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 125,
+      "line": 139,
       "features": [],
       "text": "- [First application](/siderite/start/first-app/) — walk the Hello World app\n- [Core concepts](/siderite/start/concepts/) — `App`, prelude, `Db`, `Schema` vs `Model`"
     },
@@ -544,14 +546,14 @@
       "path": "website/src/content/docs/guides/data/models.md",
       "line": 5,
       "features": [],
-      "text": "Models are structs with `#[derive(Model)]`. The derive generates typed field\nconstants, static metadata, and persistence helpers. Queries are lazy\n`QuerySet`s; see [QuerySets](/siderite/guides/data/querysets/).\n\n```rust\nuse siderite::prelude::*;\n\n#[derive(Model, Serialize, Deserialize, Schema, Debug, Clone)]\n#[model(table = \"users\", ordering = [\"name\"])]\npub struct User {\n    #[field(primary_key, auto)]\n    pub id: i64,\n    #[field(max_length = 100, index)]\n    pub name: String,\n    #[field(max_length = 255, unique)]\n    pub email: String,\n    pub age: Option<i32>,\n    #[field(auto_now_add)]\n    pub created_at: DateTime<Utc>,\n    pub team: Option<ForeignKey<Team>>,\n}\n\nlet user = User::objects(&db).get(User::id.eq(1)).await?;\nlet team = user.fetch_team(&db).await?; // Option<Arc<Team>>\n```\n\nOne struct can derive `Model, Validate, Schema, Serialize, Deserialize`.\n`Validate` and `Schema` ignore ORM keys; `Model` ignores validation keys\nexcept `max_length`, `max_digits`, and `decimal_places`, which become\ncolumn metadata. Unknown keys are compile errors."
+      "text": "Models are structs with `#[derive(Model)]`. The derive generates typed field\nconstants, static metadata, and persistence helpers. Queries are lazy\n`QuerySet`s; see [QuerySets](/siderite/guides/data/querysets/).\n\n```rust\nuse siderite::prelude::*;\n\n#[derive(Model, Serialize, Deserialize, Schema, Debug, Clone)]\n#[model(table = \"users\", ordering = [\"name\"])]\npub struct User {\n    #[field(primary_key, auto)]\n    pub id: i64,\n    #[field(max_length = 100, index)]\n    pub name: String,\n    #[field(max_length = 255, unique)]\n    pub email: String,\n    pub age: Option<i32>,\n    #[field(auto_now_add)]\n    pub created_at: DateTime<Utc>,\n    pub team: Option<ForeignKey<Team>>,\n}\n\nlet user = User::objects(&db).get(User::id.eq(1)).await?;\nlet team = user.fetch_team(&db).await?; // Option<Arc<Team>>\n```\n\nOne struct can derive `Model, Validate, Schema, Serialize, Deserialize`.\nThe column types `DateTime<Utc>`, `NaiveDateTime`, `NaiveDate`,\n`NaiveTime`, `Uuid` and `Decimal` validate and document themselves as\nformatted strings (`date-time`, `date`, `time`, `uuid`, `decimal`).\n`Validate` and `Schema` ignore ORM keys; `Model` ignores validation keys\nexcept `max_length`, `max_digits`, and `decimal_places`, which become\ncolumn metadata. Unknown keys are compile errors."
     },
     {
       "id": "guides/data/models#model",
       "kind": "guide",
       "title": "Models > `#[model(...)]`",
       "path": "website/src/content/docs/guides/data/models.md",
-      "line": 37,
+      "line": 40,
       "features": [],
       "text": "| Key | Meaning |\n|---|---|\n| `table = \"users\"` | Table name. Default: `snake_case(TypeName)` (`BlogPost` → `blog_post`). No app prefix, no pluralisation |\n| `ordering = [\"name\", \"-created_at\"]` | Default ordering. `-` means descending. Entries are field names; an unknown name is a compile error |\n| `indexes(idx(columns = [\"a\", \"b\"], unique))` | Named multi-column indexes. Relation fields become `{field}_id` |\n| `unique_together([\"a\", \"b\"], ..)` | Unique constraints, named `{table}_{columns}_uniq` |\n| `checks(age_positive = \"age >= 0\")` | Named `CHECK` constraints. The SQL is written by the author |\n| `managed = false` | Migrations skip the table |\n| `many_to_many(tags(Tag, through_table = \"..\", source_column = \"..\", target_column = \"..\", related_name = \"..\"))` | Many-to-many. Defaults: `through_table = {table}_{name}`, `source_column = {snake(Model)}_id`, `target_column = {snake(Target)}_id`. Set both columns for a self-referential relation. `through = ThroughModel` uses an explicit through model and then `through_table` must be omitted |"
     },
@@ -560,7 +562,7 @@
       "kind": "guide",
       "title": "Models > `#[field(...)]` ORM keys",
       "path": "website/src/content/docs/guides/data/models.md",
-      "line": 49,
+      "line": 52,
       "features": [],
       "text": "| Key | Meaning |\n|---|---|\n| `primary_key` | Exactly one field |\n| `auto` | Database-generated integer primary key (`i16`, `i32`, `i64`). A model is unsaved while the key equals its default. A primary key without `auto` is never unsaved |\n| `unique`, `index` | Constraint and single-column index |\n| `column = \"name\"` | Column name. Default: the field name, or `{field}_id` for relations |\n| `db_default = 7 \\| 1.25 \\| true \\| \"text\"` | Server-side default |\n| `auto_now_add`, `auto_now` | `DbDefault::Now` at insert, and refresh on every save |\n| `on_delete = \"cascade\" \\| \"protect\" \\| \"set_null\" \\| \"set_default\" \\| \"do_nothing\"` | Relations only. Default: `cascade`. `set_null` requires `Option<ForeignKey<..>>` |\n| `related_name = \"..\"` | Reverse accessor on the target |\n| `skip` | Not a column. Loaded as `Default::default()` |\n| `max_length`, `max_digits`, `decimal_places` | Column metadata |\n\n`#[field(default = ..)]` is the *validation* default (a Rust expression).\nTimestamps use `auto_now_add` / `auto_now`, Django’s names."
     },
@@ -569,7 +571,7 @@
       "kind": "guide",
       "title": "Models > Generated API",
       "path": "website/src/content/docs/guides/data/models.md",
-      "line": 67,
+      "line": 70,
       "features": [],
       "text": "- `User::name` is a typed `Field<User, String>` constant per column.\n  `Book::author` is a `Field<Book, ForeignKey<Author>>` over `author_id`.\n- Lookups exist only on suitable types, so `User::age.icontains(..)` does\n  not compile. Why: [Typed field constants](/siderite/internals/typed-fields/).\n- Foreign keys get `book.fetch_author(&db)` returning `Arc<Author>`, or\n  `Option<Arc<Author>>` for a nullable key. It is not named `author`\n  because an associated constant and a method cannot share a name.\n- Foreign keys are indexed unless they are unique. A `OneToOne` is unique.\n- `related_name` on a foreign key adds `author.books(&db)`, a\n  `QuerySet<Book>`. For a `OneToOne`, it adds an async `profile(&db)`\n  returning `Option<Profile>`. The target model must be in the same crate\n  (Rust’s orphan rule). Across crates, filter:\n  `Book::objects(&db).filter(Book::author.eq(id))`.\n- Each many-to-many adds `book.tags(&db)`, a `ManyToManyManager`. With\n  `related_name`, it also adds a reverse queryset (a correlated `EXISTS`\n  over the join table).\n- Generic structs are not supported.\n- `ForeignKey<T>` implements `Validate`, `Schema`, and `Dump` by delegating\n  to `T::Pk`. OpenAPI shows the key type."
     },
@@ -578,7 +580,7 @@
       "kind": "guide",
       "title": "Models > Persistence",
       "path": "website/src/content/docs/guides/data/models.md",
-      "line": 89,
+      "line": 92,
       "features": [],
       "text": "An `auto` primary key that still holds its default (`0`) means the object\nis unsaved, so `save()` `INSERT`s. For a manual primary key, `save()` tries\nan `UPDATE` and falls back to an `INSERT`, as Django does.\n\n```rust\nlet mut user = User { id: 0, name: \"Ann\".into(), /* .. */ };\nuser.save(&db).await?;          // INSERT, fills user.id\nuser.name = \"Annabel\".into();\nuser.save(&db).await?;          // UPDATE\nuser.delete(&db).await?;\nuser.refresh(&db).await?;       // reload columns\n```\n\n`QuerySet::create`, `get_or_create`, `update_or_create`, `bulk_create`, and\n`bulk_update` are on the queryset. Bulk writes send no signals. See\n[QuerySets](/siderite/guides/data/querysets/) and [Signals](/siderite/guides/data/signals/)."
     },
@@ -587,7 +589,7 @@
       "kind": "guide",
       "title": "Models > Column types",
       "path": "website/src/content/docs/guides/data/models.md",
-      "line": 108,
+      "line": 111,
       "features": [],
       "text": "`DbType` maps a Rust type to SQL: integers and floats, `bool`, `String`,\n`Vec<u8>`, `Decimal`, `Uuid`, `NaiveDate`, `NaiveTime`, `DateTime<Utc>`,\n`TimeDelta`, `IpAddr`, JSON, and `Option<T>`. Canonical storage forms per\nbackend are in [Backends](/siderite/guides/data/backends/)."
     },
@@ -596,7 +598,7 @@
       "kind": "guide",
       "title": "Models > See also",
       "path": "website/src/content/docs/guides/data/models.md",
-      "line": 115,
+      "line": 118,
       "features": [],
       "text": "- [Relations](/siderite/guides/data/relations/)\n- [Migrations](/siderite/guides/data/migrations/)\n- [Field attributes](/siderite/reference/field-attributes/)"
     },
@@ -1408,14 +1410,14 @@
       "path": "website/src/content/docs/guides/http/validation.md",
       "line": 199,
       "features": [],
-      "text": "| Type | Accepts |\n|---|---|\n| `ConstrainedString<MIN, MAX>` | String with MIN..=MAX characters |\n| `Email` | Email-format string |\n| `SecretString` | Redacted in `Debug`, `Display`, and serialized output |\n| `BoundedI64<MIN, MAX>` | Integer in MIN..=MAX |\n| `PositiveInt`, `NonNegativeInt`, `NegativeInt` | `> 0`, `>= 0`, `< 0` |\n| `Url`, `HttpUrl` | `url` crate; `HttpUrl` only `http` / `https` |\n| `IpAddress`, `Ipv4Address`, `Ipv6Address` | IP address strings |\n| `Uuid` | Hyphenated or simple UUID, any version |\n| `Decimal<MAX_DIGITS, DECIMAL_PLACES>` | Exact decimals. Strict mode accepts only strings |\n| `BoundedFloat<B: FloatBounds>` | Finite floats (`UnitInterval`, `NonNegative`, `Positive`, or your own) |\n| `ConstrainedVec<T, MIN, MAX>` | List with MIN..=MAX items |\n\n`#[field(max_digits, decimal_places)]` on a plain field only documents the\nlimits (as `x-` schema extensions). Use the `Decimal` type to enforce them."
+      "text": "| Type | Accepts |\n|---|---|\n| `ConstrainedString<MIN, MAX>` | String with MIN..=MAX characters |\n| `Email` | Email-format string |\n| `SecretString` | Redacted in `Debug`, `Display`, and serialized output |\n| `BoundedI64<MIN, MAX>` | Integer in MIN..=MAX |\n| `PositiveInt`, `NonNegativeInt`, `NegativeInt` | `> 0`, `>= 0`, `< 0` |\n| `Url`, `HttpUrl` | `url` crate; `HttpUrl` only `http` / `https` |\n| `IpAddress`, `Ipv4Address`, `Ipv6Address` | IP address strings |\n| `Uuid` | Hyphenated or simple UUID, any version |\n| `Decimal<MAX_DIGITS, DECIMAL_PLACES>` | Exact decimals. Strict mode accepts only strings |\n| `BoundedFloat<B: FloatBounds>` | Finite floats (`UnitInterval`, `NonNegative`, `Positive`, or your own) |\n| `ConstrainedVec<T, MIN, MAX>` | List with MIN..=MAX items |\n\nThe ORM column types are field types too, each a formatted JSON string:\n\n| Type | Schema `format` | Errors |\n|---|---|---|\n| `DateTime<Utc>`, `DateTime<FixedOffset>`, `NaiveDateTime` | `date-time` | `datetime_type`, `datetime_parsing` |\n| `NaiveDate` | `date` | `date_type`, `date_parsing` |\n| `NaiveTime` | `time` | `time_type`, `time_parsing` |\n| `uuid::Uuid` | `uuid` | `uuid_type`, `uuid_parsing` |\n| `rust_decimal::Decimal` | `decimal` | `decimal_type`, `decimal_parsing` |\n\nInput is parsed exactly as Serde parses it (RFC 3339 for `DateTime`, any\noffset, stored as UTC). In lax mode a `Decimal` also accepts a JSON number.\nUse the constrained `Uuid` and `Decimal<D, P>` above for stricter input.\n\n`#[field(max_digits, decimal_places)]` on a plain field only documents the\nlimits (as `x-` schema extensions). Use the `Decimal` type to enforce them."
     },
     {
       "id": "guides/http/validation#hand-written-implementations",
       "kind": "guide",
       "title": "Validation > Hand-written implementations",
       "path": "website/src/content/docs/guides/http/validation.md",
-      "line": 218,
+      "line": 232,
       "features": [],
       "text": "`impl Validate for T {}` opts a type in without checks. For text input\n(query strings, forms), implement `prepare` as well; without it,\n`?flag=true` remains a string. `siderite::validation::model::{prepare_object,\nFieldSpec, check}` are the building blocks the derive uses."
     },
@@ -1424,7 +1426,7 @@
       "kind": "guide",
       "title": "Validation > See also",
       "path": "website/src/content/docs/guides/http/validation.md",
-      "line": 225,
+      "line": 239,
       "features": [],
       "text": "- [Pydantic v2 mapping](/siderite/reference/pydantic/)\n- [Errors](/siderite/guides/http/errors/)\n- [OpenAPI 3.1](/siderite/guides/http/openapi/)"
     },
@@ -1518,23 +1520,23 @@
       "path": "website/src/content/docs/guides/production/cli.md",
       "line": 5,
       "features": [],
-      "text": "Install the CLI, then use it instead of typing `cargo run -- …`:\n\n```bash\ncargo install --path crates/siderite-cli\nsiderite new myapp                 # or: siderite new myapp --template api\ncd myapp\nsiderite run\n```\n\n`new` writes an API crate. In a Cargo package, `run`, `routes`, `check`,\n`dbshell`, `makemigrations` and the other migration commands invoke\n`cargo run -- <command>` so `AppCli` in your binary sees the app. `build`,\n`test`, `fmt`, `lint` and `clean` are `cargo build` / `test` / `fmt` /\n`clippy` / `clean` in the package, with every argument after the command\npassed through unchanged and the exit status forwarded\n(`siderite build --release` replaces `cargo build --release -p myapp`,\n`siderite lint -- -D warnings` runs Clippy). `lint` is Rust linting; it\nis unrelated to the framework's `check`. A missing `rustfmt` or `clippy`\ncomponent is reported with the `rustup component add` command to run. Without a package, `migrate` / `rollback` /\n`showmigrations` / `squashmigrations` run against JSON files.\n\n| | `siderite` in a package | Standalone (no package) | `AppCli` in your binary |\n|---|---|---|---|\n| Needs your `App` and models | compiles them via cargo | no | yes |\n| Commands | `new`, `doctor`, `verify`, `run`, `routes`, `check`, `dbshell`, `openapi export`, migrations, `build`, `test`, `fmt`, `lint`, `clean` | `migrate`, `rollback`, `showmigrations`, `squashmigrations` | `run`, `routes`, `check`, `dbshell`, migrations |\n\nExit codes: `0` success, `1` failure (or `check` found an error), `2` usage\nerror."
+      "text": "Install the CLI, then use it instead of typing `cargo run -- …`:\n\n```bash\ncargo install siderite-cli\nsiderite new myapp                 # or: siderite new myapp --template api\ncd myapp\nsiderite run\n```\n\n`new` writes an API crate that depends on the crates.io release\nmatching the CLI's version (`siderite-web = { version = \"0.2.1\" }` from\nCLI 0.2.1); `--path DIR` points the dependencies at a local checkout\ninstead. In a Cargo package, `run`, `routes`, `check`,\n`dbshell`, `makemigrations` and the other migration commands invoke\n`cargo run -- <command>` so `AppCli` in your binary sees the app. `build`,\n`test`, `fmt`, `lint` and `clean` are `cargo build` / `test` / `fmt` /\n`clippy` / `clean` in the package, with every argument after the command\npassed through unchanged and the exit status forwarded\n(`siderite build --release` replaces `cargo build --release -p myapp`,\n`siderite lint -- -D warnings` runs Clippy). `lint` is Rust linting; it\nis unrelated to the framework's `check`. A missing `rustfmt` or `clippy`\ncomponent is reported with the `rustup component add` command to run. Without a package, `migrate` / `rollback` /\n`showmigrations` / `squashmigrations` run against JSON files.\n\n| | `siderite` in a package | Standalone (no package) | `AppCli` in your binary |\n|---|---|---|---|\n| Needs your `App` and models | compiles them via cargo | no | yes |\n| Commands | `new`, `doctor`, `verify`, `run`, `routes`, `check`, `dbshell`, `openapi export`, migrations, `build`, `test`, `fmt`, `lint`, `clean` | `migrate`, `rollback`, `showmigrations`, `squashmigrations` | `run`, `routes`, `check`, `dbshell`, migrations |\n\nExit codes: `0` success, `1` failure (or `check` found an error), `2` usage\nerror."
     },
     {
       "id": "guides/production/cli#standalone-binary",
       "kind": "guide",
       "title": "CLI > Standalone binary",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 35,
+      "line": 38,
       "features": [],
-      "text": "```bash\ncargo install --path crates/siderite-cli --features postgres,mysql\nsiderite migrate --database-url postgres://app@localhost/app\nsiderite showmigrations --migrations-dir db/migrations\n```\n\nSQLite is always compiled in. PostgreSQL and MySQL are opt-in cargo\nfeatures of `siderite-cli`: `postgres` and `mysql`. The backend is picked by\nURL scheme (`sqlite:`, `postgres://`, `mysql://`); a URL for a backend that\nwas not compiled in is an error. Error messages never contain the URL.\n`squashmigrations` only reads and writes files, so it works without a\ndatabase URL."
+      "text": "```bash\ncargo install siderite-cli --features postgres,mysql\nsiderite migrate --database-url postgres://app@localhost/app\nsiderite showmigrations --migrations-dir db/migrations\n```\n\nSQLite is always compiled in. PostgreSQL and MySQL are opt-in cargo\nfeatures of `siderite-cli`: `postgres` and `mysql`. The backend is picked by\nURL scheme (`sqlite:`, `postgres://`, `mysql://`); a URL for a backend that\nwas not compiled in is an error. Error messages never contain the URL.\n`squashmigrations` only reads and writes files, so it works without a\ndatabase URL."
     },
     {
       "id": "guides/production/cli#appcli",
       "kind": "guide",
       "title": "CLI > `AppCli`",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 50,
+      "line": 53,
       "features": [],
       "text": "```rust\nuse siderite_cli::{AppCli, CliSettings};\nuse siderite::prelude::*;\n\n#[tokio::main]\nasync fn main() -> std::process::ExitCode {\n    AppCli::new(build_app)\n        .models(&[User::META, Post::META])\n        .settings(\n            CliSettings::new()\n                .addr(\"0.0.0.0:8000\")\n                .database(\"default\", \"postgres://app@localhost/app\"),\n        )\n        .migrations_dir(\"migrations\")\n        .run()\n        .await\n}\n```\n\n`AppCli::new` takes a factory: `check` builds the app more than once.\n`CliSettings` holds the listen address and database URLs by alias. Build it\nfrom loaded configuration with `CliSettings::from(&siderite::config::load()?)`,\nwhich takes `server.addr` and every `databases.<alias>.url`. Its `Debug`\noutput lists aliases only. `AppCli::run_from(args)` takes explicit\narguments, which is handy in tests.\n\n`run` connects every SQL alias and registers them as the app’s\n`Databases`. Two hooks shape that registry:\n\n```rust\nAppCli::new(build_app)\n    .configure_db(|_alias, db| db.with_signals(receivers::signals()))\n    .database_router(AppRouter)\n```\n\n`configure_db` runs once per connected alias, before registration.\n`database_router` installs a [DatabaseRouter](/siderite/guides/data/database-routing/)."
     },
@@ -1543,7 +1545,7 @@
       "kind": "guide",
       "title": "CLI > Commands",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 90,
+      "line": 93,
       "features": [],
       "text": "| Command | What it does |\n|---|---|\n| `run [--addr ADDR]` | Connects every configured SQL database, registers each under its alias, and serves the app. Redis and MongoDB aliases are skipped: register those yourself in the factory |\n| `routes [--json]` | Prints `METHOD PATH operation_id` for every route, mounts included |\n| `check [--json]` | Validates configuration, models, migrations, routes, and the backend. Exits `1` when an error is found |\n| `dbshell` | Starts the database’s native client |\n| `openapi export [--output PATH] [--force]` | Writes the OpenAPI 3.1 document to stdout or `PATH`; no database, server or migration |\n| `makemigrations [--name SLUG] [--empty] [--dry-run]` | Diffs compiled models against the graph and writes a JSON migration. Never connects to a database |\n| `migrate [TARGET] [--dry-run]` | Applies migrations |\n| `rollback [--steps N \\| TARGET] [--dry-run]` | Unapplies migrations |\n| `showmigrations [--json]` | `[X]` applied / `[ ]` pending |\n| `inspectmigrations` | Read-only report of interrupted migrations |\n| `squashmigrations FROM TO [--name SLUG]` | Collapses a range. Never connects to a database |\n| `sql prepare [--check]` | Refreshes (or checks in CI) the `.siderite/` offline cache for `query!` macros |\n\nSee [Migrations](/siderite/guides/data/migrations/) for the file format and\nreversibility.\n\n### Global flags\n\n| Flag | Meaning |\n|---|---|\n| `--database ALIAS` | Alias used by `migrate`, `rollback`, `showmigrations`, and `dbshell` (default `default`) |\n| `--database-url URL` | Database URL, overriding the settings |\n| `--migrations-dir DIR` | Directory of JSON migrations (default `migrations`) |\n| `--addr ADDR` | Listen address for `run` |\n| `--json` | One JSON report on stdout (`check`, `routes`; see below) |\n| `--help`, `-h` | Help |\n\nFlags may appear anywhere and take `--flag value` or `--flag=value`.\n\n### Choosing the application\n\n`run`, `routes`, `check`, `dbshell`, the migration commands, `build` and `test` act on one application package. The project flags below are accepted **before the command** only; everything after the command (or after `--`) is forwarded unchanged, so `siderite run -p 9` still hands `-p 9` to your binary.\n\n| Flag | Meaning |\n|---|---|\n| `--manifest-path PATH` | Use the workspace or package of this `Cargo.toml` (or of the directory holding one). |\n| `--package NAME`, `-p NAME` | Use this workspace member. |\n| `--bin NAME` | Run (or, for `build` / `test`, restrict to) this binary of the package. |\n\nA plain package (the nearest `Cargo.toml` with a `[package]`, no `[[bin]]`, `autobins`, `default-run` or `src/bin/`) is used directly, exactly as before, without running `cargo metadata`. Project flags, virtual workspace roots and packages with several binaries select through `cargo metadata --no-deps` (so `cargo` must be on `PATH`; otherwise the command fails with exit `1` and says so). Without project flags, when no package manifest is found above the current directory and `cargo metadata` fails (a broken or unreadable workspace, no `cargo`), commands such as `siderite migrate --database-url ...` still run in standalone mode. Only normal dependencies on `siderite-web` make a package an application (dev and build dependencies do not). Project flags before `new` are a usage error, and `-p=NAME` / `--bin=NAME` forms are accepted.\n\nSelection is deterministic:\n\n1. `--package` and `--manifest-path` win. A manifest of a virtual workspace falls through to rule 3.\n2. Otherwise the package nearest to the current directory (a nested package beats the package around it).\n3. Otherwise, from a virtual workspace root or other directory outside every package, the single member that depends on `siderite-web` and has a binary. Several candidates is a usage error (exit `2`) that lists them and names `--package`; none keeps the usual \"needs an application\" error.\n\nIn the chosen package, `--bin` wins, then `default-run`, then the only binary. Several binaries with neither is a usage error listing them; `build` and `test` do not need a choice. Paths are passed to cargo as separate arguments, so directories with spaces work.\n\n```bash\nsiderite -p api run                      # from a virtual workspace root\nsiderite --manifest-path \"my app/Cargo.toml\" routes\nsiderite --bin serve check\n```\n\n### Precedence\n\n**Listen address** (`run`): `--addr`, then the `ADDR` environment\nvariable, then `CliSettings::addr`, then `127.0.0.1:8000`. Empty values\ncount as unset.\n\n**Database** (`migrate`, `rollback`, `showmigrations`, `dbshell`):\n`--database-url`, then the URL configured for the selected alias, then,\nfor the `default` alias only, `DATABASE_URL`. With none of those, the\ncommand fails with a “no database” error naming the alias."
     },
@@ -1552,7 +1554,7 @@
       "kind": "guide",
       "title": "CLI > Development loop",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 160,
+      "line": 163,
       "features": [],
       "text": "```bash\nsiderite dev                       # build, run, r+Enter rebuilds\nsiderite dev -- --addr 0.0.0.0:8000\n```\n\n`dev` builds the app, runs it, and rebuilds when a file the binary was\ncompiled from changes (taken from cargo's dep-info, so path dependencies\nand `include_str!` files count), or `Cargo.toml`, `Cargo.lock`,\n`siderite.toml` or `migrations/`. Files the app writes at run time never\ntrigger a rebuild, and editing a migration never applies it. A failed\nbuild keeps the previous version serving; a successful one stops the old process (SIGTERM, then SIGKILL\nafter `--grace-ms`, default 5 s, including anything it started) and waits\nfor its port to be free before starting the new one. Ctrl-C cancels a\nbuild and stops the app. This restarts the process; it is not hot reload."
     },
@@ -1561,7 +1563,7 @@
       "kind": "guide",
       "title": "CLI > Generators",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 177,
+      "line": 180,
       "features": [],
       "text": "```bash\nsiderite generate route items             # src/routes/items.rs\nsiderite generate route items --dry-run   # show it only\nsiderite generate model book title:String 'pages:i32?' --table books\nsiderite generate model edition 'book:ForeignKey<book>' \\\n  'status:Enum<Draft,Published>?=Draft' 'title:String=Untitled edition' price:f64=9.95\nsiderite generate resource book title:String --table books\nsiderite generate test resource book title:String --table books\n```\n\nA generated route module has one documented handler (`GET /items`,\noperation ID `items_index`), its response type and a `routes()` function.\nsiderite never edits your existing code; it prints the two lines that\nregister the module. A generated model has an `id` primary key and\naccepts scalar fields (`i32`, `i64`, `f64`, `bool`, or `String`), relations\n(`ForeignKey<Target>` and `OneToOne<Target>`), and text-backed Rust enums\n(`Enum<First,Second>`). Append `?` for a nullable field. A relation target can be\na snake_case sibling module such as `book` or an explicit type path such as\n`crate::models::book::Book`. Append `=DEFAULT` to set a database default on a\nscalar or enum field. Use an integer, finite `f64` (decimal or scientific\nnotation), boolean, literal string, or declared enum variant according to the\nfield type. Register the model and its relation\ntargets with `AppCli::models`, then run `makemigrations`.\n\n`generate resource` uses scalar fields with optional `?` and adds a paged list (ordered by `id`, at most 100 per\npage, always two queries), create, get, replace (`PUT`), partial update\n(`PATCH`: absent fields stay, `null` clears nullable ones) and delete\nhandlers with validated bodies, 404s for missing rows and an `id` that\nnever changes; they have no authentication until you add it.\nExisting files are never overwritten.\n\n`generate test route NAME` and `generate test resource NAME ...` (the\nsame arguments as the generator) write `tests/NAME.rs` with\n`siderite-testkit`: status codes, content type, the documented operation,\na create-then-fetch round trip, and failure cases (a `405`, rejected\nbodies, a `404`). A resource test creates a throwaway in-memory SQLite\ndatabase from the model, so your configured databases are never used.\n\n### CI workflow\n\n```bash\nsiderite generate ci --dry-run   # .github/workflows/siderite.yml\nsiderite generate ci\n```\n\nA GitHub Actions workflow that runs `siderite verify` on every push and\npull request and keeps the JSON report as an artifact. A separate `live`\njob runs `siderite verify --live` only by hand or on `main`, with\nPostgreSQL or MySQL service containers when the CLI is built with those\nfeatures. The Rust version is pinned (toolchain file, `rust-version`, or\nthe `rustc` you use now) and the CLI is installed exactly as\n`Cargo.lock` pins it. The workflow holds no secrets. An existing workflow\nis never overwritten; `--update` replaces only one this command wrote."
     },
@@ -1570,7 +1572,7 @@
       "kind": "guide",
       "title": "CLI > Dependencies",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 233,
+      "line": 236,
       "features": [],
       "text": "```bash\nsiderite add serde --features derive   # cargo add for the app package\nsiderite add --preset postgres         # enable PostgreSQL support\nsiderite add --preset mysql --dry-run  # show the change only\nsiderite remove serde\n```\n\nCargo makes every manifest edit, so `workspace = true` and path or git\nsources stay as they are. A preset only adds a feature to the existing\n`siderite-cli` dependency. `remove --preset` changes nothing and tells you\nwhich feature to delete by hand, so features you added yourself survive."
     },
@@ -1579,7 +1581,7 @@
       "kind": "guide",
       "title": "CLI > Setup",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 247,
+      "line": 250,
       "features": [],
       "text": "```bash\nsiderite setup             # report only\nsiderite setup --install   # also run the rustup steps it suggests\n```\n\nChecks rustup, `rustc` (against siderite's minimum Rust version),\n`cargo`, `rustfmt`, `clippy` and a C linker, and prints the exact command\nto fix each gap for your operating system. `--install` runs only rustup\ncommands (toolchain and components) and never edits shell profiles or\ninstalls system packages."
     },
@@ -1588,7 +1590,7 @@
       "kind": "guide",
       "title": "CLI > Shell completions",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 260,
+      "line": 263,
       "features": [],
       "text": "```bash\nsiderite completions bash > ~/.local/share/bash-completion/completions/siderite\nsiderite completions fish > ~/.config/fish/completions/siderite.fish\nsiderite completions zsh > \"${fpath[1]}/_siderite\"\n```\n\nGenerated from the same command list as the help, so they never drift.\nYour shell profile is never edited."
     },
@@ -1597,7 +1599,7 @@
       "kind": "guide",
       "title": "CLI > Local services",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 271,
+      "line": 274,
       "features": [],
       "text": "```bash\nsiderite services up            # PostgreSQL in a container, ready to use\nexport \"$(siderite services env)\"   # DATABASE_URL for this shell\nsiderite services down          # stop it; the data stays\nsiderite services destroy postgres --yes   # delete container and data\n```\n\nOptional, and only with a container runtime you installed: Docker or\nPodman on `PATH`, or the program named by `SIDERITE_CONTAINER_RUNTIME`.\nEach project gets its own container and data volume, named after the\npackage directory and a random id. The port is published on `127.0.0.1`\nonly, and the password is generated; both are kept in `.siderite/local/`,\nwhich git ignores. `up` waits until the database accepts connections\n(`--timeout`, default 60 s). Reports never show the password;\n`services env` prints it, because that is what it is for."
     },
@@ -1606,7 +1608,7 @@
       "kind": "guide",
       "title": "CLI > Doctor",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 289,
+      "line": 292,
       "features": [],
       "text": "```bash\nsiderite doctor          # or: siderite doctor --json\n```\n\nChecks, without building the app or touching a database: `rustc` and\n`cargo` are present and at least the Rust version siderite and your\npackage need; `rustfmt` and `clippy` are installed; `siderite.toml` and\n`SIDERITE_*` variables load; each database alias uses a supported scheme\nthat this `siderite` binary was built for; and whether the listen address\nis free (advisory). Missing `psql`/`mysql`/`sqlite3` clients are reported\nfor information only. Every warning or error comes with a fix hint; the\nexit code is `1` when a check fails.\n\n`siderite doctor --live [--database ALIAS]... [--timeout-ms N]` also\nconnects to the configured databases (all of them, or the ones named),\nread-only, and reads each one's migration status: at most four at a\ntime, each within the timeout (default 5 s). Only the requested aliases\ncan fail, errors never show URLs, SQLite files are opened read-only and\nnever created, and Redis/MongoDB aliases are not probed."
     },
@@ -1615,7 +1617,7 @@
       "kind": "guide",
       "title": "CLI > Verify",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 311,
+      "line": 314,
       "features": [],
       "text": "```bash\nsiderite verify          # fmt, lint, build, test and check\nsiderite verify --live   # also the ignored (live-service) tests\n```\n\nOne report for the whole local verification: each step's status, time\nand, on failure, the redacted end of its output. A failed build skips the\ntests and the framework check; files are never reformatted and migrations\nare never applied. `--json` writes one `verify` envelope; compiler errors\nand Clippy findings appear there with their codes, file spans and rendered\nexplanations."
     },
@@ -1624,7 +1626,7 @@
       "kind": "guide",
       "title": "CLI > Configuration",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 325,
+      "line": 328,
       "features": [],
       "text": "```bash\nsiderite config show             # every value and its source, redacted\nsiderite config validate --json  # load it and check database URLs\n```\n\nBoth read what `siderite_config::load` reads from the package\ndirectory: `siderite.toml`, `SIDERITE_*` variables and the `DATABASE_URL`\nand `ADDR` aliases. `show` prints each resolved key with the source that\nwon: a default, the file, the variable's name or an override. Secrets are\nalways redacted (`--redacted` only says so): secret keys show `***`, URLs\nlose their passwords. `validate` exits `1` when the settings do not load\n(`config.E004`) or a database URL is unusable (`config.E002`,\n`config.E003`)."
     },
@@ -1633,7 +1635,7 @@
       "kind": "guide",
       "title": "CLI > Docs search",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 341,
+      "line": 344,
       "features": [],
       "text": "```bash\nsiderite docs search queryset filter\nsiderite docs search transaction --json --limit 3\n```\n\nSearches the documentation of the installed CLI's version without a\nnetwork connection. Results name the source file and line, link to it at\nthe release tag and list the Cargo features the section mentions. If your\nproject's `Cargo.lock` uses another siderite version, a warning says so."
     },
@@ -1642,7 +1644,7 @@
       "kind": "guide",
       "title": "CLI > Explain",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 353,
+      "line": 356,
       "features": [],
       "text": "```bash\nsiderite explain models.E003     # cause, fix, verification command\nsiderite explain E0308           # points to rustc --explain\nsiderite explain --list          # every siderite code\n```\n\nEvery diagnostic code siderite reports has an entry: why it appears, the\nsmallest correction and the command that shows it is fixed, for this\nversion. Compiler codes and Clippy lints point to their official pages\ninstead of a siderite explanation; an unknown code exits `1`."
     },
@@ -1651,7 +1653,7 @@
       "kind": "guide",
       "title": "CLI > AI context",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 366,
+      "line": 369,
       "features": [],
       "text": "```bash\nsiderite ai dump-context            # Markdown\nsiderite ai dump-context --json     # versioned JSON envelope\nsiderite ai dump-context --live     # also read migration status\n```\n\n`siderite ai init` writes `.siderite/context.md` for AI assistants:\ncommands, conventions, this project's models and routes, and examples\ncompiled against your siderite version. Rerun it after changes (`--check`\ntells CI when it is stale). Only the block between its markers is\ngenerated; your notes around it are kept, and a hand-edited block is\nleft alone unless you pass `--force`. `--link AGENTS.md` (or any\ninstruction file, relative to the repository root) adds a short block\nthere pointing at the context file; nothing else in that file changes,\nreruns are idempotent, and a file with broken or repeated blocks stops\nwith `ai.E002`.\n\n`ai dump-context` describes the app from its compiled metadata: framework\nversion, database aliases and backend kinds (never URLs), models and\ntheir fields, documented routes, and migration status (`unknown` unless\n`--live`). Output is bounded (`--max-bytes`), says what was cut, and is\nredacted. It names the binary and its build time so stale context can be\nrecognised.\n\nFor one task, `siderite ai context --task \"add a tag filter to posts\"`\npicks the matching models and routes, the relevant documentation and\nexamples for your siderite version, and any files you name with\n`--include`, within a byte budget (`--budget`, default 32768). It says\nwhat it left out and what it could not know. Included files must be in\nthe app package; git-ignored and secret-looking files are skipped.\n\nBefore handing work back, `siderite ai validate` runs the same steps as\n`siderite verify` and lists each failure with its file and line, the fix\n`siderite explain` gives for its code, a documentation link and the\ncommand that reproduces it. It changes nothing, and a clean report only\nmeans these checks passed: application logic still needs its own tests."
     },
@@ -1660,7 +1662,7 @@
       "kind": "guide",
       "title": "CLI > JSON output",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 405,
+      "line": 408,
       "features": [],
       "text": "`check`, `docs search`, `doctor`, `explain`, `routes`, `showmigrations` and `verify` accept `--json`, before or after the command\n(`siderite --json routes`, `siderite check --json`). Stdout then carries\nexactly one JSON value and a newline, a versioned envelope described by\n[`docs/schemas/cli-report-v1.json`](https://github.com/ssraavi/siderite/blob/master/docs/schemas/cli-report-v1.json):\n\n```json\n{\"schema_version\":1,\"command\":\"routes\",\"ok\":true,\"data\":{\"routes\":[]},\"diagnostics\":[]}\n```\n\n- Exit codes keep their meaning: `0` success, `1` failure (`check` found an\n  error, `ok: false`), `2` usage error.\n- Every failure is an envelope too, with `data: null`, `ok: false` and one\n  diagnostic: `cli.E001` usage error, `cli.E002` the command failed,\n  `cli.E003` the application exited without a report (build failure,\n  crash, or a `siderite-cli` that predates `--json`).\n- Through `siderite`, cargo's build output and anything the app factory\n  prints go to stderr: the app writes its report to a private file\n  (`SIDERITE_REPORT_PATH`), never to the shared stdout.\n- `--json` with any other command, with `--help`, or without a command is\n  a usage error. `routes` lists documented routes only (hidden endpoints\n  are omitted).\n- `showmigrations --json` reports the selected alias, where its URL came\n  from (never the URL), and each migration's `id` and `applied` flag in\n  the text order. It is a read-only live query bounded to 30 seconds; a\n  missing database or unreadable history is a failure, never an empty\n  list."
     },
@@ -1669,7 +1671,7 @@
       "kind": "guide",
       "title": "CLI > OpenAPI export",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 434,
+      "line": 437,
       "features": [],
       "text": "```bash\nsiderite openapi export > openapi.json\nsiderite openapi export --output openapi.json --force\n```\n\nThe document is the one `/openapi.json` serves (`App::openapi()`),\npretty-printed and deterministic, and export works with the HTTP docs\ndisabled. Only the app factory runs, so keep it free of side effects. A\nrelative `--output` is resolved against your current directory; the file\nis written atomically and an existing file is replaced only with `--force`."
     },
@@ -1678,7 +1680,7 @@
       "kind": "guide",
       "title": "CLI > Release packages",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 447,
+      "line": 450,
       "features": [],
       "text": "```toml\n# Cargo.toml\n[package.metadata.siderite.package]\nassets = [\"static\"]        # migrations/ is included when it exists\n```\n\n```bash\nsiderite build                  # once, to create Cargo.lock; commit it\nsiderite package --release      # target/siderite-package/NAME-VERSION-HOST\n```\n\nThe package is a directory with the release binary (`bin/NAME`), the\ndeclared assets, the migrations, `manifest.json` (versions, target,\n`rustc`, every file's size and SHA-256, the shared libraries the binary\nneeds) and `SHA256SUMS` for `sha256sum -c`. The build uses\n`--locked`, so it uses exactly the versions in `Cargo.lock`. `.env*`\nfiles, databases, keys, `.git*`, `target` and `.siderite` are always left\nout, and a declared file that holds a credential stops packaging. The\nbinary is run once with an empty `PATH` to show it works without Cargo.\nNothing is deployed and no migration is applied."
     },
@@ -1687,7 +1689,7 @@
       "kind": "guide",
       "title": "CLI > Upgrades",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 470,
+      "line": 473,
       "features": [],
       "text": "```bash\nsiderite upgrade --to 0.2.0 --dry-run\n```\n\nA preview only; nothing is written. For each siderite dependency it shows\nthe manifest to edit and the change: a registry version, a git tag\n`v0.2.0`, or, for a path dependency, a note to check out that version\nthere yourself. Inherited `workspace = true` dependencies are edited in\nthe workspace root. It says what semver allows and lists the changed,\nremoved, deprecated and security notes this CLI carries for the target;\nwithout notes, compatibility is reported as unknown. It ends with the\ncommands that verify the upgrade, including an OpenAPI comparison."
     },
@@ -1696,7 +1698,7 @@
       "kind": "guide",
       "title": "CLI > MCP server",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 485,
+      "line": 488,
       "features": [],
       "text": "```bash\ncargo install siderite-cli --features mcp\nsiderite mcp      # Model Context Protocol on stdin/stdout\n```\n\nAn optional, read-only Model Context Protocol server for editors and\nassistants, built on the official Rust SDK. It offers tools only, never\nwrites files or runs commands, and has no network listener. Messages are\nlimited to 1 MiB, each call to 30 seconds and a 256 KiB result, cancelled\ncalls stop, and closing stdin ends it. Stdout carries protocol messages\nonly. Its tools search this version's docs, explain diagnostic codes and\nlist the commands, with the same results as `docs search --json`,\n`explain --json` and `commands --json`.\n\n`siderite mcp --app` also offers the selected application's summary,\ndocumented routes, models and OpenAPI document. The app is built and run\nonly when one of these tools is first called; answers are cached until\nthe project's files change and say whether they are `cached`, `rebuilt`\nor `stale`. It adds `project_check` (framework checks, not lint), and\n`--live --database ALIAS` adds read-only migration status for the named\naliases only. Migrations are never applied through MCP."
     },
@@ -1705,7 +1707,7 @@
       "kind": "guide",
       "title": "CLI > Comparing OpenAPI documents",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 509,
+      "line": 512,
       "features": [],
       "text": "```bash\nsiderite openapi export --output openapi.json   # on the old version\nsiderite openapi diff openapi.json new.json     # exit 1 on breaking\n```\n\n`openapi diff BASE CURRENT` reads two local JSON documents and lists what\nchanged for existing clients. Changes are breaking (removed operations,\nnewly required inputs, narrower request schemas, response properties that\ndisappear), unknown (things it does not compare) or additive. Each change\nnames its JSON pointer in either document. Only `#/` references are\nfollowed; nothing is fetched. Unknown counts as incompatible, so the exit\nstatus is `1` for breaking or unknown changes, which suits a CI check."
     },
@@ -1714,7 +1716,7 @@
       "kind": "guide",
       "title": "CLI > `check`",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 524,
+      "line": 527,
       "features": [],
       "text": "`check` runs without starting a server or opening a database. Each issue\nprints as `error: [models.E003] message` or `warning: [id] message`.\nMessages never contain database URLs.\n\n| Id | Level | Meaning |\n|---|---|---|\n| `config.E001` | error | models are registered but no `default` database is configured |\n| `config.E002` | error | a database URL has no scheme or does not parse |\n| `config.E003` | error | a database URL uses an unsupported scheme |\n| `models.E001` | error | two models use the same table |\n| `models.E002` | error | a model name is registered more than once |\n| `models.E003` | error | a model has no primary key |\n| `models.E004` | error | a foreign key points to a model that is not registered |\n| `models.E005` | error | a many-to-many relation (or its through model) targets an unregistered model |\n| `models.E006` | error | two fields map to the same column |\n| `models.E007` | error | a model has more than one primary-key field |\n| `migrations.E001` | error | the migration files cannot be loaded |\n| `migrations.E002` | error | the migration dependency graph is invalid |\n| `migrations.E003` | error | the migrations do not replay cleanly |\n| `migrations.W001` | warning | model changes are not recorded in any migration; run `makemigrations` |\n| `openapi.E001` | error | the OpenAPI document cannot be generated |\n| `routes.E001` | error | the app cannot be built into a router |\n| `backend.E001` | error | the `default` database is Redis, which cannot hold models |\n| `backend.E002` | error | a model needs joins the `default` backend does not support |\n| `backend.E003` | error | the schema cannot be created on the `default` backend |\n| `backend.W001` | warning | the backend has no schema migrations; `migrate` will refuse to run |\n\nMigration checks are skipped when no migrations directory is passed to\n`siderite_cli::check`; `AppCli` always passes its own."
     },
@@ -1723,7 +1725,7 @@
       "kind": "guide",
       "title": "CLI > Seed datasets",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 556,
+      "line": 559,
       "features": [],
       "text": "```rust\nAppCli::new(build_app)\n    .seed(\"demo\", \"A user with two posts\", |s| async move {\n        // s.db is the selected database, inside one transaction\n        demo_data(&s.db).await?;\n        Ok(())\n    })\n```\n\n```bash\nsiderite seed --list\nsiderite seed --dataset demo                # the `default` database\nsiderite --database analytics seed --dataset demo\n```\n\nA dataset runs only when you name it: never on startup, after\nmigrations or by default. The report says which dataset went into which\ndatabase alias, with the URL's password removed. The whole dataset runs in\none transaction (SQLite, PostgreSQL and MySQL), so a failure\n(`seed.E001`) leaves nothing behind. Seeding never deletes or resets\ndata, never reads SQL files, and is not a migration: nothing is recorded\nand there is nothing to roll back. Write datasets so a second run is\nharmless, for example by looking rows up before inserting them."
     },
@@ -1732,7 +1734,7 @@
       "kind": "guide",
       "title": "CLI > `dbshell`",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 582,
+      "line": 585,
       "features": [],
       "text": "`dbshell` starts `sqlite3`, `psql`, or `mysql` on the selected database and\nreturns the client’s exit code. Passwords never appear on the command line\nor in output: `psql` receives `PGPASSWORD` and `mysql` receives `MYSQL_PWD`\nin its environment. A userinfo password and a PostgreSQL `?password=` query\nparameter both move into `PGPASSWORD` and are stripped from the URL passed\nto `psql`. A URL that carries `sslpassword` is refused. For MySQL only\nhost, port, user, and database are forwarded. An in-memory SQLite URL, an\nunknown scheme, or a client that is not on `PATH` is an error. MongoDB and\nRedis are not supported."
     },
@@ -1741,7 +1743,7 @@
       "kind": "guide",
       "title": "CLI > See also",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 594,
+      "line": 597,
       "features": [],
       "text": "- [Checked SQL](/siderite/guides/data/sql-macros/) — `siderite sql prepare [--check]`\n- [Migrations](/siderite/guides/data/migrations/)\n- [Configuration](/siderite/guides/production/config/)\n- [Signals](/siderite/guides/data/signals/)"
     },
@@ -2116,14 +2118,14 @@
       "path": "website/src/content/docs/reference/rustdoc.md",
       "line": 5,
       "features": [],
-      "text": "Every public item is documented. CI builds rustdoc with\n`RUSTDOCFLAGS='-D warnings'` and publishes it next to this site.\n\n**Crate rustdoc:** [siderite API](/siderite/api/siderite/) (generated on deploy).\n\nUntil crates.io publishes the first release, this hosted rustdoc is the\nAPI reference. After publish, docs.rs will carry the same docs per\nversion.\n\n| Crate | rustdoc |\n|---|---|\n| `siderite-web` (`siderite`) | [/api/siderite/](/siderite/api/siderite/) |\n| `siderite-core` | [/api/siderite_core/](/siderite/api/siderite_core/) |\n| `siderite-validation` | [/api/siderite_validation/](/siderite/api/siderite_validation/) |\n| `siderite-orm` | [/api/siderite_orm/](/siderite/api/siderite_orm/) |\n| `siderite-backends` | [/api/siderite_backends/](/siderite/api/siderite_backends/) |\n| `siderite-macros` | [/api/siderite_macros/](/siderite/api/siderite_macros/) |\n| `siderite-sql-macros` | [/api/siderite_sql_macros/](/siderite/api/siderite_sql_macros/) |\n| `siderite-openapi` | [/api/siderite_openapi/](/siderite/api/siderite_openapi/) |\n| `siderite-migrations` | [/api/siderite_migrations/](/siderite/api/siderite_migrations/) |\n| `siderite-config` | [/api/siderite_config/](/siderite/api/siderite_config/) |\n| `siderite-cache` | [/api/siderite_cache/](/siderite/api/siderite_cache/) |\n| `siderite-sessions` | [/api/siderite_sessions/](/siderite/api/siderite_sessions/) |\n| `siderite-cli` | [/api/siderite_cli/](/siderite/api/siderite_cli/) |\n| `siderite-testkit` | [/api/siderite_testkit/](/siderite/api/siderite_testkit/) |\n\nBuild it locally:\n\n```bash\ncargo doc --workspace --no-deps --all-features --open\n```\n\nOn this GitHub Pages site the same output is copied to `/api/` after the\nStarlight build. The rustdoc pages are not in the Starlight sidebar; they\nuse rustdoc’s own navigation."
+      "text": "Every public item is documented. CI builds rustdoc with\n`RUSTDOCFLAGS='-D warnings'` and publishes it next to this site.\n\n**Crate rustdoc:** [siderite API](/siderite/api/siderite/) (generated on deploy).\n\nThe hosted rustdoc follows `master`. For a released version, use docs.rs,\nwhich builds every crate with all features enabled.\n\n| Crate | `master` | Released (docs.rs) |\n|---|---|---|\n| `siderite-web` (`siderite`) | [/api/siderite/](/siderite/api/siderite/) | [siderite-web](https://docs.rs/siderite-web) |\n| `siderite-core` | [/api/siderite_core/](/siderite/api/siderite_core/) | [siderite-core](https://docs.rs/siderite-core) |\n| `siderite-validation` | [/api/siderite_validation/](/siderite/api/siderite_validation/) | [siderite-validation](https://docs.rs/siderite-validation) |\n| `siderite-orm` | [/api/siderite_orm/](/siderite/api/siderite_orm/) | [siderite-orm](https://docs.rs/siderite-orm) |\n| `siderite-backends` | [/api/siderite_backends/](/siderite/api/siderite_backends/) | [siderite-backends](https://docs.rs/siderite-backends) |\n| `siderite-macros` | [/api/siderite_macros/](/siderite/api/siderite_macros/) | [siderite-macros](https://docs.rs/siderite-macros) |\n| `siderite-sql-macros` | [/api/siderite_sql_macros/](/siderite/api/siderite_sql_macros/) | [siderite-sql-macros](https://docs.rs/siderite-sql-macros) |\n| `siderite-openapi` | [/api/siderite_openapi/](/siderite/api/siderite_openapi/) | [siderite-openapi](https://docs.rs/siderite-openapi) |\n| `siderite-migrations` | [/api/siderite_migrations/](/siderite/api/siderite_migrations/) | [siderite-migrations](https://docs.rs/siderite-migrations) |\n| `siderite-config` | [/api/siderite_config/](/siderite/api/siderite_config/) | [siderite-config](https://docs.rs/siderite-config) |\n| `siderite-cache` | [/api/siderite_cache/](/siderite/api/siderite_cache/) | [siderite-cache](https://docs.rs/siderite-cache) |\n| `siderite-sessions` | [/api/siderite_sessions/](/siderite/api/siderite_sessions/) | [siderite-sessions](https://docs.rs/siderite-sessions) |\n| `siderite-cli` | [/api/siderite_cli/](/siderite/api/siderite_cli/) | [siderite-cli](https://docs.rs/siderite-cli) |\n| `siderite-testkit` | [/api/siderite_testkit/](/siderite/api/siderite_testkit/) | [siderite-testkit](https://docs.rs/siderite-testkit) |\n\nBuild it locally:\n\n```bash\ncargo doc --workspace --no-deps --all-features --open\n```\n\nOn this GitHub Pages site the same output is copied to `/api/` after the\nStarlight build. The rustdoc pages are not in the Starlight sidebar; they\nuse rustdoc’s own navigation."
     },
     {
       "id": "reference/rustdoc#see-also",
       "kind": "guide",
       "title": "API rustdoc > See also",
       "path": "website/src/content/docs/reference/rustdoc.md",
-      "line": 42,
+      "line": 41,
       "features": [],
       "text": "- [Crate map](/siderite/reference/crates/)\n- [Prelude](/siderite/reference/prelude/)"
     },
@@ -2575,14 +2577,23 @@
       "path": "CHANGELOG.md",
       "line": 3,
       "features": [],
-      "text": "### Added\n- **Docs:** every published crate has a README for its crates.io page:\n  what the crate does, installation, examples, features and links."
+      "text": ""
+    },
+    {
+      "id": "changelog#0.2.1",
+      "kind": "changelog",
+      "title": "Changelog > 0.2.1",
+      "path": "CHANGELOG.md",
+      "line": 5,
+      "features": [],
+      "text": "Documentation, tooling and one additive validation feature; no breaking\nchanges from 0.2.0.\n\n### Added\n- **Validation:** `DateTime<Utc>`, `DateTime<FixedOffset>`,\n  `NaiveDateTime`, `NaiveDate`, `NaiveTime`, `uuid::Uuid` and\n  `rust_decimal::Decimal` implement `Validate`, `Schema` and `Dump`, so a\n  `Model` with timestamp, UUID or decimal columns can also derive\n  `Validate` and `Schema`. Pydantic error codes (`datetime_parsing`,\n  `date_type`, `uuid_parsing`, ...); OpenAPI formats `date-time`, `date`,\n  `time`, `uuid`, `decimal`.\n- **Docs:** every published crate has a README for its crates.io page:\n  what the crate does, installation, examples, features and links (#73).\n- **Benchmarks:** Criterion benches for validation and serialization,\n  MessagePack and `exclude_unset`, migrations, and prefetch,\n  `select_related`, window frames and `ArrayAgg` on SQLite, PostgreSQL,\n  MySQL and MongoDB; MongoDB in the driver comparison;\n  `scripts/bench_compare.py` to diff two Criterion runs; recorded 0.2.0\n  versus 0.1.0 results (#71).\n- **Docs:** the 0.2.0 benchmark results in the README, the benchmarks\n  page and `docs/BENCHMARKS.md`, with every bench target and\n  `scripts/bench_compare.py` documented (#75).\n- **Docs:** docs.rs builds every crate with all features, so optional\n  backends and integrations are documented.\n\n### Changed\n- **CLI:** `siderite new` depends on the crates.io release matching the\n  CLI's version instead of the repository's `master` branch; `--path`\n  still points at a local checkout.\n- **Docs:** installation, README and CLI guide install from crates.io\n  (`siderite-web = \"0.2\"`, `cargo install siderite-cli`) and explain that\n  `siderite-backends` is a separate dependency; the API rustdoc page links\n  each crate's docs.rs page.\n\n### Fixed\n- **Release:** the workflow can publish the crates of an existing tag\n  (`publish_tag` input), and the crates.io ownership check accepts the\n  project's former repository URL (#72).\n- **CLI:** `siderite --help` lists each command group once, in order,\n  instead of repeating group headings."
     },
     {
       "id": "changelog#0.2.0",
       "kind": "changelog",
       "title": "Changelog > 0.2.0",
       "path": "CHANGELOG.md",
-      "line": 9,
+      "line": 48,
       "features": [
         "mongodb",
         "mongodb-native",
@@ -2595,7 +2606,7 @@
       "kind": "changelog",
       "title": "Changelog > 0.1.0",
       "path": "CHANGELOG.md",
-      "line": 417,
+      "line": 456,
       "features": [
         "mcp",
         "mysql-native",

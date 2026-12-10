@@ -33,3 +33,7 @@ mongodb = ["dep:bson"]
 [dev-dependencies]
 tokio = { workspace = true, features = ["sync"] }
 tracing-subscriber.workspace = true
+
+[package.metadata.docs.rs]
+# Document every optional backend and integration.
+all-features = true

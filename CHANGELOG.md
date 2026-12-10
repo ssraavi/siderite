@@ -2,9 +2,48 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-10
+
+Documentation, tooling and one additive validation feature; no breaking
+changes from 0.2.0.
+
 ### Added
+- **Validation:** `DateTime<Utc>`, `DateTime<FixedOffset>`,
+  `NaiveDateTime`, `NaiveDate`, `NaiveTime`, `uuid::Uuid` and
+  `rust_decimal::Decimal` implement `Validate`, `Schema` and `Dump`, so a
+  `Model` with timestamp, UUID or decimal columns can also derive
+  `Validate` and `Schema`. Pydantic error codes (`datetime_parsing`,
+  `date_type`, `uuid_parsing`, ...); OpenAPI formats `date-time`, `date`,
+  `time`, `uuid`, `decimal`.
 - **Docs:** every published crate has a README for its crates.io page:
-  what the crate does, installation, examples, features and links.
+  what the crate does, installation, examples, features and links (#73).
+- **Benchmarks:** Criterion benches for validation and serialization,
+  MessagePack and `exclude_unset`, migrations, and prefetch,
+  `select_related`, window frames and `ArrayAgg` on SQLite, PostgreSQL,
+  MySQL and MongoDB; MongoDB in the driver comparison;
+  `scripts/bench_compare.py` to diff two Criterion runs; recorded 0.2.0
+  versus 0.1.0 results (#71).
+- **Docs:** the 0.2.0 benchmark results in the README, the benchmarks
+  page and `docs/BENCHMARKS.md`, with every bench target and
+  `scripts/bench_compare.py` documented (#75).
+- **Docs:** docs.rs builds every crate with all features, so optional
+  backends and integrations are documented.
+
+### Changed
+- **CLI:** `siderite new` depends on the crates.io release matching the
+  CLI's version instead of the repository's `master` branch; `--path`
+  still points at a local checkout.
+- **Docs:** installation, README and CLI guide install from crates.io
+  (`siderite-web = "0.2"`, `cargo install siderite-cli`) and explain that
+  `siderite-backends` is a separate dependency; the API rustdoc page links
+  each crate's docs.rs page.
+
+### Fixed
+- **Release:** the workflow can publish the crates of an existing tag
+  (`publish_tag` input), and the crates.io ownership check accepts the
+  project's former repository URL (#72).
+- **CLI:** `siderite --help` lists each command group once, in order,
+  instead of repeating group headings.
 
 ## [0.2.0] - 2026-12-09
 
