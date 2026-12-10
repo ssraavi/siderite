@@ -7,7 +7,8 @@ cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
 ```
 
 Run a single target with `cargo bench -p siderite-bench --bench routing`.
-The other targets are `extract`, `orm`, `cache`, `drivers`, and `mongo`. The
+The other targets are `extract`, `orm`, `cache`, `drivers`, `mongo`,
+`validation`, `formats`, `migrations`, and `orm_features`. The
 sources are in [`crates/siderite-bench/benches`](../crates/siderite-bench/benches).
 Criterion writes HTML and SVG reports to `target/criterion/report/index.html`.
 

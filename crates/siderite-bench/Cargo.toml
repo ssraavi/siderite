@@ -18,7 +18,8 @@ bench = false
 
 [dev-dependencies]
 axum.workspace = true
-siderite-web.workspace = true
+siderite-web = { workspace = true, features = ["msgpack"] }
+siderite-migrations.workspace = true
 siderite-backends = { workspace = true, features = [
     "sqlite-native", "mysql-native", "postgres-native", "mongodb-native",
 ] }
@@ -54,4 +55,20 @@ harness = false
 
 [[bench]]
 name = "mongo"
+harness = false
+
+[[bench]]
+name = "validation"
+harness = false
+
+[[bench]]
+name = "formats"
+harness = false
+
+[[bench]]
+name = "migrations"
+harness = false
+
+[[bench]]
+name = "orm_features"
 harness = false

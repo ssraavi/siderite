@@ -30,8 +30,42 @@ cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
   in-memory `rusqlite` as the floor.
 - `cache`: in-process route cache hits, refreshes, and write invalidation
   followed by a refill, all backed by `MemoryCache`.
-- `drivers`: the same ORM workloads on native SQLite, and on PostgreSQL and
-  MySQL when `DATABASE_URL` and `MYSQL_URL` are set.
+- `drivers`: the same ORM workloads on native SQLite, and on PostgreSQL,
+  MySQL and MongoDB when `DATABASE_URL`, `MYSQL_URL` and `MONGODB_URL`
+  are set.
+- `mongo`: MongoDB reads and inserts through the ORM, the raw driver and
+  a hand-rolled `OP_MSG` floor (needs `MONGODB_URL`).
+- `validation`: parsing a nested model with field rules (valid input and
+  20 rule errors) and dumping it to a value tree or JSON bytes, with
+  `serde_json` as the floor. Uses only 0.1-era API, so it runs on both
+  releases.
+- `formats`: MessagePack versus JSON bodies through `Dump`, and
+  `exclude_unset` dumps of a model with a `fields_set` tracker.
+- `migrations`: project state from ten models, the autodetector, DDL per
+  backend, migration graph build and applying the initial migration to
+  in-memory SQLite.
+- `orm_features`: `prefetch_related` (reverse foreign key, many-to-many,
+  multi-hop) next to the N+1 loop it replaces, `select_related`, `ROWS`
+  and `RANGE` window frames and `ArrayAgg` on every backend whose URL is
+  set (SQLite always), plus window compilation per dialect.
+
+## Comparing releases
+
+Run the benches in a worktree of the previous tag and on the candidate,
+then compare the two `target/criterion` trees:
+
+```bash
+git worktree add ../base v0.1.0
+# copy portable benches (validation, migrations, drivers) into ../base,
+# swapping in that release's backend types, then in each tree:
+cargo bench -p siderite-bench -- --warm-up-time 2 --measurement-time 4
+python3 scripts/bench_compare.py ../base/target/criterion target/criterion
+```
+
+A change is flagged only when it exceeds `--threshold` percent (10 by
+default) and the confidence intervals do not overlap; the script exits
+non-zero when anything regressed. Re-run flagged ids with a longer
+`--measurement-time` before trusting them.
 
 ## Results
 

@@ -3968,6 +3968,7 @@ dependencies = [
  "serde",
  "serde_json",
  "siderite-backends",
+ "siderite-migrations",
  "siderite-web",
  "tokio",
  "tower",

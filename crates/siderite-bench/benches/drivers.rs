@@ -11,13 +11,15 @@
 //! - `transaction`: a transaction holding one `create`.
 //!
 //! SQLite always runs (a temporary WAL file database). MySQL runs when
-//! `MYSQL_URL` is set and PostgreSQL when `DATABASE_URL` is set, as for the
-//! live test suites (see `docker-compose.yml`).
+//! `MYSQL_URL` is set, PostgreSQL when `DATABASE_URL` is set and MongoDB
+//! (the dropped `siderite_bench_drivers` database) when `MONGODB_URL` is
+//! set, as for the live test suites (see `docker-compose.yml`).
 #![allow(clippy::unwrap_used, missing_docs)]
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use siderite::orm::Db;
 use siderite::prelude::*;
+use siderite_backends::mongodb::MongoBackend;
 use siderite_backends::mysql::native::NativeMySqlBackend;
 use siderite_backends::postgres::native::NativePgBackend;
 use siderite_backends::sqlite::native::NativeSqliteBackend;
@@ -151,12 +153,32 @@ async fn postgres_targets() -> Vec<Target> {
     }]
 }
 
+/// MongoDB database the Mongo target works in.
+const MONGO_DB: &str = "siderite_bench_drivers";
+
+/// MongoDB when `MONGODB_URL` is set, seeded through the ORM.
+async fn mongo_targets() -> Vec<Target> {
+    let Ok(url) = std::env::var("MONGODB_URL") else {
+        return Vec::new();
+    };
+    let client = mongodb::Client::with_uri_str(&url).await.unwrap();
+    client.database(MONGO_DB).drop().await.unwrap();
+    let db = Db::new(MongoBackend::connect(&url, MONGO_DB).await.unwrap());
+    let rows = (1..=SEED_ROWS).map(widget).collect();
+    Widget::objects(&db).bulk_create(rows).await.unwrap();
+    vec![Target {
+        name: "mongodb/driver",
+        db,
+    }]
+}
+
 /// Every reachable backend, checked to answer the lookup identically.
 fn targets(runtime: &Runtime) -> Vec<Target> {
     let targets = runtime.block_on(async {
         let mut all = sqlite_targets().await;
         all.extend(mysql_targets().await);
         all.extend(postgres_targets().await);
+        all.extend(mongo_targets().await);
         all
     });
     for target in &targets {
