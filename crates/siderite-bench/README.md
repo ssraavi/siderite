@@ -69,6 +69,80 @@ non-zero when anything regressed. Re-run flagged ids with a longer
 
 ## Results
 
+### 0.2.0, Linux container (2026-12-09)
+
+Measured on master at 0.2.0 on a 4 vCPU Intel Xeon @ 2.30 GHz Linux container, Rust 1.100.1, PostgreSQL 17.12, MySQL 8.4.13 and MongoDB 8 in local Docker containers, Criterion 0.8,
+`--warm-up-time 2 --measurement-time 4`. Values are mean point estimates
+per iteration. The live-database groups (`drivers`, `mongo`,
+`orm_features`) and the comparison with 0.1.0 are in the
+[0.2.0 release report](../../benchmarks/evidence/release-0.2.0-20261209/README.md).
+
+- No Siderite regression against 0.1.0 on any Criterion benchmark. The
+  one persistent flag, plain `serde_json::to_vec` (+15 %), has no
+  Siderite code in the loop and follows the serde / serde_json bump.
+- Faster than 0.1.0: native SQLite `get_by_pk` and `fetch_100` about
+  96 %, PostgreSQL and MySQL `fetch_100` about 46 %, routing about 48 %,
+  MongoDB `insert_one` and `transaction` about 50 %, applying an initial
+  migration 33 %, validated JSON extraction 26 %.
+- `prefetch_related` replaces a 101-query N+1 loop at 3.5x (SQLite),
+  13x (PostgreSQL, MySQL) and 30x (MongoDB) less time.
+- CLI startup is unchanged (1.76 ms for `--version`); the release binary
+  grew 3.6 %.
+- Known hotspots: `select_related` on MongoDB (22 ms per 100 rows) and
+  the streaming `exclude_none` dump (6x the default dump).
+
+| Benchmark | Mean |
+|---|---|
+| `extract/axum/json_respond` | 1.34 µs |
+| `extract/siderite/json_validate_respond` | 2.68 µs |
+| `formats/patch/json_default` | 108.2 ns |
+| `formats/patch/json_exclude_unset` | 189.7 ns |
+| `formats/patch/msgpack_exclude_unset` | 222.3 ns |
+| `formats/patch/parse_tracking_set` | 693.8 ns |
+| `formats/report_100/json` | 9.46 µs |
+| `formats/report_100/msgpack` | 4.98 µs |
+| `migrations/apply_initial_10/sqlite_memory` | 2.42 ms |
+| `migrations/autodetect/add_field` | 15.57 µs |
+| `migrations/autodetect/initial_10` | 8.88 µs |
+| `migrations/connect/sqlite_memory` | 71.61 µs |
+| `migrations/ddl_initial_10/mysql` | 27.98 µs |
+| `migrations/ddl_initial_10/postgres` | 25.22 µs |
+| `migrations/ddl_initial_10/sqlite` | 24.49 µs |
+| `migrations/graph_build` | 28.69 µs |
+| `migrations/state/from_metas_10` | 5.88 µs |
+| `orm/compile/postgres` | 361.3 ns |
+| `orm/compile/sqlite` | 323.5 ns |
+| `orm/decode_100_rows/borrowed` | 11.42 µs |
+| `orm/decode_100_rows/moved` | 5.61 µs |
+| `orm/decode_100_rows/planned` | 7.90 µs |
+| `orm/get_by_pk/build_compile` | 668.6 ns |
+| `orm/get_by_pk/rusqlite` | 336.0 ns |
+| `orm/get_by_pk/siderite` | 2.03 µs |
+| `orm/queryset_build` | 911.4 ns |
+| `orm/sqlite_fetch_100_rows` | 19.94 µs |
+| `response_serialization/axum/response` | 221.0 ns |
+| `response_serialization/serde_json/to_vec` | 70.1 ns |
+| `response_serialization/siderite/dump` | 174.4 ns |
+| `response_serialization/siderite/value_tree_reference` | 647.1 ns |
+| `route_cache/hit` | 2.81 µs |
+| `route_cache/refresh_fill` | 3.95 µs |
+| `route_cache/write_then_fill` | 3.27 µs |
+| `routing/axum/path_param` | 537.8 ns |
+| `routing/axum/static` | 420.9 ns |
+| `routing/siderite/path_param` | 846.2 ns |
+| `routing/siderite/static` | 692.6 ns |
+| `serialization/dump_value/default` | 5.02 µs |
+| `serialization/dump_value/exclude_none` | 5.55 µs |
+| `serialization/json_bytes/default` | 1.00 µs |
+| `serialization/json_bytes/exclude_none` | 7.25 µs |
+| `serialization/json_bytes/serde_floor` | 1.01 µs |
+| `validation/parse_json/valid` | 12.09 µs |
+| `validation/parse_value/invalid_20_errors` | 7.86 µs |
+| `validation/parse_value/valid` | 8.44 µs |
+| `validation/serde_json/from_str_floor` | 1.81 µs |
+
+### Apple M2 (2026-12-07)
+
 Measured on 2026-12-07 on an Apple M2 (arm64, macOS 26.6.2) with
 Rust 1.100.1 and Criterion 0.8.2. Values are median point estimates per
 iteration. The workspace release profile uses fat LTO and one codegen unit.

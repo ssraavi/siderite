@@ -204,6 +204,8 @@ Unsupported features fail with a `BackendCapabilityError` before any I/O; see th
 
 In-process Criterion benches (`cargo bench -p siderite-bench`) compare routing, extraction and the ORM against raw axum/serde; medians are in [`crates/siderite-bench/README.md`](crates/siderite-bench/README.md).
 
+The [0.2.0 release check](benchmarks/evidence/release-0.2.0-20261209/README.md) found no regression against 0.1.0 and measured native SQLite reads about 96 % faster, PostgreSQL and MySQL fetches about 46 % faster and routing about 48 % faster (4 vCPU Linux container; Criterion and HTTP tables in the report).
+
 End-to-end throughput versus FastAPI (ApacheBench, same machine, median of 3 runs, 0 failures; automated suite in [`benchmarks/`](benchmarks/), see [benchmarks](https://ssraavi.github.io/siderite/contributing/benchmarks/) for methodology):
 
 | Test | Siderite | FastAPI |
@@ -215,7 +217,18 @@ End-to-end throughput versus FastAPI (ApacheBench, same machine, median of 3 run
 | Todo list 20 (MySQL) | 9,396 req/s | 5,147 req/s |
 | Todo list 20 (MongoDB) | 11,214 req/s | 3,717 req/s |
 
-DB writes are DB-bound and land near parity; reads favor siderite. Numbers are machine-specific snapshots, not guarantees.
+The same rows at 0.2.0 on a 4 vCPU Linux container (2026-12-09, 3 paired runs, diagnostic):
+
+| Test | Siderite | FastAPI |
+|---|---|---|
+| `GET /` (`hello_world`) | 35,491 req/s | 7,203 req/s |
+| `POST /echo` (JSON) | 32,546 req/s | 5,975 req/s |
+| Todo list 20 (SQLite) | 21,870 req/s | 694 req/s |
+| Todo list 20 (PostgreSQL) | 13,694 req/s | 3,058 req/s |
+| Todo list 20 (MySQL) | 12,800 req/s | 2,806 req/s |
+| Todo list 20 (MongoDB, native) | 11,708 req/s | 1,022 req/s |
+
+Compare rows only within one table. DB writes are DB-bound; reads favor siderite. Numbers are machine-specific snapshots, not guarantees.
 
 ## Security defaults
 

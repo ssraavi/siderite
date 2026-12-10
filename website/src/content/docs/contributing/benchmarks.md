@@ -11,8 +11,9 @@ measures and the latest snapshot with the machine they were taken on.
 cargo bench -p siderite-bench -- --warm-up-time 1 --measurement-time 2
 ```
 
-Run a single group by name, for example `cargo bench -p siderite-bench -- routing`.
-The groups are `routing`, `extract`, `orm`, and `drivers`. Criterion writes HTML
+Run a single target, for example `cargo bench -p siderite-bench --bench routing`.
+The targets are `routing`, `extract`, `orm`, `cache`, `drivers`, `mongo`,
+`validation`, `formats`, `migrations`, and `orm_features`. Criterion writes HTML
 reports with SVG charts to `target/criterion/report/index.html`.
 
 Numbers are machine-specific. Compare runs only on the same machine, and
@@ -23,7 +24,66 @@ treat the README’s table as a snapshot, not a guarantee.
 | `routing` | dispatch through siderite’s `RouterService` versus a raw axum `Router` |
 | `extract` | validating `Json<T>` versus raw `axum::Json`; `Dump` versus `serde_json::to_vec` |
 | `orm` | QuerySet → QueryPlan, SQL compilation (SQLite and PostgreSQL), fetching 100 SQLite rows on `NativeSqliteBackend`, primary-key lookup (`get_by_pk`) versus synchronous `rusqlite`, and model decoding without a driver (`borrowed`, `moved`, `planned`) |
-| `drivers` | the same ORM workloads on `NativeSqliteBackend`, plus `NativePgBackend` and `NativeMySqlBackend` when `DATABASE_URL` and `MYSQL_URL` are set |
+| `drivers` | the same ORM workloads on `NativeSqliteBackend`, plus `NativePgBackend`, `NativeMySqlBackend` and `MongoBackend` when `DATABASE_URL`, `MYSQL_URL` and `MONGODB_URL` are set |
+| `cache` | route cache hits, refreshes and write invalidation on `MemoryCache` |
+| `mongo` | MongoDB reads and inserts through the ORM, the raw driver and a hand-rolled `OP_MSG` floor |
+| `validation` | parsing a nested model with field rules (valid and 20 errors) and dumping it to a value tree or JSON bytes |
+| `formats` | MessagePack versus JSON bodies, and `exclude_unset` dumps with a `fields_set` tracker |
+| `migrations` | project state from ten models, the autodetector, DDL per backend, graph build, applying the initial migration to SQLite |
+| `orm_features` | `prefetch_related` (reverse FK, many-to-many, multi-hop) next to the N+1 loop, `select_related`, window frames and `ArrayAgg` on every reachable backend |
+
+## Comparing releases
+
+Run the benches in a worktree of the previous tag and on the candidate, then
+diff the two Criterion trees:
+
+```bash
+python3 scripts/bench_compare.py ../base/target/criterion target/criterion
+```
+
+A change is flagged when it exceeds `--threshold` percent (10 by default) and
+the confidence intervals do not overlap; the script exits non-zero on a
+regression. Re-run flagged ids with a longer `--measurement-time` first.
+
+## 0.2.0 release check (2026-12-09)
+
+Master at 0.2.0 against the `v0.1.0` tag on a 4 vCPU Intel Xeon @ 2.30 GHz Linux container, Rust 1.100.1, PostgreSQL 17.12, MySQL 8.4.13 and MongoDB 8 in local Docker containers. Full tables
+are in the [0.2.0 release report](https://github.com/ssraavi/siderite/blob/master/benchmarks/evidence/release-0.2.0-20261209/README.md).
+
+- No Siderite regression against 0.1.0 on any Criterion benchmark. The
+  one persistent flag, plain `serde_json::to_vec` (+15 %), has no
+  Siderite code in the loop and follows the serde / serde_json bump.
+- Faster than 0.1.0: native SQLite `get_by_pk` and `fetch_100` about
+  96 %, PostgreSQL and MySQL `fetch_100` about 46 %, routing about 48 %,
+  MongoDB `insert_one` and `transaction` about 50 %, applying an initial
+  migration 33 %, validated JSON extraction 26 %.
+- `prefetch_related` replaces a 101-query N+1 loop at 3.5x (SQLite),
+  13x (PostgreSQL, MySQL) and 30x (MongoDB) less time.
+- CLI startup is unchanged (1.76 ms for `--version`); the release binary
+  grew 3.6 %.
+- Known hotspots: `select_related` on MongoDB (22 ms per 100 rows) and
+  the streaming `exclude_none` dump (6x the default dump).
+
+HTTP versus FastAPI on the same machine (3 paired runs of at least 5 s;
+SQLite with `--fast`; diagnostic, not a published claim):
+
+| DB / route | Test | Siderite (req/s) | FastAPI (req/s) | Speedup | Latency p99 (S / F) |
+|---|---|---|---|---|---|
+| plain | `GET /` | 35,491 | 7,203 | 4.93x | 5.2 ms / 27.5 ms |
+| plain | `GET /hello/world` | 35,568 | 6,131 | 5.80x | 5.2 ms / 28.6 ms |
+| plain | `POST /echo` | 32,546 | 5,975 | 5.45x | 3.0 ms / 15.2 ms |
+| SQLite (native, smoke) | list 20 | 21,870 | 694 | 31.5x | 1.4 ms / 85.6 ms |
+| SQLite (native, smoke) | get one | 21,703 | 1,970 | 11.0x | 1.5 ms / 18.6 ms |
+| SQLite (native, smoke) | insert | 1,466 | 808 | 1.81x | 12.7 ms / 184.6 ms |
+| PostgreSQL 17 | list 20 | 13,694 | 3,058 | 4.48x | 6.8 ms / 33.3 ms |
+| PostgreSQL 17 | get one | 15,097 | 3,151 | 4.79x | 6.5 ms / 31.5 ms |
+| PostgreSQL 17 | insert | 11,231 | 2,378 | 4.72x | 4.1 ms / 15.0 ms |
+| MySQL 8.4 | list 20 | 12,800 | 2,806 | 4.56x | 8.0 ms / 32.3 ms |
+| MySQL 8.4 | get one | 13,003 | 3,576 | 3.64x | 8.6 ms / 28.0 ms |
+| MySQL 8.4 | insert | 6,649 | 3,510 | 1.89x | 6.1 ms / 10.9 ms |
+| MongoDB 8 (native) | list 20 | 11,708 | 1,022 | 11.5x | 8.3 ms / 71.2 ms |
+| MongoDB 8 (native) | get one | 13,574 | 1,052 | 12.9x | 7.7 ms / 69.3 ms |
+| MongoDB 8 (native) | insert | 6,083 | 1,032 | 5.89x | 8.4 ms / 34.4 ms |
 
 ## HTTP benchmarks versus FastAPI
 
