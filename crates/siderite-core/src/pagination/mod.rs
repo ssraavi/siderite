@@ -19,6 +19,7 @@ pub use cursor::{CursorPage, CursorParams};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Number, Value, json};
+#[cfg(feature = "orm")]
 use siderite_orm::{Model, OrmError, QuerySet};
 use siderite_validation::dump::DumpSerialize;
 use siderite_validation::model::{Constraint, check};
@@ -27,6 +28,7 @@ use siderite_validation::{SchemaObject, SchemaRegistry};
 use siderite_validation::{Validate, ValidationContext};
 
 /// The result of [`PageParams::fetch`].
+#[cfg(feature = "orm")]
 pub type Fetched<M> = Result<Page<M>, OrmError>;
 
 /// `?page=N&per_page=M`: a 1-based page and a page size from 1 to `MAX`,
@@ -64,6 +66,7 @@ impl<const MAX: u64, const DEFAULT: u64> PageParams<MAX, DEFAULT> {
         self.per_page.unwrap_or(DEFAULT)
     }
 
+    #[cfg(feature = "orm")]
     /// Fetch this page of `queryset` (one count, one fetch).
     ///
     /// # Errors
@@ -171,6 +174,7 @@ impl<T> Page<T> {
     }
 }
 
+#[cfg(feature = "orm")]
 impl<M> From<siderite_orm::Page<M>> for Page<M> {
     fn from(page: siderite_orm::Page<M>) -> Self {
         let total_pages = page.total_pages();

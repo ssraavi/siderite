@@ -8,6 +8,7 @@ use crate::error::FieldError;
 use crate::fields_set::FieldsSet;
 use crate::rules;
 use crate::validate::{Validate, json_type};
+#[cfg(feature = "regex")]
 use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde_json::{Number, Value};
@@ -115,10 +116,12 @@ pub enum Constraint<'a> {
     /// Maximum length.
     MaxLength(usize),
     /// Regex the whole string must match (`None` = pattern failed to compile).
+    #[cfg(feature = "regex")]
     Pattern(Option<&'a Regex>),
     /// Email format.
     Email,
-    /// Absolute URL, as accepted by [`crate::types::Url`].
+    /// Absolute URL, as accepted by `crate::types::Url`.
+    #[cfg(feature = "url")]
     Url,
     /// `> n`.
     Gt(&'a Number),
@@ -168,12 +171,15 @@ pub fn check(value: &Value, constraint: Constraint<'_>, ctx: &mut ValidationCont
             )),
             _ => Ok(()),
         },
+        #[cfg(feature = "regex")]
         (Constraint::Pattern(Some(re)), Value::String(s)) => rules::pattern(s, re),
+        #[cfg(feature = "regex")]
         (Constraint::Pattern(None), _) => Err(FieldError::new(
             "pattern_invalid",
             "the field pattern is not a valid regex",
         )),
         (Constraint::Email, Value::String(s)) => rules::email(s),
+        #[cfg(feature = "url")]
         (Constraint::Url, Value::String(s)) => rules::parse_url(s).map(drop),
         (c, Value::Number(n)) => {
             let bound =

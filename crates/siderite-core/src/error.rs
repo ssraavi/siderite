@@ -5,6 +5,7 @@ use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use serde::Serialize;
 use serde_json::Value;
 use siderite_openapi::{Operation, Schema, SchemaObject, SchemaRegistry};
+#[cfg(feature = "orm")]
 use siderite_orm::{BackendError, OrmError, QueryError};
 use std::fmt::Display;
 use thiserror::Error;
@@ -220,6 +221,7 @@ impl Schema for ProblemSchema {
     }
 }
 
+#[cfg(feature = "orm")]
 impl From<OrmError> for ApiError {
     fn from(err: OrmError) -> Self {
         match err {
@@ -322,6 +324,7 @@ impl From<BodyError> for ApiError {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "orm")]
     #[test]
     fn orm_errors_map_to_http_statuses() {
         let conflict = ApiError::from(OrmError::Backend(BackendError::Constraint(

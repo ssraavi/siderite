@@ -330,6 +330,7 @@ fn features() -> Vec<String> {
     let all = [
         ("mysql", cfg!(feature = "mysql")),
         ("postgres", cfg!(feature = "postgres")),
+        ("sqlite", cfg!(feature = "sqlite")),
     ];
     all.iter()
         .filter(|(_, on)| *on)

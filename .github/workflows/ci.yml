@@ -290,6 +290,56 @@ jobs:
           cargo test -p siderite-cli --lib --features mcp --locked
           process::windows
 
+  # Every optional feature of the gated crates compiles on its own, and
+  # the CLI's tests pass with only the runtime commands built.
+  feature-gates:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-hack
+      - run: >-
+          cargo hack check --each-feature --no-dev-deps
+          -p siderite-cli -p siderite-migrations -p siderite-backends
+          -p siderite-web -p siderite-core -p siderite-validation
+          -p siderite-config
+      - run: >-
+          cargo test -p siderite-cli --lib --locked
+          --no-default-features --features runtime
+      # Apps built without the defaults: tests that need a feature say
+      # so in `required-features` and are skipped here.
+      - run: >-
+          cargo test --locked --no-default-features
+          -p siderite-core -p siderite-web
+
+  # Stripped release sizes of the example apps, built standalone with the
+  # profile `siderite new` writes, against benchmarks/size-baseline.json.
+  # Lower the baseline (scripts/size_report.py update) when a change
+  # shrinks an app by more than the tolerance.
+  binary-size:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - run: scripts/size-report.sh -o target/size-report.json
+      - run: >-
+          python3 scripts/size_report.py check target/size-report.json
+          benchmarks/size-baseline.json --tolerance 5 --strict
+
   msrv:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -337,6 +387,9 @@ jobs:
       - name: Release tooling tests
         working-directory: scripts
         run: python -m unittest discover -p 'test_release_*.py'
+      - name: Size report tests
+        working-directory: scripts
+        run: python -m unittest test_size_report
 
   # The single check for branch protection: it fails if any job failed or
   # was cancelled, and passes when the rest succeeded or were not needed.
@@ -350,6 +403,8 @@ jobs:
       - test
       - journey
       - windows-process
+      - binary-size
+      - feature-gates
       - msrv
       - deny
       - python

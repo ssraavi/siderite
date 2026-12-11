@@ -247,6 +247,11 @@ fn misconfiguration_is_an_error_not_a_panic() {
         TestClient::try_new(docs),
         Err(ServerError::Configuration(_))
     ));
+}
+
+#[cfg(feature = "static-files")]
+#[test]
+fn static_mounts_need_a_leading_slash() {
     let assets = App::new().static_files("assets", std::env::temp_dir());
     assert!(matches!(
         TestClient::try_new(assets),

@@ -2,6 +2,74 @@
 
 ## [Unreleased]
 
+### Changed (breaking)
+- **Framework features:** `siderite-web` compiles in only what an app
+  enables. Defaults: `http2`, `openapi`, `orm`, `regex`, `url`. Opt-in:
+  `ws`, `forms`, `multipart`, `compression` (`compression-gzip`,
+  `compression-br`), `static-files`, `cache` and `json-logs` (was always
+  on). `#[derive(Model)]`, `#[ws]`, `#[field(pattern)]` and
+  `#[field(url)]` fail to compile with a message naming the missing
+  feature. Without `openapi` no docs routes are served (`App::openapi`
+  and `openapi export` still work); without `orm` there is no
+  `siderite::orm`, `query!`, `App::database` or `Page::fetch`.
+  `siderite-core`, `siderite-validation` and `siderite-config` carry the
+  same features. The workspace's axum and tower-http dependencies are
+  minimal (no `form`, `multipart`, `ws`, `fs`, compression). See
+  "Upgrading to 0.3" and the new "Feature flags" reference.
+- **CLI:** `migrate`, `rollback` and `showmigrations` moved from
+  `runtime` to a new `siderite-cli` feature `migrate`, which every engine
+  feature (`sqlite`, `postgres`, `mysql`, `mongodb`), `dev` and `ai`
+  turn on. An app without a database leaves the migration runner out,
+  and its `check` skips the migration graph. Hello world: 3.22 MiB ->
+  2.33 MiB stripped.
+- **CLI:** `AppCli` commands are split into `siderite-cli` features:
+  `runtime` (run, check, routes),
+  `dev` (makemigrations, squashmigrations, inspectmigrations, openapi
+  export, dbshell, seed) and `ai`. The default keeps all three for 0.3;
+  `siderite new` writes `default-features = false` with `runtime` plus a
+  `dev` app feature that the `siderite` tool enables for every `cargo
+  run`. A compiled-out command names the feature to enable.
+  `siderite-migrations` gates the autodetector, squashing and
+  `make_migrations` behind a new default `autodetect` feature. Hello
+  world: 4.34 MiB -> 3.22 MiB stripped.
+- **Backends:** SQLite is opt-in. `siderite-backends` has no default
+  feature (was `sqlite-native`) and `siderite-cli` no longer forces it;
+  enable `siderite-cli`'s new `sqlite` feature in apps that use SQLite.
+  A `sqlite:` URL in a build without it is a clear error naming the
+  feature. Hello world drops from 6.67 MiB to 4.34 MiB stripped. See
+  "Upgrading to 0.3".
+- **CLI:** `makemigrations` and `squashmigrations` run without a
+  database handle (`siderite_migrations::cli::run_offline`);
+  `connect::scratch_db` needs the `sqlite` feature. `cargo install
+  siderite-cli` needs `--features sqlite` for SQLite (release binaries
+  include it).
+
+### Added
+- **CLI:** `siderite new` writes `siderite-web` with
+  `default-features = false` and the features the templates use
+  (`http2`, `openapi`, and `orm` with a database); `--database none`
+  disables the facade's `orm` feature and omits the engine, the migration
+  runner, `migrations/` and the `[databases]` settings. Template version 4.
+- **CLI:** `siderite check` (through the tool) and `siderite doctor` warn
+  with `features.W001` when the code uses a `siderite-web` feature the
+  manifest leaves off (`#[ws]`, `Form`, `Compression`, `#[derive(Model)]`,
+  `log.json = true`, ...), naming the feature to add.
+- **Docs:** "Binary size" guide: measured sizes per step, trimming
+  features, static musl builds (`static-pie`, scratch images, allocator
+  note) and `cargo bloat`.
+- **Docs:** "Feature flags" reference: every `siderite-web`,
+  `siderite-cli` and lower-level crate feature, its default and what it
+  pulls in.
+- **CLI:** `siderite new` writes a size-optimised `[profile.release]`
+  (`lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`); unwinding
+  stays on. `siderite doctor` warns with `doctor.W007` when an existing
+  app's root `Cargo.toml` lacks it, and prints the table to add.
+- **Docs:** "Deploying and release builds" guide: the profile, opt-in
+  `opt-level = "z"` and `panic = "abort"`, and their trade-offs.
+- **CI:** `scripts/size-report.sh` measures the example apps' release
+  binaries as a user's app builds them; a CI job fails when a stripped
+  size grows more than 5% over `benchmarks/size-baseline.json`.
+
 ## [0.2.1] - 2026-12-10
 
 Documentation, tooling and one additive validation feature; no breaking

@@ -225,6 +225,7 @@ async fn global_dependency_short_circuits_including_mounts() {
         client.get("/missing").await.unwrap().status,
         StatusCode::NOT_FOUND
     );
+    #[cfg(feature = "openapi")]
     assert_eq!(
         client.get("/openapi.json").await.unwrap().status,
         StatusCode::OK

@@ -17,8 +17,16 @@ chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-regex.workspace = true
+regex = { workspace = true, optional = true }
 serde_path_to_error.workspace = true
-url.workspace = true
+url = { workspace = true, optional = true }
 uuid.workspace = true
 rust_decimal.workspace = true
+
+[features]
+default = ["regex", "url"]
+# `#[field(pattern = ...)]` and `rules::pattern` (the regex crate).
+regex = ["dep:regex"]
+# `Url`, `HttpUrl`, `#[field(url)]` and `rules::url` (the url crate,
+# with idna and its Unicode tables).
+url = ["dep:url"]

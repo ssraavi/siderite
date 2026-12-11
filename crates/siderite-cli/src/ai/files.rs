@@ -19,8 +19,6 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 /// At most this many files per context.
 const MAX_FILES: usize = 200;
 /// Directories skipped when git is not available.
-const SKIPPED_DIRS: &[&str] = &["target", "node_modules"];
-
 /// A file to include.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Included {
@@ -84,7 +82,7 @@ pub(crate) fn collect(root: &Path, requested: &[PathBuf]) -> Collected {
                 out.refused.push(refuse("ignored by git"));
             }
             Some(found) => files.extend(found),
-            None => files.extend(walk(&path)),
+            None => files.extend(crate::fsio::walk(&path)),
         }
     }
     files.sort();
@@ -166,33 +164,4 @@ fn listed(root: &Path, path: &Path) -> Option<Vec<PathBuf>> {
         .filter(|f| std::fs::symlink_metadata(f).is_ok_and(|m| !m.is_dir()))
         .collect();
     Some(files)
-}
-
-/// Every file under `path` (or `path` itself), skipping hidden and build
-/// directories. Symbolic links are listed, never followed.
-fn walk(path: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut stack = vec![path.to_path_buf()];
-    while let Some(next) = stack.pop() {
-        let Ok(meta) = std::fs::symlink_metadata(&next) else {
-            continue;
-        };
-        if !meta.is_dir() {
-            found.push(next);
-            continue;
-        }
-        let Ok(listing) = std::fs::read_dir(&next) else {
-            continue;
-        };
-        for item in listing.flatten() {
-            let name = item.file_name().to_string_lossy().into_owned();
-            let is_dir = item.file_type().is_ok_and(|t| t.is_dir());
-            let skip = name.starts_with('.') && is_dir;
-            if skip || SKIPPED_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            stack.push(item.path());
-        }
-    }
-    found
 }

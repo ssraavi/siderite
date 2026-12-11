@@ -2,7 +2,8 @@
 //!
 //! * [`state`] — serializable snapshots built from [`siderite_orm::ModelMeta`].
 //! * [`operation`] — `CreateModel`, `AddField`, `RunSQL`, …
-//! * [`autodetector`] — deterministic [`autodetector::diff`].
+//! * `autodetector` — deterministic `autodetector::diff` (feature
+//!   `autodetect`, on by default, with `squash` and `makemigrations`).
 //! * [`schema_editor`] — PostgreSQL / SQLite / MySQL DDL.
 //! * [`loader`] / [`migration`] — JSON files, dependency graph, checksums.
 //! * [`executor::Migrator`] — history table, migrate / rollback / dry-run.
@@ -13,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "autodetect")]
 pub mod autodetector;
 pub mod cli;
 pub mod error;
@@ -23,11 +25,15 @@ pub mod migration;
 pub mod operation;
 pub mod registry;
 pub mod schema_editor;
+#[cfg(feature = "autodetect")]
 pub mod squash;
 pub mod state;
 
+#[cfg(feature = "autodetect")]
 pub use autodetector::{RenameHints, diff, diff_with};
-pub use cli::{ExitCode, make_migrations, run};
+#[cfg(feature = "autodetect")]
+pub use cli::make_migrations;
+pub use cli::{ExitCode, run};
 pub use error::MigrationError;
 pub use executor::LockHolder;
 pub use executor::{

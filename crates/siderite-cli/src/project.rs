@@ -215,6 +215,7 @@ pub(crate) fn cargo_command(
         command.arg("--bin").arg(bin);
     }
     if cargo_cmd == "run" {
+        command.args(crate::manifest::dev_feature_args(package_dir));
         command.arg("--").args(args);
     } else {
         command.args(args);

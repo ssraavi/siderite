@@ -426,6 +426,21 @@ pub(crate) const CATALOG: &[Explanation] = &[
         DOCTOR,
     ),
     entry(
+        "doctor.W007",
+        "Release profile not size-optimised",
+        [
+            "The workspace root `Cargo.toml` lacks part of the release \
+             profile `siderite new` writes (`lto = \"fat\"`, \
+             `codegen-units = 1`, `strip = \"symbols\"`), so release \
+             binaries are several megabytes larger than needed.",
+            "Add the `[profile.release]` table doctor prints. Unwinding \
+             stays on; `opt-level = \"z\"` and `panic = \"abort\"` are \
+             optional (see the Deploying guide).",
+        ],
+        "siderite doctor",
+        DOCTOR,
+    ),
+    entry(
         "explain.E001",
         "Unknown diagnostic code",
         [
@@ -436,6 +451,20 @@ pub(crate) const CATALOG: &[Explanation] = &[
         ],
         "siderite explain --list",
         "guides/production/cli#explain",
+    ),
+    entry(
+        "features.W001",
+        "Code uses a disabled siderite-web feature",
+        [
+            "The app's source (or `log.json = true` in siderite.toml) \
+             uses something a `siderite-web` feature provides, but the \
+             app's `Cargo.toml` leaves that feature off, so the build \
+             fails or the setting is rejected.",
+            "Add the named feature to the `features` of `siderite-web` \
+             in Cargo.toml, or remove the use.",
+        ],
+        "siderite check",
+        "reference/features",
     ),
     entry(
         "migrations.E001",

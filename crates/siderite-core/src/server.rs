@@ -14,6 +14,7 @@ use crate::service::{Ready, RootRouter};
 use crate::{App, ServerError};
 use axum::extract::ConnectInfo;
 use hyper_util::rt::TokioIo;
+#[cfg(feature = "http2")]
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::service::TowerToHyperService;
 use std::convert::Infallible;
@@ -152,7 +153,12 @@ where
     F: Future<Output = ()> + Send,
 {
     let _guard = AbortOnDrop(owners.clone());
+    // HTTP/2 stream tasks and their per-connection limit.
+    #[cfg(feature = "http2")]
     let streams = &owners.streams;
+    // HTTP/1.1 runs no stream tasks, so the stream limit does not apply.
+    #[cfg(not(feature = "http2"))]
+    let _ = limits;
     let (draining, receiver) = watch::channel(false);
     let workers = &owners.connections;
     let root: RootRouter = router.into();
@@ -186,16 +192,26 @@ where
                     root: root.clone(),
                     peer: ConnectInfo(peer),
                 };
+                #[cfg(feature = "http2")]
                 let executor = streams.handle();
                 let mut stopping = receiver.clone();
                 workers.handle().spawn(permit, async move {
-                    let mut builder = Builder::new(executor);
-                    builder.http2()
-                        .max_concurrent_streams(limits.max_http2_streams);
                     let io = TokioIo::new(socket);
                     let service = TowerToHyperService::new(per_connection);
+                    // HTTP/1.1 and HTTP/2, chosen per connection.
+                    #[cfg(feature = "http2")]
+                    let mut builder = Builder::new(executor);
+                    #[cfg(feature = "http2")]
+                    builder.http2()
+                        .max_concurrent_streams(limits.max_http2_streams);
+                    #[cfg(feature = "http2")]
                     let connection = builder
                         .serve_connection_with_upgrades(io, service);
+                    // HTTP/1.1 only.
+                    #[cfg(not(feature = "http2"))]
+                    let connection = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(io, service)
+                        .with_upgrades();
                     tokio::pin!(connection);
                     let result = tokio::select! {
                         result = &mut connection => result,

@@ -10,11 +10,16 @@ workspace = true
 
 [dependencies]
 siderite-web.workspace = true
-siderite-cli = { workspace = true, features = ["postgres"] }
-siderite-migrations.workspace = true
+siderite-cli = { workspace = true, features = ["runtime", "postgres", "sqlite"] }
+siderite-migrations = { workspace = true, features = ["autodetect"] }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+# Development commands (makemigrations, seed, ai, ...): the `siderite`
+# tool enables this for them; release builds leave it off.
+[features]
+dev = ["siderite-cli/dev", "siderite-cli/ai"]
 
 [dev-dependencies]
 siderite-testkit.workspace = true

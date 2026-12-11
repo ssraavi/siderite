@@ -18,8 +18,8 @@ bench = false
 
 [dev-dependencies]
 axum.workspace = true
-siderite-web = { workspace = true, features = ["msgpack"] }
-siderite-migrations.workspace = true
+siderite-web = { workspace = true, features = ["cache", "msgpack"] }
+siderite-migrations = { workspace = true, features = ["autodetect"] }
 siderite-backends = { workspace = true, features = [
     "sqlite-native", "mysql-native", "postgres-native", "mongodb-native",
 ] }

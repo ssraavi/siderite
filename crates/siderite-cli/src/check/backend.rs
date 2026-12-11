@@ -6,6 +6,7 @@
 use super::{CheckIssue, has_managed_models};
 use crate::connect::backend_kind;
 use crate::settings::{CliSettings, DEFAULT_DATABASE};
+#[cfg(feature = "dev")]
 use siderite_migrations::{MigrationError, ProjectState, diff, schema_editor};
 use siderite_orm::{BackendCapabilities, BackendKind, Feature, ModelMeta};
 
@@ -75,8 +76,16 @@ fn check_relations(
         .collect()
 }
 
+/// Without `dev` (no autodetector) the schema is not rendered.
+#[cfg(not(feature = "dev"))]
+fn check_schema(_: &[&'static ModelMeta], _: BackendKind) -> Vec<CheckIssue> {
+    Vec::new()
+}
+
 /// Render the initial schema for the backend; whatever it cannot express
-/// surfaces as an error before a migration is ever written.
+/// surfaces as an error before a migration is ever written. Needs the
+/// autodetector, so only builds with `dev` check it.
+#[cfg(feature = "dev")]
 fn check_schema(models: &[&'static ModelMeta], kind: BackendKind) -> Vec<CheckIssue> {
     let operations = match diff(&ProjectState::new(), &ProjectState::from_metas(models)) {
         Ok(ops) => ops,
@@ -152,6 +161,7 @@ mod tests {
     }
 
     #[cfg(not(feature = "mongodb"))]
+    #[cfg(feature = "dev")]
     #[test]
     fn mongodb_schema_check_names_the_required_feature() {
         let settings = settings("mongodb://h/db");
@@ -161,6 +171,7 @@ mod tests {
         assert!(issues[0].message.contains("--features mongodb"));
     }
 
+    #[cfg(feature = "dev")]
     #[test]
     fn mysql_rejects_a_unique_text_without_length() {
         let issues = check(&[unique_text()], &settings("mysql://h/db"));

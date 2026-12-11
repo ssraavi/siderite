@@ -6,7 +6,7 @@
 Install the CLI, then use it instead of typing `cargo run -- …`:
 
 ```bash
-cargo install siderite-cli
+cargo install siderite-cli --features sqlite
 siderite new myapp                 # or: siderite new myapp --template api
 cd myapp
 siderite run
@@ -38,13 +38,14 @@ error.
 ## Standalone binary
 
 ```bash
-cargo install siderite-cli --features postgres,mysql
+cargo install siderite-cli --features sqlite,postgres,mysql
 siderite migrate --database-url postgres://app@localhost/app
 siderite showmigrations --migrations-dir db/migrations
 ```
 
-SQLite is always compiled in. PostgreSQL and MySQL are opt-in cargo
-features of `siderite-cli`: `postgres` and `mysql`. The backend is picked by
+Every backend is an opt-in cargo feature of `siderite-cli`: `sqlite`,
+`postgres`, `mysql` and `mongodb` (the release binaries include SQLite,
+PostgreSQL and MySQL). The backend is picked by
 URL scheme (`sqlite:`, `postgres://`, `mysql://`); a URL for a backend that
 was not compiled in is an error. Error messages never contain the URL.
 `squashmigrations` only reads and writes files, so it works without a
@@ -90,13 +91,31 @@ AppCli::new(build_app)
 `configure_db` runs once per connected alias, before registration.
 `database_router` installs a [DatabaseRouter](https://ssraavi.github.io/siderite/guides/data/database-routing/).
 
+### Runtime and development commands
+
+`AppCli`'s commands come from `siderite-cli` features. `runtime` (`run`,
+`check`, `routes`) is always built; `migrate` adds `migrate`, `rollback`
+and `showmigrations` and comes with every engine feature (`sqlite`,
+`postgres`, `mysql`, `mongodb`), so an app without a database leaves the
+migration runner out; `dev` adds `makemigrations`, `squashmigrations`,
+`inspectmigrations`, `openapi export`, `dbshell` and `seed`; `ai` adds the
+`ai` commands. A project from `siderite new` depends on `siderite-cli`
+with `default-features = false, features = ["runtime", ENGINE]` and
+declares `dev = ["siderite-cli/dev", "siderite-cli/ai"]`. The `siderite`
+tool passes `--features dev` to the `cargo run` it starts when the package
+declares that feature, so the commands just work; `siderite build
+--release` leaves it off, and the deployed binary carries only the
+runtime commands. Without `dev`, `check` skips the model-versus-migration
+comparison (`migrations.W001`) and the schema rendering checks; without
+`migrate` it skips the migration graph too.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `run [--addr ADDR]` | Connects every configured SQL database, registers each under its alias, and serves the app. Redis and MongoDB aliases are skipped: register those yourself in the factory |
 | `routes [--json]` | Prints `METHOD PATH operation_id` for every route, mounts included |
-| `check [--json]` | Validates configuration, models, migrations, routes, and the backend. Exits `1` when an error is found |
+| `check [--json]` | Validates configuration, models, migrations, routes, and the backend. Exits `1` when an error is found. Run through the `siderite` tool, it first warns (`features.W001`, on stderr) when the code uses a `siderite-web` feature that `Cargo.toml` leaves off |
 | `dbshell` | Starts the database’s native client |
 | `openapi export [--output PATH] [--force]` | Writes the OpenAPI 3.1 document to stdout or `PATH`; no database, server or migration |
 | `makemigrations [--name SLUG] [--empty] [--dry-run]` | Diffs compiled models against the graph and writes a JSON migration. Never connects to a database |
@@ -729,7 +748,7 @@ The scripts are tested by running them in bash, zsh and fish.
 
 ### `new`
 
-`siderite new NAME [--database sqlite|postgres|mysql] [--template default|api] [--path DIR] [--dry-run]` writes an API crate in `NAME/`, which must not exist or be empty. `--dry-run` prints every file it would create with its full contents (as a diff from nothing) and writes nothing.
+`siderite new NAME [--database sqlite|postgres|mysql|none] [--template default|api] [--path DIR] [--dry-run]` writes an API crate in `NAME/`, which must not exist or be empty. Its `Cargo.toml` turns off the defaults of `siderite-web` and `siderite-cli` and lists what the project uses: `http2` and `openapi`, plus `orm` and the engine (which brings the migration commands) unless `--database none`, which also leaves out `migrations/` and the `[databases]` settings. Add other features (`ws`, `forms`, ...) as the app needs them; see the Feature flags reference. `--dry-run` prints every file it would create with its full contents (as a diff from nothing) and writes nothing.
 
 Templates:
 
@@ -777,6 +796,8 @@ Nothing is installed unless you pass `--install`, which runs only `rustup`: `rus
 | Check | Fails (error) when | Warns when |
 |---|---|---|
 | `project` | | project selection is ambiguous or invalid (`doctor.W005`) |
+| `release-profile` | | the workspace root `Cargo.toml` lacks part of the size-optimised `[profile.release]` that `siderite new` writes (`doctor.W007`); the hint prints the table |
+| `web-features` | | the app's code (or `log.json = true`) uses a `siderite-web` feature that `Cargo.toml` leaves off (`features.W001`, one per feature); the hint names the feature to add |
 | `toolchain.rustc` | `rustc` is missing (`doctor.E001`), older than siderite's `rust-version` (`doctor.E003`) or the project's (`doctor.E004`) | its version cannot be read (`doctor.W006`) |
 | `toolchain.cargo` | `cargo` is missing (`doctor.E002`) | |
 | `toolchain.rustfmt`, `toolchain.clippy` | | the component is not installed (`doctor.W001`, `doctor.W002`) |

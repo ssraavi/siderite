@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use super::checks::release_profile;
 use super::checks::{FRAMEWORK_MSRV, address_check, rustc_check};
 use super::*;
 use crate::fixtures::{ScratchDir, block_on};
@@ -173,7 +174,8 @@ fn database_schemes_and_compiled_backends() {
     assert_eq!(status_of(&report, "database.cache"), Status::Info);
     assert_eq!(status_of(&report, "database.local"), Status::Ok);
     let pg = status_of(&report, "database.main");
-    let want = if cfg!(feature = "postgres") {
+    let postgres = siderite_orm::BackendKind::Postgres;
+    let want = if siderite_backends::any::enabled(postgres) {
         Status::Ok
     } else {
         Status::Warning
@@ -194,4 +196,27 @@ fn a_busy_address_is_an_advisory_warning() {
     let mut f = Findings::default();
     address_check(&addr, &mut f);
     assert!(f.checks[0].detail.contains("may change"));
+}
+
+#[test]
+fn release_profile_warns_until_the_manifest_has_it() {
+    let dir = ScratchDir::new("doctor-profile");
+    let manifest = dir.path().join("Cargo.toml");
+    std::fs::write(&manifest, "[package]\nname = \"app\"\n").unwrap();
+    let mut f = Findings::default();
+    release_profile(dir.path(), &mut f);
+    let report = f.into_envelope();
+    assert_eq!(codes(&report), ["doctor.W007"]);
+    let hint = report.diagnostics[0].hint().unwrap_or_default();
+    assert!(hint.contains("[profile.release]"), "{hint}");
+    let full = format!(
+        "[package]\nname = \"app\"\n\n{}",
+        crate::release_profile::toml()
+    );
+    std::fs::write(&manifest, full).unwrap();
+    let mut f = Findings::default();
+    release_profile(dir.path(), &mut f);
+    let report = f.into_envelope();
+    assert!(codes(&report).is_empty());
+    assert_eq!(status_of(&report, "release-profile"), Status::Ok);
 }

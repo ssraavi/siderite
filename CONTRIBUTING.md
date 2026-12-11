@@ -22,8 +22,8 @@ Branch from `master`; never push to it directly. A PR is merged only when:
 
 - The `ci-success` check passes: it covers `lint` (fmt, clippy, rustdoc
   with `-D warnings`), the backend feature matrix, `test`, `live` (Postgres,
-  MySQL, MongoDB, Redis), `journey`, `msrv` (Rust 1.100.1), `deny`, `python`
-  (ruff and the benchmark and release tooling tests) and `workflow-lint`
+  MySQL, MongoDB, Redis), `journey`, `feature-gates`, `binary-size`,
+  `msrv` (Rust 1.100.1), `deny`, `python` (ruff and the tooling tests) and `workflow-lint`
   (actionlint and zizmor). Jobs whose paths a PR does not touch are
   skipped. See [docs/CI.md](docs/CI.md).
 - It does one thing. Split unrelated changes into separate PRs.
@@ -49,6 +49,15 @@ Branch from `master`; never push to it directly. A PR is merged only when:
   Existing exceptions may only shrink; after splitting a file or wrapping
   lines run `python3 scripts/check_size.py --update` to ratchet the baseline
   down. Exit status is 1 for violations and 2 for usage or I/O errors.
+- Binary size is guarded too. `scripts/size-report.sh -o
+  target/size-report.json` builds the example apps outside the workspace
+  with the release profile `siderite new` writes and reports their raw and
+  stripped sizes (and the largest crates, with `cargo-bloat` installed). CI
+  fails when a stripped size grows more than 5% over
+  `benchmarks/size-baseline.json`, or shrinks more than 5% without the
+  baseline being lowered. Update the baseline from an x86-64 Linux report
+  with `python3 scripts/size_report.py update
+  target/size-report.json benchmarks/size-baseline.json` and commit it.
 - The CLI packages a search index of the website docs and examples
   (`crates/siderite-cli/src/docs/index.json`). After changing either, run
   `SIDERITE_UPDATE_DOCS_INDEX=1 cargo test -p siderite-cli docs` and commit

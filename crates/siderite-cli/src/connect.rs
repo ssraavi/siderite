@@ -29,9 +29,18 @@ pub(crate) fn sqlite_path(url: &str) -> Option<&str> {
 /// A usage error naming the scheme (never the URL) for an unknown scheme
 /// or a backend this CLI was built without; the backend's error otherwise.
 pub async fn connect_url(url: &str) -> Result<Db, MigrationError> {
-    any::connect(url).await.map_err(|error| match error {
+    any::connect(url).await.map_err(map_error)
+}
+
+/// A connection error as a [`MigrationError`] that never holds the URL.
+fn map_error(error: AnyError) -> MigrationError {
+    match error {
         AnyError::Backend(error) => OrmError::from(error).into(),
         AnyError::Disabled { kind, .. } => MigrationError::usage(match kind {
+            BackendKind::Sqlite => {
+                "SQLite URLs require siderite-cli built with \
+                 `--features sqlite`"
+            }
             BackendKind::Postgres => {
                 "PostgreSQL URLs require siderite-cli built with \
                  `--features postgres`"
@@ -47,14 +56,17 @@ pub async fn connect_url(url: &str) -> Result<Db, MigrationError> {
             _ => "this database URL scheme is not built into siderite-cli",
         }),
         other => MigrationError::usage(other.to_string()),
-    })
+    }
 }
 
-/// An in-memory SQLite database, for commands that need a [`Db`] but never
-/// touch it (`makemigrations`, `squashmigrations`).
+/// An in-memory SQLite database (feature `sqlite`).
+///
+/// `makemigrations` and `squashmigrations` no longer need one: they run
+/// through [`siderite_migrations::cli::run_offline`].
 ///
 /// # Errors
 /// A connection failure.
+#[cfg(feature = "sqlite")]
 pub async fn scratch_db() -> Result<Db, MigrationError> {
     connect_url("sqlite::memory:").await
 }
@@ -108,9 +120,23 @@ mod tests {
         assert!(!text.contains("secret"), "{text}");
     }
 
-    #[cfg(not(feature = "postgres"))]
+    #[test]
+    fn disabled_sqlite_names_the_feature() {
+        let err = AnyError::Disabled {
+            kind: BackendKind::Sqlite,
+            feature: "sqlite-native",
+        };
+        let text = map_error(err).to_string();
+        assert!(text.contains("--features sqlite"), "{text}");
+    }
+
     #[tokio::test]
     async fn postgres_urls_need_the_feature() {
+        // Another package's features can enable the driver in a
+        // workspace build.
+        if siderite_backends::any::enabled(BackendKind::Postgres) {
+            return;
+        }
         let err = connect_url("postgres://u:hunter2@localhost/db")
             .await
             .unwrap_err();
@@ -119,9 +145,13 @@ mod tests {
         assert!(!text.contains("hunter2"), "{text}");
     }
 
-    #[cfg(not(feature = "mysql"))]
     #[tokio::test]
     async fn mysql_urls_need_the_feature() {
+        // Another package's features can enable the driver in a
+        // workspace build.
+        if siderite_backends::any::enabled(BackendKind::MySql) {
+            return;
+        }
         let err = connect_url("mysql://u:hunter2@localhost/db")
             .await
             .unwrap_err();

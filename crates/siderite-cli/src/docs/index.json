@@ -164,14 +164,14 @@
       "features": [
         "postgres-native"
       ],
-      "text": "Database adapters live in `siderite-backends`, which the facade does not\nre-export. Add it to the crate that opens the connection (typically your\nbinary) with the backends you need; SQLite is on by default:\n\n```toml\n[dependencies]\nsiderite-backends = { version = \"0.2\", features = [\"postgres-native\"] }\n```\n\n| Feature | What it unlocks | Live-test variable |\n|---|---|---|\n| *(default)* (`sqlite-native`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |\n| `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |\n| `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |\n| `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |\n| `mongodb-native` | MongoDB plus the native `OP_MSG` read and write path | `MONGODB_URL=mongodb://...` |\n| `redis` | Redis key/hash/set client and `RedisCache` | `REDIS_URL=redis://...` |\n| `tls` | Redis over TLS (`rediss://`); PostgreSQL and MySQL always build Rustls | none |\n\nFeatures of `siderite-web` itself: `msgpack` (MessagePack responses),\n`task-redis` and `task-rabbitmq` (durable background task queues), and the\n`sql-*` features below.\n\nFor compile-time checked SQL macros (`query!`, `query_as!`, `query_scalar!`),\nenable `sql-sqlite`, `sql-postgres`, or `sql-mysql` on `siderite-web` when\nchecking against a live database; without them, macros read `.siderite/`.\nSee [Checked SQL](/siderite/guides/data/sql-macros/).\n\nA URL for a backend that was not compiled in is an error. Unsupported QuerySet\nfeatures fail with a `BackendCapabilityError` before any I/O. Redis is a typed\nclient, not a QuerySet backend.\n\nSee [Backends](/siderite/guides/data/backends/) for the feature matrix."
+      "text": "Database adapters live in `siderite-backends`, which the facade does not\nre-export. Add it to the crate that opens the connection (typically your\nbinary) with the backends you need. The 0.2 release enables SQLite by\ndefault. In 0.3, each backend is opt-in.\n\n```toml\n[dependencies]\nsiderite-backends = { version = \"0.2\", features = [\"postgres-native\"] }\n```\n\n| Feature | What it unlocks | Live-test variable |\n|---|---|---|\n| `sqlite-native` (`sqlite`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |\n| `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |\n| `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |\n| `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |\n| `mongodb-native` | MongoDB plus the native `OP_MSG` read and write path | `MONGODB_URL=mongodb://...` |\n| `redis` | Redis key/hash/set client and `RedisCache` | `REDIS_URL=redis://...` |\n| `tls` | Redis over TLS (`rediss://`); PostgreSQL and MySQL always build Rustls | none |\n\nFeatures of `siderite-web` itself: `msgpack` (MessagePack responses),\n`task-redis` and `task-rabbitmq` (durable background task queues), and the\n`sql-*` features below.\n\nFor compile-time checked SQL macros (`query!`, `query_as!`, `query_scalar!`),\nenable `sql-sqlite`, `sql-postgres`, or `sql-mysql` on `siderite-web` when\nchecking against a live database; without them, macros read `.siderite/`.\nSee [Checked SQL](/siderite/guides/data/sql-macros/).\n\nA URL for a backend that was not compiled in is an error. Unsupported QuerySet\nfeatures fail with a `BackendCapabilityError` before any I/O. Redis is a typed\nclient, not a QuerySet backend.\n\nSee [Backends](/siderite/guides/data/backends/) for the feature matrix."
     },
     {
       "id": "start/installation#workspace-crates",
       "kind": "guide",
       "title": "Installation > Workspace crates",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 71,
+      "line": 72,
       "features": [],
       "text": "| Crate | Role |\n|---|---|\n| `siderite-web` | Facade and prelude (library `siderite`) |\n| `siderite-core` | App, routing, extractors, RFC 7807 errors |\n| `siderite-validation` | `Validate`, rules, constrained types, `Schema` |\n| `siderite-orm` | `Model`, `QuerySet`, relations, transactions |\n| `siderite-backends` | SQLite, PostgreSQL, MySQL, MongoDB, Redis |\n| `siderite-macros` | Route attributes, `routes![]`, derives |\n| `siderite-sql-macros` | Compile-time checked `query!`, `query_as!`, `query_scalar!`, `sql!` |\n| `siderite-openapi` | OpenAPI 3.1 document and UIs |\n| `siderite-migrations` | Autodetector, JSON migrations, schema editor |\n| `siderite-config` | Layered settings, `Secret`, tracing |\n| `siderite-cache` | Memory/Redis cache, `RouteCache` |\n| `siderite-sessions` | Cookie sessions and CSRF tokens (not in the facade) |\n| `siderite-cli` | `AppCli` and the standalone `siderite` binary |\n| `siderite-testkit` | In-process `TestClient` and `TestDatabase` |\n\nThe full map and dependency rules live in [Crate map](/siderite/reference/crates/)."
     },
@@ -180,16 +180,16 @@
       "kind": "guide",
       "title": "Installation > Install the CLI",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 92,
+      "line": 93,
       "features": [],
-      "text": "On Linux and macOS, a\n[release](https://github.com/ssraavi/siderite/releases) carries a prebuilt\n`siderite` binary; applications still build with the toolchain above. Set\n`t` to `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` (static,\nany distribution), or `x86_64-apple-darwin` or `aarch64-apple-darwin`:\n\n```bash\nv=0.2.1 t=aarch64-apple-darwin\nbase=https://github.com/ssraavi/siderite/releases/download/v$v\na=siderite-$v-$t.tar.gz\ncurl -fLO \"$base/$a\" -fLO \"$base/$a.sha256\"\nshasum -a 256 -c \"$a.sha256\"\ntar -xzf \"$a\"\ninstall -m 755 \"siderite-$v-$t/siderite\" ~/.local/bin/\n```\n\nOn Windows and elsewhere, `cargo install siderite-cli` builds it from\ncrates.io (add `--features mcp,postgres,mysql` for the MCP server and those\nbackends)."
+      "text": "On Linux and macOS, a\n[release](https://github.com/ssraavi/siderite/releases) carries a prebuilt\n`siderite` binary; applications still build with the toolchain above. Set\n`t` to `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` (static,\nany distribution), or `x86_64-apple-darwin` or `aarch64-apple-darwin`:\n\n```bash\nv=0.2.1 t=aarch64-apple-darwin\nbase=https://github.com/ssraavi/siderite/releases/download/v$v\na=siderite-$v-$t.tar.gz\ncurl -fLO \"$base/$a\" -fLO \"$base/$a.sha256\"\nshasum -a 256 -c \"$a.sha256\"\ntar -xzf \"$a\"\ninstall -m 755 \"siderite-$v-$t/siderite\" ~/.local/bin/\n```\n\nOn Windows and elsewhere, install the 0.2 release from crates.io with\n`cargo install siderite-cli --version 0.2.1`. See the upgrade guide for\nthe CLI's 0.3 feature flags.\n\nTo try the unreleased scaffolds, clone the repository, build the CLI with\n`cargo install --path crates/siderite-cli --features sqlite`, and run\n`siderite new my_api --path /path/to/siderite` with the checkout's path."
     },
     {
       "id": "start/installation#clone-and-run-the-examples",
       "kind": "guide",
       "title": "Installation > Clone and run the examples",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 114,
+      "line": 119,
       "features": [],
       "text": "```bash\ngit clone https://github.com/ssraavi/siderite\ncd siderite\ncargo install --path crates/siderite-cli\ncd examples/hello_world\nsiderite run\n```\n\n`cargo run -p hello_world -- run` is the same thing without installing the CLI.\n\nOpen [http://127.0.0.1:8000/hello/ann](http://127.0.0.1:8000/hello/ann) and\n[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) (Swagger UI).\n\nPostgreSQL, MySQL, MongoDB, and Redis examples need the matching URL. Start\nthem from the repository `docker-compose.yml`:\n\n```bash\ndocker compose up -d --wait\n```\n\nThe compose header lists host ports and credentials. Details are in\n[Testing](/siderite/guides/production/testing/)."
     },
@@ -198,9 +198,62 @@
       "kind": "guide",
       "title": "Installation > Next",
       "path": "website/src/content/docs/start/installation.md",
-      "line": 139,
+      "line": 144,
       "features": [],
       "text": "- [First application](/siderite/start/first-app/) — walk the Hello World app\n- [Core concepts](/siderite/start/concepts/) — `App`, prelude, `Db`, `Schema` vs `Model`"
+    },
+    {
+      "id": "start/upgrading-0-3",
+      "kind": "guide",
+      "title": "Upgrading to 0.3",
+      "path": "website/src/content/docs/start/upgrading-0-3.md",
+      "line": 5,
+      "features": [],
+      "text": "This guide describes the upcoming 0.3 release. To try these changes from\na local checkout, pass its path to `siderite new --path`.\n\n0.3 makes application binaries contain only what they use. Release\nbinaries get smaller; in exchange, a few things that used to be compiled\nin by default must now be asked for. The full list is in the\n[changelog](https://github.com/ssraavi/siderite/blob/master/CHANGELOG.md)."
+    },
+    {
+      "id": "start/upgrading-0-3#checklist",
+      "kind": "guide",
+      "title": "Upgrading to 0.3 > Checklist",
+      "path": "website/src/content/docs/start/upgrading-0-3.md",
+      "line": 14,
+      "features": [
+        "sqlite"
+      ],
+      "text": "1. If the app uses SQLite, enable the `sqlite` feature of `siderite-cli`\n   (below).\n2. Enable the `siderite-web` features the app uses that are now off by\n   default: `ws`, `forms`, `multipart`, `compression`, `static-files`,\n   `cache` or `json-logs` (below).\n3. Optionally slim `siderite-cli` to the runtime commands and add a `dev`\n   feature (below); nothing breaks if you skip this in 0.3.\n4. Run `siderite doctor` and add the release profile it prints, if any\n   ([Deploying](/siderite/guides/production/deploying/)).\n5. Build and run the tests. Check the routes and protocols your app serves\n   if you disabled `openapi` or `http2`."
+    },
+    {
+      "id": "start/upgrading-0-3#sqlite-is-opt-in",
+      "kind": "guide",
+      "title": "Upgrading to 0.3 > SQLite is opt-in",
+      "path": "website/src/content/docs/start/upgrading-0-3.md",
+      "line": 28,
+      "features": [
+        "sqlite",
+        "sqlite-native"
+      ],
+      "text": "`siderite-backends` has no default backend any more, and `siderite-cli`\nno longer forces SQLite on. An app that never opens a SQLite database\ndrops bundled SQLite (and the SQLite migration code) from its binary:\nabout 2.3 MiB for hello world.\n\nAn app that does use SQLite adds the feature:\n\n```toml\n[dependencies]\nsiderite-cli = { version = \"0.3\", features = [\"sqlite\"] }\n# only if the app opens SQLite itself, not just through AppCli:\nsiderite-backends = { version = \"0.3\", features = [\"sqlite-native\"] }\n```\n\nWithout it, connecting to a `sqlite:` URL fails with \"SQLite URLs require\nsiderite-cli built with `--features sqlite`\", and `siderite doctor` warns\nwith `doctor.W003`. `makemigrations` and `squashmigrations` need no\ndatabase driver at all.\n\nThe `siderite` tool itself: `cargo install siderite-cli --features\nsqlite` (the release binaries include SQLite, PostgreSQL and MySQL).\n`siderite_cli::connect::scratch_db` now needs the `sqlite` feature."
+    },
+    {
+      "id": "start/upgrading-0-3#development-commands-are-a-feature",
+      "kind": "guide",
+      "title": "Upgrading to 0.3 > Development commands are a feature",
+      "path": "website/src/content/docs/start/upgrading-0-3.md",
+      "line": 53,
+      "features": [
+        "runtime",
+        "sqlite"
+      ],
+      "text": "`AppCli` commands are split by `siderite-cli` feature:\n\n| Feature | Commands |\n|---|---|\n| `runtime` (always built) | `run`, `check`, `routes` |\n| `migrate` (on with `sqlite`, `postgres`, `mysql`, `mongodb`, `dev`, `ai`) | `migrate`, `rollback`, `showmigrations` |\n| `dev` | `makemigrations`, `squashmigrations`, `inspectmigrations`, `openapi export`, `dbshell`, `seed` |\n| `ai` | `ai init`, `ai context`, `ai dump-context` |\n| `mcp` | `siderite mcp` |\n\nThe default is still `[\"runtime\", \"dev\", \"ai\"]` in 0.3, so existing apps\nkeep every command. To ship a smaller binary, do what `siderite new`\nnow writes:\n\n```toml\n[dependencies]\nsiderite-cli = { version = \"0.3\", default-features = false, features = [\"runtime\", \"sqlite\"] }\n\n[features]\ndev = [\"siderite-cli/dev\", \"siderite-cli/ai\"]\n```\n\nThe `siderite` tool passes `--features dev` to every `cargo run` it\nstarts (`siderite run`, `makemigrations`, `seed`, `ai`, `dev`, `verify`)\nwhen the package declares `dev`, and leaves it off for\n`siderite build --release`. A release binary asked for a dev command\nanswers \"`makemigrations` is a dev command; build with `--features\nsiderite-cli/dev`\". Without `dev`, `check` still validates routes, models\nand the migration graph, but skips the comparison of models with the\nrecorded migrations (`migrations.W001`) and the schema rendering\n(`backend.E002`/`E003`), which need the autodetector.\n\nAn app without a database engine feature (hello world) leaves the\nmigration runner out entirely: `migrate` answers that it needs\n`siderite-cli/migrate`, and `check` skips the migration graph.\n\n`siderite-migrations` gained an `autodetect` feature (on by default) for\nthe autodetector, squashing and `make_migrations`; `migrate` and\n`rollback` do not need it. Its workspace dependency is\n`default-features = false`, so crates that call `diff` or\n`make_migrations` enable `autodetect`."
+    },
+    {
+      "id": "start/upgrading-0-3#framework-features",
+      "kind": "guide",
+      "title": "Upgrading to 0.3 > Framework features",
+      "path": "website/src/content/docs/start/upgrading-0-3.md",
+      "line": 97,
+      "features": [],
+      "text": "`siderite-web` now compiles in only what an app turns on. The defaults\nare `http2`, `openapi`, `orm`, `regex` and `url`, so most apps build\nunchanged; these became opt-in:\n\n| Feature | Enables |\n|---|---|\n| `ws` | `#[ws]`, `WebSocketUpgrade`, `WebSocket`, `Message` |\n| `forms` | `Form<T>`, `OAuth2PasswordRequestForm` |\n| `multipart` | `Multipart`, `MultipartField` |\n| `compression` (`compression-gzip`, `compression-br`) | `Compression`, `App::compression` |\n| `static-files` | `App::static_files`, `App::spa` |\n| `cache` | `siderite::cache` |\n| `json-logs` | `log.json = true` |\n\n```toml\n[dependencies]\nsiderite-web = { version = \"0.3\", features = [\"ws\", \"forms\"] }\n```\n\nA missing feature is a compile error that names it: `#[ws]` says \"needs\nthe `ws` feature of siderite-web\", and so do `#[derive(Model)]` (`orm`),\n`#[field(pattern)]` (`regex`) and `#[field(url)]` (`url`). For types and\nmethods it is the usual \"cannot find\" error; the\n[feature flags](/siderite/reference/features/) page lists where each\nitem lives. `log.json = true` without `json-logs` is a configuration\nerror at startup.\n\n`siderite check` and `siderite doctor` warn (`features.W001`) when the\ncode uses a feature the manifest leaves off, before the build fails.\n\nAn app can also drop defaults it does not use, for example an API with\nno database (what `siderite new --database none` writes):\n\n```toml\nsiderite-web = { version = \"0.3\", default-features = false, features = [\"http2\", \"openapi\"] }\n```\n\nWithout `openapi` the app serves no `/openapi.json`, `/docs` or `/redoc`;\nhandlers still describe themselves, so `siderite openapi export` keeps\nworking. Without `orm` there is no `siderite::orm`, `query!`,\n`App::database` or `Page::fetch`. Without `http2` the server speaks\nHTTP/1.1 only. The [Binary size](/siderite/guides/production/binary-size/)\nguide shows what each step saves and how to build a static musl binary."
     },
     {
       "id": "start/upgrading",
@@ -286,7 +339,7 @@
       "path": "website/src/content/docs/guides/data/backends.md",
       "line": 14,
       "features": [],
-      "text": "| Backend | Feature | Execution | Notes |\n|---|---|---|---|\n| SQLite | `sqlite-native` (default) | `NativeSqliteBackend` | rusqlite. Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |\n| PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; live suite against `postgres:17` |\n| MySQL 8 | `mysql-native` | `NativeMySqlBackend` | mysql_async; 8.0.31+; live suite against `mysql:8.4` |\n| MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |\n| MongoDB (native) | `mongodb-native` | `MongoBackend::connect_native` | Opt-in `OP_MSG` reads and retryable writes outside transactions; verified TLS, SCRAM-SHA-256, and load-balanced endpoints |\n| Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |\n\nDynamoDB is a design note only; it is not planned for v1.\n\n```rust\nuse siderite_backends::sqlite::native::NativeSqliteBackend;\nuse siderite::orm::Db;\n\nlet db = Db::new(NativeSqliteBackend::connect(\"sqlite::memory:\").await?);\n```\n\n### Picking a backend by URL\n\n`siderite_backends::any::connect(url)` returns a `Db` for the SQL backend\nthe URL scheme names (`sqlite:`, `postgres://`, `mysql://`), served by the\nfastest driver the build has: native SQLite when `sqlite-native` is on.\nThe CLI uses it. Errors name the scheme only, never the URL. Raw SQL is\npassed through as written, so its placeholders must suit the backend\n(`?` on SQLite and MySQL, `$1` on PostgreSQL).\n\n```rust\nlet db = siderite_backends::any::connect(&std::env::var(\"DATABASE_URL\")?).await?;\n```\n\n`connect_with` can rewrite those raw placeholders, so the same text runs\non whichever engine the URL names. It is off by default: a bare `?` is\nalso PostgreSQL's JSON exists operator. With the flag on, bare `?` and\n`$n` are both accepted. Strings, comments, identifiers and dollar\nquotes are left alone. On PostgreSQL, `@?`, `?|` and `?&` stay\noperators. A statement that already mixes `$n` with\na bare `?` is left unchanged on PostgreSQL and rejected on the other\ntwo. Use `jsonb_exists(json, text)` when the exists check itself has to\nbe portable. Every bound parameter must be referenced by some `$n`.\nQuerySet plans, `sql!` and `query!` already compile per dialect and are\nnever rewritten.\n\n```rust\nuse siderite_backends::any::{AnyOptions, connect_with};\n\nlet db = connect_with(\n    &std::env::var(\"DATABASE_URL\")?,\n    AnyOptions { rewrite_placeholders: true },\n).await?;\nlet rows = db.raw_sql(\"SELECT * FROM todos WHERE id = ?\", params![id]).await?;\n```\n\n### Native SQLite\n\n`sqlite-native` is the default feature of `siderite-backends`, and it\nis the only SQLite backend. The features `sqlite`, `postgres` and `mysql`,\nwhich once selected SQLx-based backends, are aliases of the native ones,\nand `SqliteBackend`, `PgBackend` and `MySqlBackend` are deprecated aliases\nof the native types. The native backend calls SQLite in process\nthrough rusqlite: reads run on the calling\ntask over a set of reader connections (`readers`, default 10), writes queue\nfor one writer connection on Tokio's blocking pool. It accepts the same\nURLs, binds and decodes values identically and runs the same SQLite test\nsuites and migrations. `group_commit(GroupCommit::default())` batches\nconcurrent autocommit writes on the writer connection.\n\n```rust\nuse siderite_backends::sqlite::native::{\n    JournalMode, NativeSqliteBackend, NativeSqliteOptions,\n};\nuse siderite::orm::Db;\n\nlet backend = NativeSqliteBackend::connect_with(\n    \"sqlite://app.db?mode=rwc\",\n    NativeSqliteOptions {\n        journal_mode: Some(JournalMode::Wal),\n        ..NativeSqliteOptions::default()\n    },\n)\n.await?;\nlet db = Db::new(backend);\n```\n\n`Dispatch` picks per side whether statements run inline (reads, by default)\nor on the blocking pool (writes, by default). An inline statement occupies\nits runtime worker until SQLite returns, so switch reads to\n`Dispatch::Blocking` for long analytical queries.\n\n`single_process: true` (off by default) opens the file through SQLite's\n`unix-excl` VFS: one exclusive lock for the whole process and the WAL index\nin memory, so read transactions make no `fcntl` locking calls. Durability\nand the backend's own concurrency are unchanged, but **no other process can\nuse the database while the app has it open**: a second server, a CLI\nmigration or a `sqlite3` shell fails with \"database is locked\" after its\nbusy timeout, and connecting fails the same way if another process already\nhas the file open. Unix and read-write file databases only.\n\nLive tests skip themselves when the matching URL variable is unset. Start\nthe four servers from the root `docker-compose.yml`. See\n[Testing](/siderite/guides/production/testing/)."
+      "text": "| Backend | Feature | Execution | Notes |\n|---|---|---|---|\n| SQLite | `sqlite-native` | `NativeSqliteBackend` | rusqlite. Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |\n| PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; live suite against `postgres:17` |\n| MySQL 8 | `mysql-native` | `NativeMySqlBackend` | mysql_async; 8.0.31+; live suite against `mysql:8.4` |\n| MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |\n| MongoDB (native) | `mongodb-native` | `MongoBackend::connect_native` | Opt-in `OP_MSG` reads and retryable writes outside transactions; verified TLS, SCRAM-SHA-256, and load-balanced endpoints |\n| Redis | `redis` | `RedisStore` | Key/hash/set client. **Not** a QuerySet backend |\n\nDynamoDB is a design note only; it is not planned for v1.\n\n```rust\nuse siderite_backends::sqlite::native::NativeSqliteBackend;\nuse siderite::orm::Db;\n\nlet db = Db::new(NativeSqliteBackend::connect(\"sqlite::memory:\").await?);\n```\n\n### Picking a backend by URL\n\n`siderite_backends::any::connect(url)` returns a `Db` for the SQL backend\nthe URL scheme names (`sqlite:`, `postgres://`, `mysql://`), served by the\nfastest driver the build has: native SQLite when `sqlite-native` is on.\nThe CLI uses it. Errors name the scheme only, never the URL. Raw SQL is\npassed through as written, so its placeholders must suit the backend\n(`?` on SQLite and MySQL, `$1` on PostgreSQL).\n\n```rust\nlet db = siderite_backends::any::connect(&std::env::var(\"DATABASE_URL\")?).await?;\n```\n\n`connect_with` can rewrite those raw placeholders, so the same text runs\non whichever engine the URL names. It is off by default: a bare `?` is\nalso PostgreSQL's JSON exists operator. With the flag on, bare `?` and\n`$n` are both accepted. Strings, comments, identifiers and dollar\nquotes are left alone. On PostgreSQL, `@?`, `?|` and `?&` stay\noperators. A statement that already mixes `$n` with\na bare `?` is left unchanged on PostgreSQL and rejected on the other\ntwo. Use `jsonb_exists(json, text)` when the exists check itself has to\nbe portable. Every bound parameter must be referenced by some `$n`.\nQuerySet plans, `sql!` and `query!` already compile per dialect and are\nnever rewritten.\n\n```rust\nuse siderite_backends::any::{AnyOptions, connect_with};\n\nlet db = connect_with(\n    &std::env::var(\"DATABASE_URL\")?,\n    AnyOptions { rewrite_placeholders: true },\n).await?;\nlet rows = db.raw_sql(\"SELECT * FROM todos WHERE id = ?\", params![id]).await?;\n```\n\n### Native SQLite\n\n`sqlite-native` (off by default since 0.3) is the only SQLite\nbackend. The features `sqlite`, `postgres` and `mysql`,\nwhich once selected SQLx-based backends, are aliases of the native ones,\nand `SqliteBackend`, `PgBackend` and `MySqlBackend` are deprecated aliases\nof the native types. The native backend calls SQLite in process\nthrough rusqlite: reads run on the calling\ntask over a set of reader connections (`readers`, default 10), writes queue\nfor one writer connection on Tokio's blocking pool. It accepts the same\nURLs, binds and decodes values identically and runs the same SQLite test\nsuites and migrations. `group_commit(GroupCommit::default())` batches\nconcurrent autocommit writes on the writer connection.\n\n```rust\nuse siderite_backends::sqlite::native::{\n    JournalMode, NativeSqliteBackend, NativeSqliteOptions,\n};\nuse siderite::orm::Db;\n\nlet backend = NativeSqliteBackend::connect_with(\n    \"sqlite://app.db?mode=rwc\",\n    NativeSqliteOptions {\n        journal_mode: Some(JournalMode::Wal),\n        ..NativeSqliteOptions::default()\n    },\n)\n.await?;\nlet db = Db::new(backend);\n```\n\n`Dispatch` picks per side whether statements run inline (reads, by default)\nor on the blocking pool (writes, by default). An inline statement occupies\nits runtime worker until SQLite returns, so switch reads to\n`Dispatch::Blocking` for long analytical queries.\n\n`single_process: true` (off by default) opens the file through SQLite's\n`unix-excl` VFS: one exclusive lock for the whole process and the WAL index\nin memory, so read transactions make no `fcntl` locking calls. Durability\nand the backend's own concurrency are unchanged, but **no other process can\nuse the database while the app has it open**: a second server, a CLI\nmigration or a `sqlite3` shell fails with \"database is locked\" after its\nbusy timeout, and connecting fails the same way if another process already\nhas the file open. Unix and read-write file databases only.\n\nLive tests skip themselves when the matching URL variable is unset. Start\nthe four servers from the root `docker-compose.yml`. See\n[Testing](/siderite/guides/production/testing/)."
     },
     {
       "id": "guides/data/backends#canonical-storage",
@@ -1014,7 +1067,7 @@
       "path": "website/src/content/docs/guides/http/extractors.md",
       "line": 14,
       "features": [],
-      "text": "| Extractor | Source | Notes |\n|---|---|---|\n| `Path<T>` | Path parameters | Struct → one parameter per field; tuple → positional; scalar → one parameter named from the template |\n| `Query<T>` | Query string | One parameter per field of `T`. Repeated keys fill a `Vec` field. Text input always allows string-to-number coercion |\n| `Json<T>` | JSON body | Runs the [validation](/siderite/guides/http/validation/) pipeline |\n| `Form<T>` | `application/x-www-form-urlencoded` | Same validation pipeline; text input |\n| `Multipart` | `multipart/form-data` | Streaming fields |\n| `State<T>` | `App::with_state` | `Arc<T>` |\n| `Depends<T>` | DI | See [Dependency injection](/siderite/guides/http/di/) |\n| `Provided<T>` | `App::provide` | Application-scoped value that is not a `Dependency` |\n| `Header<H>` | Named header | `H: NamedHeader` |\n| `UserAgent`, `Accept` | Common headers | |\n| `Cookies` | Cookie header | |\n| `HttpBearer` and other schemes | Credentials | See [Security](/siderite/guides/http/security/) |\n| `WebSocketUpgrade` | WebSocket handshake | Pair with `#[ws]` |\n| `RawRequest` | Whole request | Escape hatch |"
+      "text": "| Extractor | Source | Notes |\n|---|---|---|\n| `Path<T>` | Path parameters | Struct → one parameter per field; tuple → positional; scalar → one parameter named from the template |\n| `Query<T>` | Query string | One parameter per field of `T`. Repeated keys fill a `Vec` field. Text input always allows string-to-number coercion |\n| `Json<T>` | JSON body | Runs the [validation](/siderite/guides/http/validation/) pipeline |\n| `Form<T>` | `application/x-www-form-urlencoded` | Same validation pipeline, with text input. Requires `forms` |\n| `Multipart` | `multipart/form-data` | Streaming fields. Requires `multipart` |\n| `State<T>` | `App::with_state` | `Arc<T>` |\n| `Depends<T>` | DI | See [Dependency injection](/siderite/guides/http/di/) |\n| `Provided<T>` | `App::provide` | Application-scoped value that is not a `Dependency` |\n| `Header<H>` | Named header | `H: NamedHeader` |\n| `UserAgent`, `Accept` | Common headers | |\n| `Cookies` | Cookie header | |\n| `HttpBearer` and other schemes | Credentials | See [Security](/siderite/guides/http/security/) |\n| `WebSocketUpgrade` | WebSocket handshake | Pair with `#[ws]`. Requires `ws` |\n| `RawRequest` | Whole request | Escape hatch |"
     },
     {
       "id": "guides/http/extractors#built-in-responses",
@@ -1023,23 +1076,23 @@
       "path": "website/src/content/docs/guides/http/extractors.md",
       "line": 33,
       "features": [],
-      "text": "| Type | Status | Body |\n|---|---|---|\n| `Json<T>` | 200 | JSON through `Dump` (not raw Serde) |\n| `JsonDump<T>` | 200 | JSON with `DumpOptions` (`exclude_none`, field sets, …) |\n| `MsgPack<T>`, `MsgPackDump<T>` | 200 | MessagePack (`application/vnd.msgpack`) through `Dump`; feature `msgpack` |\n| `PlainText<T>` | 200 | `text/plain` |\n| `Html<T>` | 200 | `text/html` |\n| `NoContent` | 204 | empty |\n| `Redirect` | 3xx | Location |\n| `WithStatus<R>` | chosen | wraps another response |\n| `WithHeaders<R>` | inner | extra headers |\n| `WithCookies<R>` | inner | `Set-Cookie` |\n| `StreamingResponse` | 200 | streaming body |\n| `FileResponse` | 200 | file / static |\n\n`App::docs` serves Swagger UI and ReDoc; static files and single-page\napps are `App` helpers (see below)."
+      "text": "| Type | Status | Body |\n|---|---|---|\n| `Json<T>` | 200 | JSON through `Dump` (not raw Serde) |\n| `JsonDump<T>` | 200 | JSON with `DumpOptions` (`exclude_none`, field sets, …) |\n| `MsgPack<T>`, `MsgPackDump<T>` | 200 | MessagePack (`application/vnd.msgpack`) through `Dump`; feature `msgpack` |\n| `PlainText<T>` | 200 | `text/plain` |\n| `Html<T>` | 200 | `text/html` |\n| `NoContent` | 204 | empty |\n| `Redirect` | 3xx | Location |\n| `WithStatus<R>` | chosen | wraps another response |\n| `WithHeaders<R>` | inner | extra headers |\n| `WithCookies<R>` | inner | `Set-Cookie` |\n| `StreamingResponse` | 200 | streaming body |\n| `FileResponse` | 200 | file / static |\n\n`App::docs` serves Swagger UI and ReDoc when the `openapi` feature is enabled."
     },
     {
       "id": "guides/http/extractors#static-files-and-single-page-apps",
       "kind": "guide",
       "title": "Extractors and responses > Static files and single-page apps",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 53,
+      "line": 52,
       "features": [],
-      "text": "`App::static_files(\"/assets\", \"public\")` serves a directory under a prefix (`\"/\"` makes it the fallback for every unmatched path); missing files are the 404 problem document. The mount is not in the OpenAPI document.\n\n`App::spa(\"/app\", \"dist\")` serves a single-page application: files as they are, and `dist/index.html` for browser navigations to any other path below the prefix, so client-side routes such as `/app/settings` load the app (`\"/\"` mounts it for the whole site). It stays out of the way of everything else:\n\n- Explicit routes win, including routes under the prefix (`/app/api/...`).\n- Only `GET` and `HEAD` requests whose `Accept` names `text/html` and whose last segment has no extension fall back. A missing asset (`/app/assets/gone.js`), a request for JSON and a missing `index.html` get the 404 problem document; other methods get `405` with `Allow: GET, HEAD`.\n- Paths are resolved inside the canonical directory: `..` segments (also percent-encoded), backslashes and NUL are refused, and a file reached through a symbolic link must also lie inside the directory.\n- The fallback `index.html` is sent with `Cache-Control: no-cache`, so a new deploy is picked up; files keep `ServeFile`'s conditional and range handling."
+      "text": "Enable `static-files` to use `App::static_files` or `App::spa`.\n\n`App::static_files(\"/assets\", \"public\")` serves a directory under a prefix (`\"/\"` makes it the fallback for every unmatched path); missing files are the 404 problem document. The mount is not in the OpenAPI document.\n\n`App::spa(\"/app\", \"dist\")` serves a single-page application: files as they are, and `dist/index.html` for browser navigations to any other path below the prefix, so client-side routes such as `/app/settings` load the app (`\"/\"` mounts it for the whole site). It stays out of the way of everything else:\n\n- Explicit routes win, including routes under the prefix (`/app/api/...`).\n- Only `GET` and `HEAD` requests whose `Accept` names `text/html` and whose last segment has no extension fall back. A missing asset (`/app/assets/gone.js`), a request for JSON and a missing `index.html` get the 404 problem document; other methods get `405` with `Allow: GET, HEAD`.\n- Paths are resolved inside the canonical directory: `..` segments (also percent-encoded), backslashes and NUL are refused, and a file reached through a symbolic link must also lie inside the directory.\n- The fallback `index.html` is sent with `Cache-Control: no-cache`, so a new deploy is picked up; files keep `ServeFile`'s conditional and range handling."
     },
     {
       "id": "guides/http/extractors#optional-extractors",
       "kind": "guide",
       "title": "Extractors and responses > Optional extractors",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 64,
+      "line": 65,
       "features": [],
       "text": "Wrap an extractor in `Option` to accept requests without that input.\n`Option<T>` is `None` only when the input is **absent**; input that is\npresent but invalid still fails the request with `T`'s error:\n\n| Extractor | `None` when | Still an error |\n|---|---|---|\n| `Header<H>` | the header is not sent | an undecodable value (`422`) |\n| `Query<T>` | there is no query string and `T` rejects the empty input | any query string `T` rejects (`422`) |\n| `HttpBearer`, `OAuth2PasswordBearer<S>` | no `Authorization` header, or another scheme | a malformed token (`401`) |\n| `HttpBasic` | no `Authorization` header, or another scheme | undecodable credentials (`401`) |\n| `ApiKey<S>` | the key is not sent | |\n| `Security<T, S>` | its credentials are absent | `T::authenticate` fails (`401`) |\n\n`State<T>`, `Provided<T>` and `Resource<T>` never become `None`: a missing\nvalue is a server misconfiguration and stays an error."
     },
@@ -1048,7 +1101,7 @@
       "kind": "guide",
       "title": "Extractors and responses > Server-sent events",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 82,
+      "line": 83,
       "features": [],
       "text": "`Sse::new(stream)` answers with a `text/event-stream` body from a stream of `Result<Event, E>`; `siderite::sse::Event` encodes one event:\n\n```rust\nuse siderite::sse::{Event, Sse};\n\nlet event = Event::data(\"line one\\nline two\").event(\"update\")?.id(\"7\")?;\nlet keepalive = Event::comment(\"still here\");\n```\n\n- `Event::data(text)` takes any text: each line (`\\n`, `\\r\\n` or `\\r` ends one) becomes its own `data:` line, so the client gets the text back with `\\n` line ends. `Event::json(&value)` sends JSON. `.retry(duration)` sets the reconnection delay in whole milliseconds, and `Event::comment(text)` sends a comment line that clients ignore.\n- `.event(name)` and `.id(id)` reject a CR or LF (and a NUL in an id, which clients ignore) with `SseError`, so a value can never split or forge an event.\n- Responses carry `Cache-Control: no-store`, so caches never store or replay a stream, and the OpenAPI response is documented as `text/event-stream`.\n- An `Err` from the stream ends the body abruptly and is never sent to the client, which sees the connection close and may reconnect (sending `Last-Event-ID`). Send an event first if the client should know why.\n- Lifecycle: events are pulled only as fast as the connection takes them, so a slow reader never makes the server buffer events (feed the stream from a bounded channel, never an unbounded one); a client that disconnects drops the stream and the work behind it. `.keep_alive(interval)` sends a comment after `interval` without events, so idle connections are not closed. `.until(readiness.stopping())` ends the stream cleanly when shutdown begins (`Readiness::stopping()` resolves at Draining), so a graceful shutdown does not wait for the timeout and force-close it:\n\n  ```rust\n  async fn feed(readiness: Readiness) -> Sse<Events> {\n      Sse::new(events())\n          .keep_alive(Duration::from_secs(15))\n          .until(async move { readiness.stopping().await })\n  }\n  ```\n\n- Middleware: `Timeout` covers producing the response, not its body, so it does not cut streams; `Compression` leaves `text/event-stream` uncompressed, so events are not held back by the encoder. Both are tested through the server.\n- Proxies must pass events through unbuffered: with nginx set `proxy_buffering off;` for the route (or add the `X-Accel-Buffering: no` header) and do not compress `text/event-stream`; set read timeouts above the keep-alive interval. Browsers allow about six HTTP/1.1 connections per host, so serve event streams over HTTP/2 when a page opens several."
     },
@@ -1057,7 +1110,7 @@
       "kind": "guide",
       "title": "Extractors and responses > Pagination",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 110,
+      "line": 111,
       "features": [],
       "text": "`Query<PageParams>` (`use siderite::{Page, PageParams};`; they are not in the prelude, so an application's own `Page` type does not clash) reads `?page=N&per_page=M`: a 1-based page (default 1) and a page size from 1 to 100 (default 20). Choose other bounds with `PageParams<MAX, DEFAULT>`, for example `Query<PageParams<500, 50>>`; `1 <= DEFAULT <= MAX` is checked at compile time. Zero, negative, non-numeric or too large values are answered with 422 before the handler runs, other query keys are left to other extractors, and the OpenAPI parameters state the minimum, maximum and defaults.\n\n`Page<T>` is the response body: `items`, `total`, `page`, `per_page` and `total_pages`. `params.fetch(queryset)` runs `QuerySet::paginate` (unchanged: one `COUNT`, then one fetch with `OFFSET`/`LIMIT`) and returns a `Page<M>`; `page.map(f)` and `page.try_map(f)` convert the items (for example to response types), and `Page::from(orm_page)` adapts an ORM page. Its schema is inlined, not named, so pages of different item types never collide in `components.schemas`.\n\n```rust\n#[get(\"/items\")]\nasync fn list_items(\n    State(dbs): State<Databases>,\n    Query(params): Query<PageParams>,\n) -> ApiResult<Json<Page<ItemOut>>> {\n    let rows = dbs.objects::<Item>()?.order_by([Item::id.asc()]);\n    Ok(Json(params.fetch(rows).await?.map(ItemOut::from)))\n}\n```\n\n### Cursor pagination\n\n`Query<CursorParams>` (`use siderite::{CursorPage, CursorParams};`) reads\n`?after=TOKEN&limit=N` or `?before=TOKEN&limit=N`: a page size from 1 to 100\n(default 20; `CursorParams<MAX, DEFAULT>` chooses other bounds) and at most\none of the two cursors. Both cursors together, or a bad limit, are answered\nwith 422 before the handler runs.\n\n`CursorPage<T>` is the response body: `items`, `next` and `previous`\n(`null` at either end) and no `total`. `params.fetch(queryset)` runs\n`QuerySet::cursor_page`: one statement per page, no count. Give the\nqueryset the same filters on every request and a stable `order_by`; the\nprimary key is appended, so ties are safe. A token the server rejects (a\nmangled one, one from another list or filter, one from an older siderite)\nis answered with `400` and the problem `code` `cursor.E001` to\n`cursor.E004`; clients restart from the first page. `map`, `try_map` and\n`CursorPage::from(orm_page)` work as for `Page`; the schema is inlined.\n\n```rust\n#[get(\"/items\")]\nasync fn list_items(\n    State(dbs): State<Databases>,\n    Query(params): Query<CursorParams>,\n) -> ApiResult<Json<CursorPage<ItemOut>>> {\n    let rows = dbs.objects::<Item>()?.order_by([Item::id.asc()]);\n    Ok(Json(params.fetch(rows).await?.map(ItemOut::from)))\n}\n```\n\nPrefer it over `Page` for long or fast-changing lists. See\n[the ORM guide](/siderite/guides/data/querysets/#cursor-pagination) for the ordering, null and consistency rules.\n\nThe count and the fetch are two statements: rows written between them can make `total` disagree with the items, and an unordered queryset can show a row on two pages or on none. Order by a unique key, and run both inside a transaction with a snapshot (for example `REPEATABLE READ` on PostgreSQL) when the two must agree. A page past the end has no items and the real `total`."
     },
@@ -1066,7 +1119,7 @@
       "kind": "guide",
       "title": "Extractors and responses > Custom extractors",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 161,
+      "line": 162,
       "features": [],
       "text": "Implement `FromRequestParts` (or `FromRequest`) and optionally `describe` so\nthe extractor documents itself:\n\n```rust\nstruct ApiKey;\n\nimpl FromRequestParts for ApiKey {\n    async fn from_request_parts(parts: &mut Parts) -> Result<Self, ApiError> { /* .. */ }\n\n    fn describe(op: &mut Operation, r: &mut SchemaRegistry) {\n        op.add_parameter(Parameter::new(\n            \"x-api-key\", ParameterLocation::Header, true, r.subschema::<String>(),\n        ));\n    }\n}\n```\n\n`IntoResponse::describe` works the same way (`op.add_response(..)`). The\ndefault `describe` documents nothing, so an undocumented extractor still\nruns.\n\nFor `Option<YourExtractor>` to be `None` when the input is missing, mark\nthat error with `ApiError::absent()`. Unmarked errors propagate through the\n`Option`:\n\n```rust\nlet key = parts.headers.get(\"x-api-key\").ok_or_else(|| {\n    ApiError::new(StatusCode::UNAUTHORIZED, \"Not authenticated.\").absent()\n})?;\n```\n\nTypes used in bodies, queries, and responses derive `Schema`. Nested types\ngo through `registry.subschema::<T>()`, so named types become\n`components.schemas` entries referenced by `$ref`."
     },
@@ -1075,7 +1128,7 @@
       "kind": "guide",
       "title": "Extractors and responses > `#[derive(Schema)]`",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 198,
+      "line": 199,
       "features": [],
       "text": "Generates `Schema` for structs and enums. It honours common serde\nattributes (`rename`, `rename_all`, `skip*`, `default`,\n`deny_unknown_fields`, `tag` / `content` / `untagged`) plus `#[field(..)]`\nconstraints (`min_length`, `max_length`, `pattern` / `regex`, `gt`, `ge`,\n`lt`, `le`, `multiple_of`, `email`, `url`, `title`, `description`,\n`examples(..)`, `alias`). Doc comments become descriptions.\n\n- Non-generic types are named after the type; generic types are inline\n  unless `#[schema(name = \"..\")]`. `#[schema(inline)]` always inlines.\n- Constraints added to a `$ref` property wrap it as\n  `{\"allOf\": [{\"$ref\": ..}], ...}`.\n- `flatten`, `transparent`, `from` / `into` / `try_from`, `remote`,\n  `with`, `serialize_with` / `deserialize_with`, split\n  `rename(serialize = ..)` forms, `other`, variant-level `untagged`, and\n  tuple variants of internally tagged enums are compile errors rather than\n  described wrongly."
     },
@@ -1084,7 +1137,7 @@
       "kind": "guide",
       "title": "Extractors and responses > See also",
       "path": "website/src/content/docs/guides/http/extractors.md",
-      "line": 217,
+      "line": 218,
       "features": [],
       "text": "- [Routing](/siderite/guides/http/routing/)\n- [Validation](/siderite/guides/http/validation/)\n- [OpenAPI 3.1](/siderite/guides/http/openapi/)"
     },
@@ -1104,7 +1157,7 @@
       "path": "website/src/content/docs/guides/http/middleware.md",
       "line": 18,
       "features": [],
-      "text": "| Type | App method | Behaviour |\n|---|---|---|\n| `Cors` | `cors` | origins / methods / headers / credentials / max-age; `permissive()`. Credentials plus “any” mirrors the request instead of `*` |\n| `Compression` | `compression` | gzip + brotli, toggleable |\n| `CsrfOrigin` | `csrf_origin` | 403 problem for unsafe methods whose `Sec-Fetch-Site`/`Origin`/`Referer` is not same-origin or a configured origin; `exempt(prefix)`, `only_with_cookie()`. See [Security](/siderite/guides/http/security/) |\n| `TrustedHosts` | `trusted_hosts` | exact / `*.sub` / `*`; 400 problem otherwise |\n| `HttpsRedirect` | `https_redirect` | 308 to `https://host/path?query`. Honours `X-Forwarded-Proto` only if `trust_forwarded_proto(true)` (off by default) |\n| `RequestIdLayer` | `request_id` | Propagates a valid `x-request-id` or generates UUID v4; `RequestId` extractor |\n| `RequestLogging` | `request_logging` | `http.request` span with request_id, method, matched route, status, latency_ms |\n| `Timeout` | `timeout` | 504 problem by default (`.status(..)` to change); covers response production, not body streaming |\n| `ConcurrencyLimit` | `concurrency_limit` | Bounded queue, deadline and optional body permits |\n| `BodyLimit` | `body_limit` | 413 problem via `Content-Length`; streamed bodies are capped while read |\n| `RateLimit` | `rate_limit` | Token bucket per client IP, 429 + `Retry-After` |\n\nLogging never records headers (`Authorization`, `Cookie`, API keys), query\nstrings, or bodies. Register `request_id` before `request_logging`. Request\nspans are documented in [Observability](/siderite/guides/production/observability/).\nHTTP GET/HEAD response caching is `RouteCache`; see\n[Cache](/siderite/guides/production/cache/).\n\n`App::layer` wraps the whole app. To wrap a single route, call `.layer(..)`\non its `MethodRouter` instead (`get(h).layer(l)`); the layer then runs after\nrouting and only for that path.\n\n`RateLimit` is **process-local**: with N replicas the effective limit is N\ntimes higher, and a restart resets it. The client key is the socket peer\n(available under `App::run`). Enable `trust_forwarded_for` only behind a\ntrusted proxy. Without any address (in-process tests) all requests share a\nbucket."
+      "text": "| Type | App method | Behaviour |\n|---|---|---|\n| `Cors` | `cors` | origins / methods / headers / credentials / max-age; `permissive()`. Credentials plus “any” mirrors the request instead of `*` |\n| `Compression` | `compression` | Enable gzip and Brotli with `compression`, or enable either encoding with `compression-gzip` or `compression-br` |\n| `CsrfOrigin` | `csrf_origin` | 403 problem for unsafe methods whose `Sec-Fetch-Site`/`Origin`/`Referer` is not same-origin or a configured origin; `exempt(prefix)`, `only_with_cookie()`. See [Security](/siderite/guides/http/security/) |\n| `TrustedHosts` | `trusted_hosts` | exact / `*.sub` / `*`; 400 problem otherwise |\n| `HttpsRedirect` | `https_redirect` | 308 to `https://host/path?query`. Honours `X-Forwarded-Proto` only if `trust_forwarded_proto(true)` (off by default) |\n| `RequestIdLayer` | `request_id` | Propagates a valid `x-request-id` or generates UUID v4; `RequestId` extractor |\n| `RequestLogging` | `request_logging` | `http.request` span with request_id, method, matched route, status, latency_ms |\n| `Timeout` | `timeout` | 504 problem by default (`.status(..)` to change); covers response production, not body streaming |\n| `ConcurrencyLimit` | `concurrency_limit` | Bounded queue, deadline and optional body permits |\n| `BodyLimit` | `body_limit` | 413 problem via `Content-Length`; streamed bodies are capped while read |\n| `RateLimit` | `rate_limit` | Token bucket per client IP, 429 + `Retry-After` |\n\nLogging never records headers (`Authorization`, `Cookie`, API keys), query\nstrings, or bodies. Register `request_id` before `request_logging`. Request\nspans are documented in [Observability](/siderite/guides/production/observability/).\nHTTP GET/HEAD response caching is `RouteCache`; see\n[Cache](/siderite/guides/production/cache/).\n\n`App::layer` wraps the whole app. To wrap a single route, call `.layer(..)`\non its `MethodRouter` instead (`get(h).layer(l)`); the layer then runs after\nrouting and only for that path.\n\n`RateLimit` is **process-local**: with N replicas the effective limit is N\ntimes higher, and a restart resets it. The client key is the socket peer\n(available under `App::run`). Enable `trust_forwarded_for` only behind a\ntrusted proxy. Without any address (in-process tests) all requests share a\nbucket."
     },
     {
       "id": "guides/http/middleware#lifespan",
@@ -1275,7 +1328,7 @@
       "path": "website/src/content/docs/guides/http/security.md",
       "line": 15,
       "features": [],
-      "text": "| Extractor | Reads | OpenAPI scheme name | Missing or malformed | `WWW-Authenticate` |\n|---|---|---|---|---|\n| `HttpBearer` | `Authorization: Bearer <token>` | `HTTPBearer` | 401 | `Bearer` |\n| `HttpBasic` | `Authorization: Basic <base64(user:pass)>` | `HTTPBasic` | 401 | `Basic realm=\"api\"` |\n| `ApiKey<S>` | header, query parameter, or cookie named by `S` | `S::SCHEME` | 401 | none |\n| `OAuth2PasswordBearer<S>` | `Authorization: Bearer <token>` | `S::SCHEME` | 401 | `Bearer` |\n| `OAuth2PasswordRequestForm` | urlencoded token-endpoint body | not a scheme | 422 / 415 | none |\n\n- The scheme name in `Authorization` is matched case-insensitively. A\n  bearer token that is empty or contains whitespace is rejected.\n- `HttpBasic` splits the decoded value at the **first** colon, so a\n  password may contain colons. Bad base64, invalid UTF-8, or a missing\n  colon is a 401.\n- `ApiKey` takes the first non-empty value. A missing or empty key is a\n  401 without a challenge header.\n- `OAuth2PasswordRequestForm` requires `username` and `password` (422 when\n  absent or empty). `scope` is split on whitespace into `scopes`;\n  `client_id` and `client_secret` are optional. `grant_type` is accepted\n  and not checked. A content type other than\n  `application/x-www-form-urlencoded` is a 415.\n- `Debug` on every credential type prints `[REDACTED]`.\n\n```rust\nuse siderite::security::{ApiKey, ApiKeyLocation, ApiKeySpec};\n\nstruct PartnerKey;\n\nimpl ApiKeySpec for PartnerKey {\n    const NAME: &'static str = \"X-API-Key\";\n    const LOCATION: ApiKeyLocation = ApiKeyLocation::Header; // or Query, Cookie\n    const SCHEME: &'static str = \"PartnerKey\";\n}\n\nasync fn feed(key: ApiKey<PartnerKey>) -> String {\n    format!(\"key of {} bytes\", key.key.len())\n}\n```"
+      "text": "| Extractor | Reads | OpenAPI scheme name | Missing or malformed | `WWW-Authenticate` |\n|---|---|---|---|---|\n| `HttpBearer` | `Authorization: Bearer <token>` | `HTTPBearer` | 401 | `Bearer` |\n| `HttpBasic` | `Authorization: Basic <base64(user:pass)>` | `HTTPBasic` | 401 | `Basic realm=\"api\"` |\n| `ApiKey<S>` | header, query parameter, or cookie named by `S` | `S::SCHEME` | 401 | none |\n| `OAuth2PasswordBearer<S>` | `Authorization: Bearer <token>` | `S::SCHEME` | 401 | `Bearer` |\n| `OAuth2PasswordRequestForm` | urlencoded token-endpoint body (requires `forms`) | not a scheme | 422 / 415 | none |\n\n- The scheme name in `Authorization` is matched case-insensitively. A\n  bearer token that is empty or contains whitespace is rejected.\n- `HttpBasic` splits the decoded value at the **first** colon, so a\n  password may contain colons. Bad base64, invalid UTF-8, or a missing\n  colon is a 401.\n- `ApiKey` takes the first non-empty value. A missing or empty key is a\n  401 without a challenge header.\n- `OAuth2PasswordRequestForm` requires `username` and `password` (422 when\n  absent or empty). `scope` is split on whitespace into `scopes`;\n  `client_id` and `client_secret` are optional. `grant_type` is accepted\n  and not checked. A content type other than\n  `application/x-www-form-urlencoded` is a 415.\n- `Debug` on every credential type prints `[REDACTED]`.\n\n```rust\nuse siderite::security::{ApiKey, ApiKeyLocation, ApiKeySpec};\n\nstruct PartnerKey;\n\nimpl ApiKeySpec for PartnerKey {\n    const NAME: &'static str = \"X-API-Key\";\n    const LOCATION: ApiKeyLocation = ApiKeyLocation::Header; // or Query, Cookie\n    const SCHEME: &'static str = \"PartnerKey\";\n}\n\nasync fn feed(key: ApiKey<PartnerKey>) -> String {\n    format!(\"key of {} bytes\", key.key.len())\n}\n```"
     },
     {
       "id": "guides/http/security#recommended-oauth-flow",
@@ -1431,13 +1484,69 @@
       "text": "- [Pydantic v2 mapping](/siderite/reference/pydantic/)\n- [Errors](/siderite/guides/http/errors/)\n- [OpenAPI 3.1](/siderite/guides/http/openapi/)"
     },
     {
+      "id": "guides/production/binary-size",
+      "kind": "guide",
+      "title": "Binary size",
+      "path": "website/src/content/docs/guides/production/binary-size.md",
+      "line": 5,
+      "features": [],
+      "text": "A siderite application is one executable. Its size comes from three\nplaces: the release profile, the `siderite-web` and `siderite-cli`\nfeatures the app turns on, and the database drivers it links. A new\nproject from `siderite new` already gets all three right; this page\nexplains the knobs for existing apps and for going further."
+    },
+    {
+      "id": "guides/production/binary-size#what-the-examples-weigh",
+      "kind": "guide",
+      "title": "Binary size > What the examples weigh",
+      "path": "website/src/content/docs/guides/production/binary-size.md",
+      "line": 12,
+      "features": [],
+      "text": "Stripped release binaries on x86-64 Linux, measured by\n`scripts/size-report.sh` (each example built the way a user's app is):\n\n| App | 0.2 defaults | 0.3 |\n|---|---|---|\n| `hello_world` (no database) | 9.21 MiB | 2.33 MiB |\n| `todo_sqlite` (bundled SQLite) | 9.92 MiB | 6.01 MiB |\n| `blog_postgres` | 13.54 MiB | 6.53 MiB |\n| `todo_mongo` | 19.09 MiB | 10.07 MiB |\n\nCI fails when a stripped size differs from `benchmarks/size-baseline.json`\nby more than 5%. When an example shrinks by more than 5%, update the\nbaseline with a fresh report from x86-64 Linux."
+    },
+    {
+      "id": "guides/production/binary-size#1-the-release-profile",
+      "kind": "guide",
+      "title": "Binary size > 1. The release profile",
+      "path": "website/src/content/docs/guides/production/binary-size.md",
+      "line": 28,
+      "features": [],
+      "text": "`lto = \"fat\"`, `codegen-units = 1` and `strip = \"symbols\"` remove the\nframework code an app never calls and the symbol table. This is the\nbiggest single step (about a quarter of hello world). See\n[Deploying and release builds](/siderite/guides/production/deploying/)\nfor the table, the optional `opt-level = \"z\"` and `panic = \"abort\"`, and\nwhat they cost; `siderite doctor` warns (`doctor.W007`) when the profile\nis missing."
+    },
+    {
+      "id": "guides/production/binary-size#2-framework-features",
+      "kind": "guide",
+      "title": "Binary size > 2. Framework features",
+      "path": "website/src/content/docs/guides/production/binary-size.md",
+      "line": 38,
+      "features": [
+        "runtime"
+      ],
+      "text": "Turn off what the app does not use. A project without a database:\n\n```toml\n[dependencies]\nsiderite-web = { version = \"0.3\", default-features = false, features = [\"http2\", \"openapi\"] }\nsiderite-cli = { version = \"0.3\", default-features = false, features = [\"runtime\"] }\n```\n\n`siderite new --database none` writes exactly this. With a database,\nadd `\"orm\"` to `siderite-web` and the engine to `siderite-cli`\n(`\"sqlite\"`, `\"postgres\"`, `\"mysql\"` or `\"mongodb\"`), which also brings\nthe migration commands. Everything else (`ws`, `forms`, `multipart`,\n`compression`, `static-files`, `cache`, `json-logs`, ...) is opt-in; the\n[Feature flags](/siderite/reference/features/) reference lists what each\none enables and pulls in. `siderite check` and `siderite doctor` warn\n(`features.W001`) when the code uses a feature the manifest leaves off.\n\nWhat the features save on hello world, measured one step at a time:\n\n| Step | Stripped |\n|---|---|\n| 0.2 defaults, release profile | 6.67 MiB |\n| SQLite no longer compiled in | 4.34 MiB |\n| Development commands behind `dev` | 3.22 MiB |\n| Migration runner only with a database | 2.33 MiB |\n\nTurning `http2` off saves another 0.36 MiB (an `api` project without a\ndatabase: 2.86 MiB with it, 2.50 MiB without).\n\n`http2` stays on by default: HTTP/2 matters behind most proxies and for\nbrowsers opening several streams. Turn it off only when a proxy in front\nspeaks HTTP/1.1 to the app anyway.\n\nLink-time optimisation already drops features an app enables but never\ncalls, so a stray feature costs build time more than size. The database\ndriver is different: its code is reached from the connection URL at run\ntime, so every enabled engine is linked in full. Enable only the engines\nthe app connects to."
+    },
+    {
+      "id": "guides/production/binary-size#3-static-builds-with-musl",
+      "kind": "guide",
+      "title": "Binary size > 3. Static builds with musl",
+      "path": "website/src/content/docs/guides/production/binary-size.md",
+      "line": 79,
+      "features": [],
+      "text": "A fully static binary runs on any x86-64 or arm64 Linux, including\n`scratch` and distroless images. siderite uses rustls (no OpenSSL), so a\nmusl build needs only the musl C toolchain for the few C dependencies\n(`ring`, bundled SQLite):\n\n```bash\nrustup target add x86_64-unknown-linux-musl\nsudo apt-get install musl-tools        # provides musl-gcc\nsiderite build --release --target x86_64-unknown-linux-musl\n```\n\nThe binary lands in `target/x86_64-unknown-linux-musl/release/` and\n`file` reports it as `static-pie linked`. An `api` project without a\ndatabase builds to about 3.0 MiB this way, and 6.2 MiB with bundled\nSQLite.\n\nmusl's memory allocator is slower than glibc's under many threads. For a\nbusy server, measure with your own load test; if allocation shows up,\nset a global allocator such as `mimalloc` in `main.rs`:\n\n```rust\n#[global_allocator]\nstatic GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;\n```\n\nA minimal container image then needs nothing but the binary, the\nsettings and the migrations:\n\n```dockerfile\nFROM scratch\nCOPY target/x86_64-unknown-linux-musl/release/myapp /myapp\nCOPY siderite.toml /siderite.toml\nCOPY migrations /migrations\nENTRYPOINT [\"/myapp\"]\nCMD [\"run\"]\n```\n\nAdd CA certificates (for example from `gcr.io/distroless/static`) when\nthe app makes outgoing TLS connections that verify against the system\nstore."
+    },
+    {
+      "id": "guides/production/binary-size#finding-what-is-large",
+      "kind": "guide",
+      "title": "Binary size > Finding what is large",
+      "path": "website/src/content/docs/guides/production/binary-size.md",
+      "line": 122,
+      "features": [],
+      "text": "```bash\ncargo install cargo-bloat\ncargo bloat --release --crates -n 20\n```\n\n`--crates` groups the `.text` section by crate; `--filter CRATE` lists\nthe functions of one crate. In the repository,\n`scripts/size-report.sh --top 20` prints the same table for every\nexample."
+    },
+    {
       "id": "guides/production/cache",
       "kind": "guide",
       "title": "Cache",
       "path": "website/src/content/docs/guides/production/cache.md",
       "line": 5,
       "features": [],
-      "text": "`siderite::cache` (crate `siderite-cache`) provides a small async cache API,\ntwo backends, and a response-caching middleware."
+      "text": "Enable the `cache` feature of `siderite-web` to use `siderite::cache`.\nIt provides an async cache API, two backends, and response-caching middleware."
     },
     {
       "id": "guides/production/cache#the-cache-trait",
@@ -1520,7 +1629,7 @@
       "path": "website/src/content/docs/guides/production/cli.md",
       "line": 5,
       "features": [],
-      "text": "Install the CLI, then use it instead of typing `cargo run -- …`:\n\n```bash\ncargo install siderite-cli\nsiderite new myapp                 # or: siderite new myapp --template api\ncd myapp\nsiderite run\n```\n\n`new` writes an API crate that depends on the crates.io release\nmatching the CLI's version (`siderite-web = { version = \"0.2.1\" }` from\nCLI 0.2.1); `--path DIR` points the dependencies at a local checkout\ninstead. In a Cargo package, `run`, `routes`, `check`,\n`dbshell`, `makemigrations` and the other migration commands invoke\n`cargo run -- <command>` so `AppCli` in your binary sees the app. `build`,\n`test`, `fmt`, `lint` and `clean` are `cargo build` / `test` / `fmt` /\n`clippy` / `clean` in the package, with every argument after the command\npassed through unchanged and the exit status forwarded\n(`siderite build --release` replaces `cargo build --release -p myapp`,\n`siderite lint -- -D warnings` runs Clippy). `lint` is Rust linting; it\nis unrelated to the framework's `check`. A missing `rustfmt` or `clippy`\ncomponent is reported with the `rustup component add` command to run. Without a package, `migrate` / `rollback` /\n`showmigrations` / `squashmigrations` run against JSON files.\n\n| | `siderite` in a package | Standalone (no package) | `AppCli` in your binary |\n|---|---|---|---|\n| Needs your `App` and models | compiles them via cargo | no | yes |\n| Commands | `new`, `doctor`, `verify`, `run`, `routes`, `check`, `dbshell`, `openapi export`, migrations, `build`, `test`, `fmt`, `lint`, `clean` | `migrate`, `rollback`, `showmigrations`, `squashmigrations` | `run`, `routes`, `check`, `dbshell`, migrations |\n\nExit codes: `0` success, `1` failure (or `check` found an error), `2` usage\nerror."
+      "text": "Install the CLI, then use it instead of typing `cargo run -- …`:\n\n```bash\ncargo install siderite-cli --features sqlite\nsiderite new myapp                 # or: siderite new myapp --template api\ncd myapp\nsiderite run\n```\n\n`new` writes an API crate that depends on the crates.io release\nmatching the CLI's version (`siderite-web = { version = \"0.2.1\" }` from\nCLI 0.2.1); `--path DIR` points the dependencies at a local checkout\ninstead. In a Cargo package, `run`, `routes`, `check`,\n`dbshell`, `makemigrations` and the other migration commands invoke\n`cargo run -- <command>` so `AppCli` in your binary sees the app. `build`,\n`test`, `fmt`, `lint` and `clean` are `cargo build` / `test` / `fmt` /\n`clippy` / `clean` in the package, with every argument after the command\npassed through unchanged and the exit status forwarded\n(`siderite build --release` replaces `cargo build --release -p myapp`,\n`siderite lint -- -D warnings` runs Clippy). `lint` is Rust linting; it\nis unrelated to the framework's `check`. A missing `rustfmt` or `clippy`\ncomponent is reported with the `rustup component add` command to run. Without a package, `migrate` / `rollback` /\n`showmigrations` / `squashmigrations` run against JSON files.\n\n| | `siderite` in a package | Standalone (no package) | `AppCli` in your binary |\n|---|---|---|---|\n| Needs your `App` and models | compiles them via cargo | no | yes |\n| Commands | `new`, `doctor`, `verify`, `run`, `routes`, `check`, `dbshell`, `openapi export`, migrations, `build`, `test`, `fmt`, `lint`, `clean` | `migrate`, `rollback`, `showmigrations`, `squashmigrations` | `run`, `routes`, `check`, `dbshell`, migrations |\n\nExit codes: `0` success, `1` failure (or `check` found an error), `2` usage\nerror."
     },
     {
       "id": "guides/production/cli#standalone-binary",
@@ -1529,32 +1638,34 @@
       "path": "website/src/content/docs/guides/production/cli.md",
       "line": 38,
       "features": [],
-      "text": "```bash\ncargo install siderite-cli --features postgres,mysql\nsiderite migrate --database-url postgres://app@localhost/app\nsiderite showmigrations --migrations-dir db/migrations\n```\n\nSQLite is always compiled in. PostgreSQL and MySQL are opt-in cargo\nfeatures of `siderite-cli`: `postgres` and `mysql`. The backend is picked by\nURL scheme (`sqlite:`, `postgres://`, `mysql://`); a URL for a backend that\nwas not compiled in is an error. Error messages never contain the URL.\n`squashmigrations` only reads and writes files, so it works without a\ndatabase URL."
+      "text": "```bash\ncargo install siderite-cli --features sqlite,postgres,mysql\nsiderite migrate --database-url postgres://app@localhost/app\nsiderite showmigrations --migrations-dir db/migrations\n```\n\nEvery backend is an opt-in cargo feature of `siderite-cli`: `sqlite`,\n`postgres`, `mysql` and `mongodb` (the release binaries include SQLite,\nPostgreSQL and MySQL). The backend is picked by\nURL scheme (`sqlite:`, `postgres://`, `mysql://`); a URL for a backend that\nwas not compiled in is an error. Error messages never contain the URL.\n`squashmigrations` only reads and writes files, so it works without a\ndatabase URL."
     },
     {
       "id": "guides/production/cli#appcli",
       "kind": "guide",
       "title": "CLI > `AppCli`",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 53,
-      "features": [],
-      "text": "```rust\nuse siderite_cli::{AppCli, CliSettings};\nuse siderite::prelude::*;\n\n#[tokio::main]\nasync fn main() -> std::process::ExitCode {\n    AppCli::new(build_app)\n        .models(&[User::META, Post::META])\n        .settings(\n            CliSettings::new()\n                .addr(\"0.0.0.0:8000\")\n                .database(\"default\", \"postgres://app@localhost/app\"),\n        )\n        .migrations_dir(\"migrations\")\n        .run()\n        .await\n}\n```\n\n`AppCli::new` takes a factory: `check` builds the app more than once.\n`CliSettings` holds the listen address and database URLs by alias. Build it\nfrom loaded configuration with `CliSettings::from(&siderite::config::load()?)`,\nwhich takes `server.addr` and every `databases.<alias>.url`. Its `Debug`\noutput lists aliases only. `AppCli::run_from(args)` takes explicit\narguments, which is handy in tests.\n\n`run` connects every SQL alias and registers them as the app’s\n`Databases`. Two hooks shape that registry:\n\n```rust\nAppCli::new(build_app)\n    .configure_db(|_alias, db| db.with_signals(receivers::signals()))\n    .database_router(AppRouter)\n```\n\n`configure_db` runs once per connected alias, before registration.\n`database_router` installs a [DatabaseRouter](/siderite/guides/data/database-routing/)."
+      "line": 54,
+      "features": [
+        "runtime"
+      ],
+      "text": "```rust\nuse siderite_cli::{AppCli, CliSettings};\nuse siderite::prelude::*;\n\n#[tokio::main]\nasync fn main() -> std::process::ExitCode {\n    AppCli::new(build_app)\n        .models(&[User::META, Post::META])\n        .settings(\n            CliSettings::new()\n                .addr(\"0.0.0.0:8000\")\n                .database(\"default\", \"postgres://app@localhost/app\"),\n        )\n        .migrations_dir(\"migrations\")\n        .run()\n        .await\n}\n```\n\n`AppCli::new` takes a factory: `check` builds the app more than once.\n`CliSettings` holds the listen address and database URLs by alias. Build it\nfrom loaded configuration with `CliSettings::from(&siderite::config::load()?)`,\nwhich takes `server.addr` and every `databases.<alias>.url`. Its `Debug`\noutput lists aliases only. `AppCli::run_from(args)` takes explicit\narguments, which is handy in tests.\n\n`run` connects every SQL alias and registers them as the app’s\n`Databases`. Two hooks shape that registry:\n\n```rust\nAppCli::new(build_app)\n    .configure_db(|_alias, db| db.with_signals(receivers::signals()))\n    .database_router(AppRouter)\n```\n\n`configure_db` runs once per connected alias, before registration.\n`database_router` installs a [DatabaseRouter](/siderite/guides/data/database-routing/).\n\n### Runtime and development commands\n\n`AppCli`'s commands come from `siderite-cli` features. `runtime` (`run`,\n`check`, `routes`) is always built; `migrate` adds `migrate`, `rollback`\nand `showmigrations` and comes with every engine feature (`sqlite`,\n`postgres`, `mysql`, `mongodb`), so an app without a database leaves the\nmigration runner out; `dev` adds `makemigrations`, `squashmigrations`,\n`inspectmigrations`, `openapi export`, `dbshell` and `seed`; `ai` adds the\n`ai` commands. A project from `siderite new` depends on `siderite-cli`\nwith `default-features = false, features = [\"runtime\", ENGINE]` and\ndeclares `dev = [\"siderite-cli/dev\", \"siderite-cli/ai\"]`. The `siderite`\ntool passes `--features dev` to the `cargo run` it starts when the package\ndeclares that feature, so the commands just work; `siderite build\n--release` leaves it off, and the deployed binary carries only the\nruntime commands. Without `dev`, `check` skips the model-versus-migration\ncomparison (`migrations.W001`) and the schema rendering checks; without\n`migrate` it skips the migration graph too."
     },
     {
       "id": "guides/production/cli#commands",
       "kind": "guide",
       "title": "CLI > Commands",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 93,
+      "line": 112,
       "features": [],
-      "text": "| Command | What it does |\n|---|---|\n| `run [--addr ADDR]` | Connects every configured SQL database, registers each under its alias, and serves the app. Redis and MongoDB aliases are skipped: register those yourself in the factory |\n| `routes [--json]` | Prints `METHOD PATH operation_id` for every route, mounts included |\n| `check [--json]` | Validates configuration, models, migrations, routes, and the backend. Exits `1` when an error is found |\n| `dbshell` | Starts the database’s native client |\n| `openapi export [--output PATH] [--force]` | Writes the OpenAPI 3.1 document to stdout or `PATH`; no database, server or migration |\n| `makemigrations [--name SLUG] [--empty] [--dry-run]` | Diffs compiled models against the graph and writes a JSON migration. Never connects to a database |\n| `migrate [TARGET] [--dry-run]` | Applies migrations |\n| `rollback [--steps N \\| TARGET] [--dry-run]` | Unapplies migrations |\n| `showmigrations [--json]` | `[X]` applied / `[ ]` pending |\n| `inspectmigrations` | Read-only report of interrupted migrations |\n| `squashmigrations FROM TO [--name SLUG]` | Collapses a range. Never connects to a database |\n| `sql prepare [--check]` | Refreshes (or checks in CI) the `.siderite/` offline cache for `query!` macros |\n\nSee [Migrations](/siderite/guides/data/migrations/) for the file format and\nreversibility.\n\n### Global flags\n\n| Flag | Meaning |\n|---|---|\n| `--database ALIAS` | Alias used by `migrate`, `rollback`, `showmigrations`, and `dbshell` (default `default`) |\n| `--database-url URL` | Database URL, overriding the settings |\n| `--migrations-dir DIR` | Directory of JSON migrations (default `migrations`) |\n| `--addr ADDR` | Listen address for `run` |\n| `--json` | One JSON report on stdout (`check`, `routes`; see below) |\n| `--help`, `-h` | Help |\n\nFlags may appear anywhere and take `--flag value` or `--flag=value`.\n\n### Choosing the application\n\n`run`, `routes`, `check`, `dbshell`, the migration commands, `build` and `test` act on one application package. The project flags below are accepted **before the command** only; everything after the command (or after `--`) is forwarded unchanged, so `siderite run -p 9` still hands `-p 9` to your binary.\n\n| Flag | Meaning |\n|---|---|\n| `--manifest-path PATH` | Use the workspace or package of this `Cargo.toml` (or of the directory holding one). |\n| `--package NAME`, `-p NAME` | Use this workspace member. |\n| `--bin NAME` | Run (or, for `build` / `test`, restrict to) this binary of the package. |\n\nA plain package (the nearest `Cargo.toml` with a `[package]`, no `[[bin]]`, `autobins`, `default-run` or `src/bin/`) is used directly, exactly as before, without running `cargo metadata`. Project flags, virtual workspace roots and packages with several binaries select through `cargo metadata --no-deps` (so `cargo` must be on `PATH`; otherwise the command fails with exit `1` and says so). Without project flags, when no package manifest is found above the current directory and `cargo metadata` fails (a broken or unreadable workspace, no `cargo`), commands such as `siderite migrate --database-url ...` still run in standalone mode. Only normal dependencies on `siderite-web` make a package an application (dev and build dependencies do not). Project flags before `new` are a usage error, and `-p=NAME` / `--bin=NAME` forms are accepted.\n\nSelection is deterministic:\n\n1. `--package` and `--manifest-path` win. A manifest of a virtual workspace falls through to rule 3.\n2. Otherwise the package nearest to the current directory (a nested package beats the package around it).\n3. Otherwise, from a virtual workspace root or other directory outside every package, the single member that depends on `siderite-web` and has a binary. Several candidates is a usage error (exit `2`) that lists them and names `--package`; none keeps the usual \"needs an application\" error.\n\nIn the chosen package, `--bin` wins, then `default-run`, then the only binary. Several binaries with neither is a usage error listing them; `build` and `test` do not need a choice. Paths are passed to cargo as separate arguments, so directories with spaces work.\n\n```bash\nsiderite -p api run                      # from a virtual workspace root\nsiderite --manifest-path \"my app/Cargo.toml\" routes\nsiderite --bin serve check\n```\n\n### Precedence\n\n**Listen address** (`run`): `--addr`, then the `ADDR` environment\nvariable, then `CliSettings::addr`, then `127.0.0.1:8000`. Empty values\ncount as unset.\n\n**Database** (`migrate`, `rollback`, `showmigrations`, `dbshell`):\n`--database-url`, then the URL configured for the selected alias, then,\nfor the `default` alias only, `DATABASE_URL`. With none of those, the\ncommand fails with a “no database” error naming the alias."
+      "text": "| Command | What it does |\n|---|---|\n| `run [--addr ADDR]` | Connects every configured SQL database, registers each under its alias, and serves the app. Redis and MongoDB aliases are skipped: register those yourself in the factory |\n| `routes [--json]` | Prints `METHOD PATH operation_id` for every route, mounts included |\n| `check [--json]` | Validates configuration, models, migrations, routes, and the backend. Exits `1` when an error is found. Run through the `siderite` tool, it first warns (`features.W001`, on stderr) when the code uses a `siderite-web` feature that `Cargo.toml` leaves off |\n| `dbshell` | Starts the database’s native client |\n| `openapi export [--output PATH] [--force]` | Writes the OpenAPI 3.1 document to stdout or `PATH`; no database, server or migration |\n| `makemigrations [--name SLUG] [--empty] [--dry-run]` | Diffs compiled models against the graph and writes a JSON migration. Never connects to a database |\n| `migrate [TARGET] [--dry-run]` | Applies migrations |\n| `rollback [--steps N \\| TARGET] [--dry-run]` | Unapplies migrations |\n| `showmigrations [--json]` | `[X]` applied / `[ ]` pending |\n| `inspectmigrations` | Read-only report of interrupted migrations |\n| `squashmigrations FROM TO [--name SLUG]` | Collapses a range. Never connects to a database |\n| `sql prepare [--check]` | Refreshes (or checks in CI) the `.siderite/` offline cache for `query!` macros |\n\nSee [Migrations](/siderite/guides/data/migrations/) for the file format and\nreversibility.\n\n### Global flags\n\n| Flag | Meaning |\n|---|---|\n| `--database ALIAS` | Alias used by `migrate`, `rollback`, `showmigrations`, and `dbshell` (default `default`) |\n| `--database-url URL` | Database URL, overriding the settings |\n| `--migrations-dir DIR` | Directory of JSON migrations (default `migrations`) |\n| `--addr ADDR` | Listen address for `run` |\n| `--json` | One JSON report on stdout (`check`, `routes`; see below) |\n| `--help`, `-h` | Help |\n\nFlags may appear anywhere and take `--flag value` or `--flag=value`.\n\n### Choosing the application\n\n`run`, `routes`, `check`, `dbshell`, the migration commands, `build` and `test` act on one application package. The project flags below are accepted **before the command** only; everything after the command (or after `--`) is forwarded unchanged, so `siderite run -p 9` still hands `-p 9` to your binary.\n\n| Flag | Meaning |\n|---|---|\n| `--manifest-path PATH` | Use the workspace or package of this `Cargo.toml` (or of the directory holding one). |\n| `--package NAME`, `-p NAME` | Use this workspace member. |\n| `--bin NAME` | Run (or, for `build` / `test`, restrict to) this binary of the package. |\n\nA plain package (the nearest `Cargo.toml` with a `[package]`, no `[[bin]]`, `autobins`, `default-run` or `src/bin/`) is used directly, exactly as before, without running `cargo metadata`. Project flags, virtual workspace roots and packages with several binaries select through `cargo metadata --no-deps` (so `cargo` must be on `PATH`; otherwise the command fails with exit `1` and says so). Without project flags, when no package manifest is found above the current directory and `cargo metadata` fails (a broken or unreadable workspace, no `cargo`), commands such as `siderite migrate --database-url ...` still run in standalone mode. Only normal dependencies on `siderite-web` make a package an application (dev and build dependencies do not). Project flags before `new` are a usage error, and `-p=NAME` / `--bin=NAME` forms are accepted.\n\nSelection is deterministic:\n\n1. `--package` and `--manifest-path` win. A manifest of a virtual workspace falls through to rule 3.\n2. Otherwise the package nearest to the current directory (a nested package beats the package around it).\n3. Otherwise, from a virtual workspace root or other directory outside every package, the single member that depends on `siderite-web` and has a binary. Several candidates is a usage error (exit `2`) that lists them and names `--package`; none keeps the usual \"needs an application\" error.\n\nIn the chosen package, `--bin` wins, then `default-run`, then the only binary. Several binaries with neither is a usage error listing them; `build` and `test` do not need a choice. Paths are passed to cargo as separate arguments, so directories with spaces work.\n\n```bash\nsiderite -p api run                      # from a virtual workspace root\nsiderite --manifest-path \"my app/Cargo.toml\" routes\nsiderite --bin serve check\n```\n\n### Precedence\n\n**Listen address** (`run`): `--addr`, then the `ADDR` environment\nvariable, then `CliSettings::addr`, then `127.0.0.1:8000`. Empty values\ncount as unset.\n\n**Database** (`migrate`, `rollback`, `showmigrations`, `dbshell`):\n`--database-url`, then the URL configured for the selected alias, then,\nfor the `default` alias only, `DATABASE_URL`. With none of those, the\ncommand fails with a “no database” error naming the alias."
     },
     {
       "id": "guides/production/cli#development-loop",
       "kind": "guide",
       "title": "CLI > Development loop",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 163,
+      "line": 182,
       "features": [],
       "text": "```bash\nsiderite dev                       # build, run, r+Enter rebuilds\nsiderite dev -- --addr 0.0.0.0:8000\n```\n\n`dev` builds the app, runs it, and rebuilds when a file the binary was\ncompiled from changes (taken from cargo's dep-info, so path dependencies\nand `include_str!` files count), or `Cargo.toml`, `Cargo.lock`,\n`siderite.toml` or `migrations/`. Files the app writes at run time never\ntrigger a rebuild, and editing a migration never applies it. A failed\nbuild keeps the previous version serving; a successful one stops the old process (SIGTERM, then SIGKILL\nafter `--grace-ms`, default 5 s, including anything it started) and waits\nfor its port to be free before starting the new one. Ctrl-C cancels a\nbuild and stops the app. This restarts the process; it is not hot reload."
     },
@@ -1563,7 +1674,7 @@
       "kind": "guide",
       "title": "CLI > Generators",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 180,
+      "line": 199,
       "features": [],
       "text": "```bash\nsiderite generate route items             # src/routes/items.rs\nsiderite generate route items --dry-run   # show it only\nsiderite generate model book title:String 'pages:i32?' --table books\nsiderite generate model edition 'book:ForeignKey<book>' \\\n  'status:Enum<Draft,Published>?=Draft' 'title:String=Untitled edition' price:f64=9.95\nsiderite generate resource book title:String --table books\nsiderite generate test resource book title:String --table books\n```\n\nA generated route module has one documented handler (`GET /items`,\noperation ID `items_index`), its response type and a `routes()` function.\nsiderite never edits your existing code; it prints the two lines that\nregister the module. A generated model has an `id` primary key and\naccepts scalar fields (`i32`, `i64`, `f64`, `bool`, or `String`), relations\n(`ForeignKey<Target>` and `OneToOne<Target>`), and text-backed Rust enums\n(`Enum<First,Second>`). Append `?` for a nullable field. A relation target can be\na snake_case sibling module such as `book` or an explicit type path such as\n`crate::models::book::Book`. Append `=DEFAULT` to set a database default on a\nscalar or enum field. Use an integer, finite `f64` (decimal or scientific\nnotation), boolean, literal string, or declared enum variant according to the\nfield type. Register the model and its relation\ntargets with `AppCli::models`, then run `makemigrations`.\n\n`generate resource` uses scalar fields with optional `?` and adds a paged list (ordered by `id`, at most 100 per\npage, always two queries), create, get, replace (`PUT`), partial update\n(`PATCH`: absent fields stay, `null` clears nullable ones) and delete\nhandlers with validated bodies, 404s for missing rows and an `id` that\nnever changes; they have no authentication until you add it.\nExisting files are never overwritten.\n\n`generate test route NAME` and `generate test resource NAME ...` (the\nsame arguments as the generator) write `tests/NAME.rs` with\n`siderite-testkit`: status codes, content type, the documented operation,\na create-then-fetch round trip, and failure cases (a `405`, rejected\nbodies, a `404`). A resource test creates a throwaway in-memory SQLite\ndatabase from the model, so your configured databases are never used.\n\n### CI workflow\n\n```bash\nsiderite generate ci --dry-run   # .github/workflows/siderite.yml\nsiderite generate ci\n```\n\nA GitHub Actions workflow that runs `siderite verify` on every push and\npull request and keeps the JSON report as an artifact. A separate `live`\njob runs `siderite verify --live` only by hand or on `main`, with\nPostgreSQL or MySQL service containers when the CLI is built with those\nfeatures. The Rust version is pinned (toolchain file, `rust-version`, or\nthe `rustc` you use now) and the CLI is installed exactly as\n`Cargo.lock` pins it. The workflow holds no secrets. An existing workflow\nis never overwritten; `--update` replaces only one this command wrote."
     },
@@ -1572,7 +1683,7 @@
       "kind": "guide",
       "title": "CLI > Dependencies",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 236,
+      "line": 255,
       "features": [],
       "text": "```bash\nsiderite add serde --features derive   # cargo add for the app package\nsiderite add --preset postgres         # enable PostgreSQL support\nsiderite add --preset mysql --dry-run  # show the change only\nsiderite remove serde\n```\n\nCargo makes every manifest edit, so `workspace = true` and path or git\nsources stay as they are. A preset only adds a feature to the existing\n`siderite-cli` dependency. `remove --preset` changes nothing and tells you\nwhich feature to delete by hand, so features you added yourself survive."
     },
@@ -1581,7 +1692,7 @@
       "kind": "guide",
       "title": "CLI > Setup",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 250,
+      "line": 269,
       "features": [],
       "text": "```bash\nsiderite setup             # report only\nsiderite setup --install   # also run the rustup steps it suggests\n```\n\nChecks rustup, `rustc` (against siderite's minimum Rust version),\n`cargo`, `rustfmt`, `clippy` and a C linker, and prints the exact command\nto fix each gap for your operating system. `--install` runs only rustup\ncommands (toolchain and components) and never edits shell profiles or\ninstalls system packages."
     },
@@ -1590,7 +1701,7 @@
       "kind": "guide",
       "title": "CLI > Shell completions",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 263,
+      "line": 282,
       "features": [],
       "text": "```bash\nsiderite completions bash > ~/.local/share/bash-completion/completions/siderite\nsiderite completions fish > ~/.config/fish/completions/siderite.fish\nsiderite completions zsh > \"${fpath[1]}/_siderite\"\n```\n\nGenerated from the same command list as the help, so they never drift.\nYour shell profile is never edited."
     },
@@ -1599,7 +1710,7 @@
       "kind": "guide",
       "title": "CLI > Local services",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 274,
+      "line": 293,
       "features": [],
       "text": "```bash\nsiderite services up            # PostgreSQL in a container, ready to use\nexport \"$(siderite services env)\"   # DATABASE_URL for this shell\nsiderite services down          # stop it; the data stays\nsiderite services destroy postgres --yes   # delete container and data\n```\n\nOptional, and only with a container runtime you installed: Docker or\nPodman on `PATH`, or the program named by `SIDERITE_CONTAINER_RUNTIME`.\nEach project gets its own container and data volume, named after the\npackage directory and a random id. The port is published on `127.0.0.1`\nonly, and the password is generated; both are kept in `.siderite/local/`,\nwhich git ignores. `up` waits until the database accepts connections\n(`--timeout`, default 60 s). Reports never show the password;\n`services env` prints it, because that is what it is for."
     },
@@ -1608,7 +1719,7 @@
       "kind": "guide",
       "title": "CLI > Doctor",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 292,
+      "line": 311,
       "features": [],
       "text": "```bash\nsiderite doctor          # or: siderite doctor --json\n```\n\nChecks, without building the app or touching a database: `rustc` and\n`cargo` are present and at least the Rust version siderite and your\npackage need; `rustfmt` and `clippy` are installed; `siderite.toml` and\n`SIDERITE_*` variables load; each database alias uses a supported scheme\nthat this `siderite` binary was built for; and whether the listen address\nis free (advisory). Missing `psql`/`mysql`/`sqlite3` clients are reported\nfor information only. Every warning or error comes with a fix hint; the\nexit code is `1` when a check fails.\n\n`siderite doctor --live [--database ALIAS]... [--timeout-ms N]` also\nconnects to the configured databases (all of them, or the ones named),\nread-only, and reads each one's migration status: at most four at a\ntime, each within the timeout (default 5 s). Only the requested aliases\ncan fail, errors never show URLs, SQLite files are opened read-only and\nnever created, and Redis/MongoDB aliases are not probed."
     },
@@ -1617,7 +1728,7 @@
       "kind": "guide",
       "title": "CLI > Verify",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 314,
+      "line": 333,
       "features": [],
       "text": "```bash\nsiderite verify          # fmt, lint, build, test and check\nsiderite verify --live   # also the ignored (live-service) tests\n```\n\nOne report for the whole local verification: each step's status, time\nand, on failure, the redacted end of its output. A failed build skips the\ntests and the framework check; files are never reformatted and migrations\nare never applied. `--json` writes one `verify` envelope; compiler errors\nand Clippy findings appear there with their codes, file spans and rendered\nexplanations."
     },
@@ -1626,7 +1737,7 @@
       "kind": "guide",
       "title": "CLI > Configuration",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 328,
+      "line": 347,
       "features": [],
       "text": "```bash\nsiderite config show             # every value and its source, redacted\nsiderite config validate --json  # load it and check database URLs\n```\n\nBoth read what `siderite_config::load` reads from the package\ndirectory: `siderite.toml`, `SIDERITE_*` variables and the `DATABASE_URL`\nand `ADDR` aliases. `show` prints each resolved key with the source that\nwon: a default, the file, the variable's name or an override. Secrets are\nalways redacted (`--redacted` only says so): secret keys show `***`, URLs\nlose their passwords. `validate` exits `1` when the settings do not load\n(`config.E004`) or a database URL is unusable (`config.E002`,\n`config.E003`)."
     },
@@ -1635,7 +1746,7 @@
       "kind": "guide",
       "title": "CLI > Docs search",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 344,
+      "line": 363,
       "features": [],
       "text": "```bash\nsiderite docs search queryset filter\nsiderite docs search transaction --json --limit 3\n```\n\nSearches the documentation of the installed CLI's version without a\nnetwork connection. Results name the source file and line, link to it at\nthe release tag and list the Cargo features the section mentions. If your\nproject's `Cargo.lock` uses another siderite version, a warning says so."
     },
@@ -1644,7 +1755,7 @@
       "kind": "guide",
       "title": "CLI > Explain",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 356,
+      "line": 375,
       "features": [],
       "text": "```bash\nsiderite explain models.E003     # cause, fix, verification command\nsiderite explain E0308           # points to rustc --explain\nsiderite explain --list          # every siderite code\n```\n\nEvery diagnostic code siderite reports has an entry: why it appears, the\nsmallest correction and the command that shows it is fixed, for this\nversion. Compiler codes and Clippy lints point to their official pages\ninstead of a siderite explanation; an unknown code exits `1`."
     },
@@ -1653,7 +1764,7 @@
       "kind": "guide",
       "title": "CLI > AI context",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 369,
+      "line": 388,
       "features": [],
       "text": "```bash\nsiderite ai dump-context            # Markdown\nsiderite ai dump-context --json     # versioned JSON envelope\nsiderite ai dump-context --live     # also read migration status\n```\n\n`siderite ai init` writes `.siderite/context.md` for AI assistants:\ncommands, conventions, this project's models and routes, and examples\ncompiled against your siderite version. Rerun it after changes (`--check`\ntells CI when it is stale). Only the block between its markers is\ngenerated; your notes around it are kept, and a hand-edited block is\nleft alone unless you pass `--force`. `--link AGENTS.md` (or any\ninstruction file, relative to the repository root) adds a short block\nthere pointing at the context file; nothing else in that file changes,\nreruns are idempotent, and a file with broken or repeated blocks stops\nwith `ai.E002`.\n\n`ai dump-context` describes the app from its compiled metadata: framework\nversion, database aliases and backend kinds (never URLs), models and\ntheir fields, documented routes, and migration status (`unknown` unless\n`--live`). Output is bounded (`--max-bytes`), says what was cut, and is\nredacted. It names the binary and its build time so stale context can be\nrecognised.\n\nFor one task, `siderite ai context --task \"add a tag filter to posts\"`\npicks the matching models and routes, the relevant documentation and\nexamples for your siderite version, and any files you name with\n`--include`, within a byte budget (`--budget`, default 32768). It says\nwhat it left out and what it could not know. Included files must be in\nthe app package; git-ignored and secret-looking files are skipped.\n\nBefore handing work back, `siderite ai validate` runs the same steps as\n`siderite verify` and lists each failure with its file and line, the fix\n`siderite explain` gives for its code, a documentation link and the\ncommand that reproduces it. It changes nothing, and a clean report only\nmeans these checks passed: application logic still needs its own tests."
     },
@@ -1662,7 +1773,7 @@
       "kind": "guide",
       "title": "CLI > JSON output",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 408,
+      "line": 427,
       "features": [],
       "text": "`check`, `docs search`, `doctor`, `explain`, `routes`, `showmigrations` and `verify` accept `--json`, before or after the command\n(`siderite --json routes`, `siderite check --json`). Stdout then carries\nexactly one JSON value and a newline, a versioned envelope described by\n[`docs/schemas/cli-report-v1.json`](https://github.com/ssraavi/siderite/blob/master/docs/schemas/cli-report-v1.json):\n\n```json\n{\"schema_version\":1,\"command\":\"routes\",\"ok\":true,\"data\":{\"routes\":[]},\"diagnostics\":[]}\n```\n\n- Exit codes keep their meaning: `0` success, `1` failure (`check` found an\n  error, `ok: false`), `2` usage error.\n- Every failure is an envelope too, with `data: null`, `ok: false` and one\n  diagnostic: `cli.E001` usage error, `cli.E002` the command failed,\n  `cli.E003` the application exited without a report (build failure,\n  crash, or a `siderite-cli` that predates `--json`).\n- Through `siderite`, cargo's build output and anything the app factory\n  prints go to stderr: the app writes its report to a private file\n  (`SIDERITE_REPORT_PATH`), never to the shared stdout.\n- `--json` with any other command, with `--help`, or without a command is\n  a usage error. `routes` lists documented routes only (hidden endpoints\n  are omitted).\n- `showmigrations --json` reports the selected alias, where its URL came\n  from (never the URL), and each migration's `id` and `applied` flag in\n  the text order. It is a read-only live query bounded to 30 seconds; a\n  missing database or unreadable history is a failure, never an empty\n  list."
     },
@@ -1671,7 +1782,7 @@
       "kind": "guide",
       "title": "CLI > OpenAPI export",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 437,
+      "line": 456,
       "features": [],
       "text": "```bash\nsiderite openapi export > openapi.json\nsiderite openapi export --output openapi.json --force\n```\n\nThe document is the one `/openapi.json` serves (`App::openapi()`),\npretty-printed and deterministic, and export works with the HTTP docs\ndisabled. Only the app factory runs, so keep it free of side effects. A\nrelative `--output` is resolved against your current directory; the file\nis written atomically and an existing file is replaced only with `--force`."
     },
@@ -1680,7 +1791,7 @@
       "kind": "guide",
       "title": "CLI > Release packages",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 450,
+      "line": 469,
       "features": [],
       "text": "```toml\n# Cargo.toml\n[package.metadata.siderite.package]\nassets = [\"static\"]        # migrations/ is included when it exists\n```\n\n```bash\nsiderite build                  # once, to create Cargo.lock; commit it\nsiderite package --release      # target/siderite-package/NAME-VERSION-HOST\n```\n\nThe package is a directory with the release binary (`bin/NAME`), the\ndeclared assets, the migrations, `manifest.json` (versions, target,\n`rustc`, every file's size and SHA-256, the shared libraries the binary\nneeds) and `SHA256SUMS` for `sha256sum -c`. The build uses\n`--locked`, so it uses exactly the versions in `Cargo.lock`. `.env*`\nfiles, databases, keys, `.git*`, `target` and `.siderite` are always left\nout, and a declared file that holds a credential stops packaging. The\nbinary is run once with an empty `PATH` to show it works without Cargo.\nNothing is deployed and no migration is applied."
     },
@@ -1689,7 +1800,7 @@
       "kind": "guide",
       "title": "CLI > Upgrades",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 473,
+      "line": 492,
       "features": [],
       "text": "```bash\nsiderite upgrade --to 0.2.0 --dry-run\n```\n\nA preview only; nothing is written. For each siderite dependency it shows\nthe manifest to edit and the change: a registry version, a git tag\n`v0.2.0`, or, for a path dependency, a note to check out that version\nthere yourself. Inherited `workspace = true` dependencies are edited in\nthe workspace root. It says what semver allows and lists the changed,\nremoved, deprecated and security notes this CLI carries for the target;\nwithout notes, compatibility is reported as unknown. It ends with the\ncommands that verify the upgrade, including an OpenAPI comparison."
     },
@@ -1698,7 +1809,7 @@
       "kind": "guide",
       "title": "CLI > MCP server",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 488,
+      "line": 507,
       "features": [],
       "text": "```bash\ncargo install siderite-cli --features mcp\nsiderite mcp      # Model Context Protocol on stdin/stdout\n```\n\nAn optional, read-only Model Context Protocol server for editors and\nassistants, built on the official Rust SDK. It offers tools only, never\nwrites files or runs commands, and has no network listener. Messages are\nlimited to 1 MiB, each call to 30 seconds and a 256 KiB result, cancelled\ncalls stop, and closing stdin ends it. Stdout carries protocol messages\nonly. Its tools search this version's docs, explain diagnostic codes and\nlist the commands, with the same results as `docs search --json`,\n`explain --json` and `commands --json`.\n\n`siderite mcp --app` also offers the selected application's summary,\ndocumented routes, models and OpenAPI document. The app is built and run\nonly when one of these tools is first called; answers are cached until\nthe project's files change and say whether they are `cached`, `rebuilt`\nor `stale`. It adds `project_check` (framework checks, not lint), and\n`--live --database ALIAS` adds read-only migration status for the named\naliases only. Migrations are never applied through MCP."
     },
@@ -1707,7 +1818,7 @@
       "kind": "guide",
       "title": "CLI > Comparing OpenAPI documents",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 512,
+      "line": 531,
       "features": [],
       "text": "```bash\nsiderite openapi export --output openapi.json   # on the old version\nsiderite openapi diff openapi.json new.json     # exit 1 on breaking\n```\n\n`openapi diff BASE CURRENT` reads two local JSON documents and lists what\nchanged for existing clients. Changes are breaking (removed operations,\nnewly required inputs, narrower request schemas, response properties that\ndisappear), unknown (things it does not compare) or additive. Each change\nnames its JSON pointer in either document. Only `#/` references are\nfollowed; nothing is fetched. Unknown counts as incompatible, so the exit\nstatus is `1` for breaking or unknown changes, which suits a CI check."
     },
@@ -1716,7 +1827,7 @@
       "kind": "guide",
       "title": "CLI > `check`",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 527,
+      "line": 546,
       "features": [],
       "text": "`check` runs without starting a server or opening a database. Each issue\nprints as `error: [models.E003] message` or `warning: [id] message`.\nMessages never contain database URLs.\n\n| Id | Level | Meaning |\n|---|---|---|\n| `config.E001` | error | models are registered but no `default` database is configured |\n| `config.E002` | error | a database URL has no scheme or does not parse |\n| `config.E003` | error | a database URL uses an unsupported scheme |\n| `models.E001` | error | two models use the same table |\n| `models.E002` | error | a model name is registered more than once |\n| `models.E003` | error | a model has no primary key |\n| `models.E004` | error | a foreign key points to a model that is not registered |\n| `models.E005` | error | a many-to-many relation (or its through model) targets an unregistered model |\n| `models.E006` | error | two fields map to the same column |\n| `models.E007` | error | a model has more than one primary-key field |\n| `migrations.E001` | error | the migration files cannot be loaded |\n| `migrations.E002` | error | the migration dependency graph is invalid |\n| `migrations.E003` | error | the migrations do not replay cleanly |\n| `migrations.W001` | warning | model changes are not recorded in any migration; run `makemigrations` |\n| `openapi.E001` | error | the OpenAPI document cannot be generated |\n| `routes.E001` | error | the app cannot be built into a router |\n| `backend.E001` | error | the `default` database is Redis, which cannot hold models |\n| `backend.E002` | error | a model needs joins the `default` backend does not support |\n| `backend.E003` | error | the schema cannot be created on the `default` backend |\n| `backend.W001` | warning | the backend has no schema migrations; `migrate` will refuse to run |\n\nMigration checks are skipped when no migrations directory is passed to\n`siderite_cli::check`; `AppCli` always passes its own."
     },
@@ -1725,7 +1836,7 @@
       "kind": "guide",
       "title": "CLI > Seed datasets",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 559,
+      "line": 578,
       "features": [],
       "text": "```rust\nAppCli::new(build_app)\n    .seed(\"demo\", \"A user with two posts\", |s| async move {\n        // s.db is the selected database, inside one transaction\n        demo_data(&s.db).await?;\n        Ok(())\n    })\n```\n\n```bash\nsiderite seed --list\nsiderite seed --dataset demo                # the `default` database\nsiderite --database analytics seed --dataset demo\n```\n\nA dataset runs only when you name it: never on startup, after\nmigrations or by default. The report says which dataset went into which\ndatabase alias, with the URL's password removed. The whole dataset runs in\none transaction (SQLite, PostgreSQL and MySQL), so a failure\n(`seed.E001`) leaves nothing behind. Seeding never deletes or resets\ndata, never reads SQL files, and is not a migration: nothing is recorded\nand there is nothing to roll back. Write datasets so a second run is\nharmless, for example by looking rows up before inserting them."
     },
@@ -1734,7 +1845,7 @@
       "kind": "guide",
       "title": "CLI > `dbshell`",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 585,
+      "line": 604,
       "features": [],
       "text": "`dbshell` starts `sqlite3`, `psql`, or `mysql` on the selected database and\nreturns the client’s exit code. Passwords never appear on the command line\nor in output: `psql` receives `PGPASSWORD` and `mysql` receives `MYSQL_PWD`\nin its environment. A userinfo password and a PostgreSQL `?password=` query\nparameter both move into `PGPASSWORD` and are stripped from the URL passed\nto `psql`. A URL that carries `sslpassword` is refused. For MySQL only\nhost, port, user, and database are forwarded. An in-memory SQLite URL, an\nunknown scheme, or a client that is not on `PATH` is an error. MongoDB and\nRedis are not supported."
     },
@@ -1743,7 +1854,7 @@
       "kind": "guide",
       "title": "CLI > See also",
       "path": "website/src/content/docs/guides/production/cli.md",
-      "line": 597,
+      "line": 616,
       "features": [],
       "text": "- [Checked SQL](/siderite/guides/data/sql-macros/) — `siderite sql prepare [--check]`\n- [Migrations](/siderite/guides/data/migrations/)\n- [Configuration](/siderite/guides/production/config/)\n- [Signals](/siderite/guides/data/signals/)"
     },
@@ -1800,6 +1911,42 @@
       "line": 94,
       "features": [],
       "text": "- [CLI](/siderite/guides/production/cli/)\n- [Cache](/siderite/guides/production/cache/)\n- [Database routing](/siderite/guides/data/database-routing/)"
+    },
+    {
+      "id": "guides/production/deploying",
+      "kind": "guide",
+      "title": "Deploying and release builds",
+      "path": "website/src/content/docs/guides/production/deploying.md",
+      "line": 5,
+      "features": [],
+      "text": "Build the binary you deploy with `siderite build --release` (or\n`cargo build --release`). Copy the executable and `siderite.toml` to the\nserver, or configure it with `SIDERITE_*` variables. For a database-backed\napp, also copy the `migrations/` directory and run `./myapp migrate`.\nStart the app with `./myapp run`."
+    },
+    {
+      "id": "guides/production/deploying#the-release-profile",
+      "kind": "guide",
+      "title": "Deploying and release builds > The release profile",
+      "path": "website/src/content/docs/guides/production/deploying.md",
+      "line": 12,
+      "features": [],
+      "text": "`siderite new` writes this profile into the new project's `Cargo.toml`:\n\n```toml\n[profile.release]\nlto = \"fat\"\ncodegen-units = 1\nstrip = \"symbols\"\n```\n\n| Setting | Effect |\n|---|---|\n| `lto = \"fat\"` | Optimises across crates and drops the framework code the app never calls. Slower release builds, no runtime cost. |\n| `codegen-units = 1` | Lets LTO see the whole crate at once: smaller and usually faster code, slower builds. |\n| `strip = \"symbols\"` | Removes the symbol table. Panic messages keep their text; backtraces lose function names. |\n\nTogether they take the hello-world app from about 9.7 MB to about 7.0 MB\nstripped size on x86-64 Linux (`scripts/size-report.sh` in the\nrepository measures the examples). Debug builds and `cargo test` are not\naffected.\n\nOnly the workspace root's profile applies. If a setting is missing or\ndiffers from the recommended profile, `siderite doctor` warns\n(`doctor.W007`) and prints the table to add."
+    },
+    {
+      "id": "guides/production/deploying#optional-settings",
+      "kind": "guide",
+      "title": "Deploying and release builds > Optional settings",
+      "path": "website/src/content/docs/guides/production/deploying.md",
+      "line": 38,
+      "features": [],
+      "text": "These shrink the binary further but change behaviour, so they are not in\nthe default profile:\n\n```toml\n[profile.release]\nopt-level = \"z\"   # or \"s\": optimise for size, not speed\npanic = \"abort\"   # no unwinding\n```\n\n- `opt-level = \"z\"` often saves another 10–30% but costs throughput on\n  hot paths (JSON, validation, the ORM). Measure with your own load test\n  first.\n- `panic = \"abort\"` removes the unwinding tables. With unwinding, a panic\n  in a handler fails only the request (or connection) it ran on; with\n  `abort` the whole process exits, dropping every request in flight. Use\n  it only where a supervisor restarts the process and that is\n  acceptable."
+    },
+    {
+      "id": "guides/production/deploying#keeping-symbols-for-profiling",
+      "kind": "guide",
+      "title": "Deploying and release builds > Keeping symbols for profiling",
+      "path": "website/src/content/docs/guides/production/deploying.md",
+      "line": 58,
+      "features": [],
+      "text": "To profile a release build, override the strip setting for one build\nwithout editing the manifest:\n\n```bash\nCARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 \\\n  siderite build --release\n```"
     },
     {
       "id": "guides/production/observability",
@@ -1950,6 +2097,42 @@
       "text": "- [Architecture](/siderite/internals/architecture/)\n- [Prelude](/siderite/reference/prelude/)\n- [API rustdoc](/siderite/reference/rustdoc/)"
     },
     {
+      "id": "reference/features",
+      "kind": "guide",
+      "title": "Feature flags",
+      "path": "website/src/content/docs/reference/features.md",
+      "line": 5,
+      "features": [],
+      "text": "An application binary contains only the features it turns on. Defaults\ncover a typical JSON API with a database; everything else is opt-in.\nFeature gates affect both the API and runtime behavior. The tables below\nshow which APIs and behaviors each feature enables."
+    },
+    {
+      "id": "reference/features#siderite-web",
+      "kind": "guide",
+      "title": "Feature flags > `siderite-web`",
+      "path": "website/src/content/docs/reference/features.md",
+      "line": 11,
+      "features": [],
+      "text": "| Feature | Default | Enables | Pulls in |\n|---|---|---|---|\n| `orm` | yes | `siderite::orm`, `#[derive(Model)]`, `#[model_hooks]`, `#[receiver]`, `query!` and friends, `App::database`, `State<Databases>`, `Page::fetch`, `sql_check` | `siderite-orm`, `siderite-sql-macros`, `rust_decimal` |\n| `openapi` | yes | `/openapi.json`, Swagger UI (`/docs`) and ReDoc (`/redoc`) | (routes only) |\n| `http2` | yes | HTTP/2 and h2c next to HTTP/1.1 | `h2`, hyper's HTTP/2 |\n| `regex` | yes | `#[field(pattern = \"...\")]` | `regex` |\n| `url` | yes | `Url`, `HttpUrl`, `#[field(url)]` | `url`, `idna` |\n| `ws` | no | `#[ws]`, `WebSocketUpgrade`, `WebSocket`, `Message` | axum's `ws` (`tokio-tungstenite`) |\n| `forms` | no | `Form<T>`, `OAuth2PasswordRequestForm` | axum's `form` |\n| `multipart` | no | `Multipart`, `MultipartField` | axum's `multipart` (`multer`) |\n| `compression` | no | `Compression` with gzip and brotli | `compression-gzip` + `compression-br` |\n| `compression-gzip` | no | `Compression` with gzip | `flate2` |\n| `compression-br` | no | `Compression` with brotli | `brotli` |\n| `static-files` | no | `App::static_files`, `App::spa` | tower-http's `fs` |\n| `cache` | no | `siderite::cache` (`MemoryCache`, `RedisCache`, `RouteCache`) | `siderite-cache`, `lru` |\n| `json-logs` | no | `log.json = true` | tracing-subscriber's `json` |\n| `msgpack` | no | `MsgPack`, `MsgPackDump` | `rmp-serde` |\n| `task-redis`, `task-rabbitmq` | no | durable background task queues | `redis`, `lapin` |\n| `sql-sqlite`, `sql-postgres`, `sql-mysql` | no | live checks of `query!` at build time (implies `orm`) | the database driver, at build time |\n\n`siderite new` writes `default-features = false` with `http2`,\n`openapi` and, unless `--database none`, `orm`. `siderite check` and\n`siderite doctor` warn (`features.W001`) when the code uses a feature\nthat is off.\n\nWithout `openapi`, handlers still describe themselves: `App::openapi()`\nand `siderite openapi export` produce the same document; only the routes\nthat serve it are left out. JSON objects keep declaration order in every\nbuild (`serde_json`'s `preserve_order`), so a value dump and a streamed\ndump agree byte for byte.\n\n### What a missing feature looks like\n\n| Using | Without | Error |\n|---|---|---|\n| `#[derive(Model)]`, `#[model_hooks]`, `#[receiver]` | `orm` | \"need the `orm` feature of siderite-web\" |\n| `#[ws]` | `ws` | \"#[ws] needs the `ws` feature of siderite-web\" |\n| `#[field(pattern)]` | `regex` | \"#[field(pattern)] needs the `regex` feature of siderite-web\" |\n| `#[field(url)]` | `url` | \"#[field(url)] needs the `url` feature of siderite-web\" |\n| `Form`, `Multipart`, `Compression`, `App::static_files`, `siderite::cache`, ... | its feature | \"cannot find\" (the table above names the feature) |\n| `log.json = true` | `json-logs` | a configuration error at startup |"
+    },
+    {
+      "id": "reference/features#siderite-cli",
+      "kind": "guide",
+      "title": "Feature flags > `siderite-cli`",
+      "path": "website/src/content/docs/reference/features.md",
+      "line": 55,
+      "features": [],
+      "text": "| Feature | Default | Enables |\n|---|---|---|\n| `runtime` | yes | `run`, `check`, `routes` (always built) |\n| `migrate` | via `dev`, `ai` and every engine | `migrate`, `rollback`, `showmigrations` |\n| `dev` | yes | `makemigrations`, `squashmigrations`, `inspectmigrations`, `openapi export`, `dbshell`, `seed` |\n| `ai` | yes | `ai init`, `ai context`, `ai dump-context` |\n| `sqlite`, `postgres`, `mysql`, `mongodb` | no | the database engine (each turns on `migrate`) |\n| `mcp` | no | `siderite mcp` |\n\n`siderite new` writes `default-features = false` with `runtime` and the\nchosen engine, plus a `dev` app feature that the `siderite` tool turns\non for every `cargo run` it starts. See\n[Runtime and development commands](/siderite/guides/production/cli/#runtime-and-development-commands)."
+    },
+    {
+      "id": "reference/features#lower-level-crates",
+      "kind": "guide",
+      "title": "Feature flags > Lower-level crates",
+      "path": "website/src/content/docs/reference/features.md",
+      "line": 71,
+      "features": [],
+      "text": "The facade forwards to these; depend on them directly only when not\nusing `siderite-web`.\n\n| Crate | Features (default in bold) |\n|---|---|\n| `siderite-core` | **`http2`**, **`orm`**, **`openapi`**, `ws`, `forms`, `multipart`, `compression`, `compression-gzip`, `compression-br`, `static-files`, `msgpack`, `task-redis`, `task-rabbitmq` |\n| `siderite-validation` | **`regex`**, **`url`** |\n| `siderite-config` | **`json-logs`** |\n| `siderite-backends` | `sqlite-native`, `postgres-native`, `mysql-native`, `mongodb` (none by default) |\n| `siderite-migrations` | **`autodetect`**, `mongodb` |"
+    },
+    {
       "id": "reference/field-attributes",
       "kind": "guide",
       "title": "Field attributes",
@@ -2010,23 +2193,23 @@
       "path": "website/src/content/docs/reference/prelude.md",
       "line": 8,
       "features": [],
-      "text": "From `siderite-core`:\n\n`ApiError`, `ApiResult`, `App`, `BackgroundTasks`, `Cached`, `Cookies`, `Dependency`,\n`Depends`, `Form`, `FromRequest`, `FromRequestParts`, `Header`, `Html`,\n`IntoResponse`, `Json`, `Message`, `MethodRouter`, `NoContent`, `Path`,\n`PlainText`, `Provided`, `Query`, `Redirect`, `ResolveContext`, `Resource`,\n`Route`, `ServerError`, `State`, `WebSocket`, `WebSocketUpgrade`,\n`WithStatus`, `delete`, `get`, `head`, `options`, `patch`, `post`, `put`.\n\nFrom `siderite-macros`:\n\n`Model`, `Schema`, `Validate`, `delete`, `get`, `head`, `model_hooks`,\n`options`, `patch`, `post`, `put`, `routes`, `ws`.\n\nFrom `siderite-orm`:\n\n`Db`, `DbType`, `Expr`, `Field`, `ForeignKey`, `Model`, `ModelOps`,\n`OneToOne`, `OrmError`, `QuerySet`, `Related`.\n\nFrom `siderite-validation`:\n\n`Change`, `Schema`, `SchemaObject`, `SchemaRegistry`, `Validate`, `ValidationError`,\n`ValidationResult`.\n\nAlso: `chrono::{DateTime, Utc}` and `serde::{Deserialize, Serialize}`.\n\nThe prelude also exposes `siderite::prelude::orm`, which is the ORM module\nplus `chrono`, `uuid`, and `rust_decimal`."
+      "text": "From `siderite-core`:\n\n`ApiError`, `ApiResult`, `App`, `BackgroundTasks`, `Cached`, `Cookies`, `Dependency`,\n`Depends`, `FromRequest`, `FromRequestParts`, `Header`, `Html`,\n`IntoResponse`, `Json`, `MethodRouter`, `NoContent`, `Path`,\n`PlainText`, `Provided`, `Query`, `Redirect`, `ResolveContext`, `Resource`,\n`Route`, `ServerError`, `State`, `WithStatus`, `delete`, `get`, `head`,\n`options`, `patch`, `post`, `put`; `Form` with the `forms` feature and\n`Message`, `WebSocket`, `WebSocketUpgrade` with `ws`.\n\nFrom `siderite-macros`:\n\n`Model`, `Schema`, `Validate`, `delete`, `get`, `head`, `model_hooks`,\n`options`, `patch`, `post`, `put`, `routes`, `ws`.\n\nFrom `siderite-orm` (with the default `orm` feature):\n\n`Db`, `DbType`, `Expr`, `Field`, `ForeignKey`, `Model`, `ModelOps`,\n`OneToOne`, `OrmError`, `QuerySet`, `Related`.\n\nFrom `siderite-validation`:\n\n`Change`, `Schema`, `SchemaObject`, `SchemaRegistry`, `Validate`, `ValidationError`,\n`ValidationResult`.\n\nAlso: `chrono::{DateTime, Utc}` and `serde::{Deserialize, Serialize}`.\n\nThe prelude also exposes `siderite::prelude::orm`, which is the ORM module\nplus `chrono`, `uuid`, and `rust_decimal`."
     },
     {
       "id": "reference/prelude#outside-the-prelude",
       "kind": "guide",
       "title": "Prelude > Outside the prelude",
       "path": "website/src/content/docs/reference/prelude.md",
-      "line": 39,
+      "line": 40,
       "features": [],
-      "text": "These stay behind explicit paths (they are still public):\n\n| Path | Contents |\n|---|---|\n| `siderite::config` | `Settings`, `Secret`, `load`, `init_tracing` |\n| `siderite::cache` | `Cache`, `MemoryCache`, `RedisCache`, `RouteCache` |\n| `siderite::security` | `HttpBearer`, `HttpBasic`, `ApiKey`, `Security`, … |\n| `siderite::openapi` | OpenAPI model and `DocsConfig` |\n| `siderite::orm::signals` | `Signals`, `SignalEvent`, `Receiver` |\n| `siderite::receiver` | `#[receiver]` |\n| `siderite::query!`, `siderite::query_as!`, `siderite::query_scalar!`, `siderite::sql!`, `siderite::sql_query` | Compile-time checked SQL macros (`query_file*`, `*_unchecked!` variants too) |\n| `siderite_cli` | `AppCli`, `CliSettings` (separate crate) |\n| `siderite_testkit` | `TestClient`, `TestDatabase` (dev-dependency) |\n| `siderite_backends::*` | `NativeSqliteBackend`, `NativePgBackend`, `any::connect`, … |\n\nMacro support code lives in `siderite::__private` and is not part of the\npublic API."
+      "text": "These stay behind explicit paths (they are still public):\n\n| Path | Contents |\n|---|---|\n| `siderite::config` | `Settings`, `Secret`, `load`, `init_tracing` |\n| `siderite::cache` | `Cache`, `MemoryCache`, `RedisCache`, `RouteCache` (`cache` feature) |\n| `siderite::security` | `HttpBearer`, `HttpBasic`, `ApiKey`, `Security`, … |\n| `siderite::openapi` | OpenAPI model and `DocsConfig` |\n| `siderite::orm::signals` | `Signals`, `SignalEvent`, `Receiver` |\n| `siderite::receiver` | `#[receiver]` |\n| `siderite::query!`, `siderite::query_as!`, `siderite::query_scalar!`, `siderite::sql!`, `siderite::sql_query` | Compile-time checked SQL macros (`query_file*`, `*_unchecked!` variants too) |\n| `siderite_cli` | `AppCli`, `CliSettings` (separate crate) |\n| `siderite_testkit` | `TestClient`, `TestDatabase` (dev-dependency) |\n| `siderite_backends::*` | `NativeSqliteBackend`, `NativePgBackend`, `any::connect`, … |\n\nItems behind optional features are listed in\n[Feature flags](/siderite/reference/features/).\n\nMacro support code lives in `siderite::__private` and is not part of the\npublic API."
     },
     {
       "id": "reference/prelude#see-also",
       "kind": "guide",
       "title": "Prelude > See also",
       "path": "website/src/content/docs/reference/prelude.md",
-      "line": 59,
+      "line": 63,
       "features": [],
       "text": "- [Core concepts](/siderite/start/concepts/)\n- [Crate map](/siderite/reference/crates/)\n- [API rustdoc](/siderite/reference/rustdoc/)"
     },
@@ -2576,15 +2759,18 @@
       "title": "Changelog > Unreleased",
       "path": "CHANGELOG.md",
       "line": 3,
-      "features": [],
-      "text": ""
+      "features": [
+        "migrate",
+        "sqlite"
+      ],
+      "text": "### Changed (breaking)\n- **Framework features:** `siderite-web` compiles in only what an app\n  enables. Defaults: `http2`, `openapi`, `orm`, `regex`, `url`. Opt-in:\n  `ws`, `forms`, `multipart`, `compression` (`compression-gzip`,\n  `compression-br`), `static-files`, `cache` and `json-logs` (was always\n  on). `#[derive(Model)]`, `#[ws]`, `#[field(pattern)]` and\n  `#[field(url)]` fail to compile with a message naming the missing\n  feature. Without `openapi` no docs routes are served (`App::openapi`\n  and `openapi export` still work); without `orm` there is no\n  `siderite::orm`, `query!`, `App::database` or `Page::fetch`.\n  `siderite-core`, `siderite-validation` and `siderite-config` carry the\n  same features. The workspace's axum and tower-http dependencies are\n  minimal (no `form`, `multipart`, `ws`, `fs`, compression). See\n  \"Upgrading to 0.3\" and the new \"Feature flags\" reference.\n- **CLI:** `migrate`, `rollback` and `showmigrations` moved from\n  `runtime` to a new `siderite-cli` feature `migrate`, which every engine\n  feature (`sqlite`, `postgres`, `mysql`, `mongodb`), `dev` and `ai`\n  turn on. An app without a database leaves the migration runner out,\n  and its `check` skips the migration graph. Hello world: 3.22 MiB ->\n  2.33 MiB stripped.\n- **CLI:** `AppCli` commands are split into `siderite-cli` features:\n  `runtime` (run, check, routes),\n  `dev` (makemigrations, squashmigrations, inspectmigrations, openapi\n  export, dbshell, seed) and `ai`. The default keeps all three for 0.3;\n  `siderite new` writes `default-features = false` with `runtime` plus a\n  `dev` app feature that the `siderite` tool enables for every `cargo\n  run`. A compiled-out command names the feature to enable.\n  `siderite-migrations` gates the autodetector, squashing and\n  `make_migrations` behind a new default `autodetect` feature. Hello\n  world: 4.34 MiB -> 3.22 MiB stripped.\n- **Backends:** SQLite is opt-in. `siderite-backends` has no default\n  feature (was `sqlite-native`) and `siderite-cli` no longer forces it;\n  enable `siderite-cli`'s new `sqlite` feature in apps that use SQLite.\n  A `sqlite:` URL in a build without it is a clear error naming the\n  feature. Hello world drops from 6.67 MiB to 4.34 MiB stripped. See\n  \"Upgrading to 0.3\".\n- **CLI:** `makemigrations` and `squashmigrations` run without a\n  database handle (`siderite_migrations::cli::run_offline`);\n  `connect::scratch_db` needs the `sqlite` feature. `cargo install\n  siderite-cli` needs `--features sqlite` for SQLite (release binaries\n  include it).\n\n### Added\n- **CLI:** `siderite new` writes `siderite-web` with\n  `default-features = false` and the features the templates use\n  (`http2`, `openapi`, and `orm` with a database); `--database none`\n  disables the facade's `orm` feature and omits the engine, the migration\n  runner, `migrations/` and the `[databases]` settings. Template version 4.\n- **CLI:** `siderite check` (through the tool) and `siderite doctor` warn\n  with `features.W001` when the code uses a `siderite-web` feature the\n  manifest leaves off (`#[ws]`, `Form`, `Compression`, `#[derive(Model)]`,\n  `log.json = true`, ...), naming the feature to add.\n- **Docs:** \"Binary size\" guide: measured sizes per step, trimming\n  features, static musl builds (`static-pie`, scratch images, allocator\n  note) and `cargo bloat`.\n- **Docs:** \"Feature flags\" reference: every `siderite-web`,\n  `siderite-cli` and lower-level crate feature, its default and what it\n  pulls in.\n- **CLI:** `siderite new` writes a size-optimised `[profile.release]`\n  (`lto = \"fat\"`, `codegen-units = 1`, `strip = \"symbols\"`); unwinding\n  stays on. `siderite doctor` warns with `doctor.W007` when an existing\n  app's root `Cargo.toml` lacks it, and prints the table to add.\n- **Docs:** \"Deploying and release builds\" guide: the profile, opt-in\n  `opt-level = \"z\"` and `panic = \"abort\"`, and their trade-offs.\n- **CI:** `scripts/size-report.sh` measures the example apps' release\n  binaries as a user's app builds them; a CI job fails when a stripped\n  size grows more than 5% over `benchmarks/size-baseline.json`."
     },
     {
       "id": "changelog#0.2.1",
       "kind": "changelog",
       "title": "Changelog > 0.2.1",
       "path": "CHANGELOG.md",
-      "line": 5,
+      "line": 73,
       "features": [],
       "text": "Documentation, tooling and one additive validation feature; no breaking\nchanges from 0.2.0.\n\n### Added\n- **Validation:** `DateTime<Utc>`, `DateTime<FixedOffset>`,\n  `NaiveDateTime`, `NaiveDate`, `NaiveTime`, `uuid::Uuid` and\n  `rust_decimal::Decimal` implement `Validate`, `Schema` and `Dump`, so a\n  `Model` with timestamp, UUID or decimal columns can also derive\n  `Validate` and `Schema`. Pydantic error codes (`datetime_parsing`,\n  `date_type`, `uuid_parsing`, ...); OpenAPI formats `date-time`, `date`,\n  `time`, `uuid`, `decimal`.\n- **Docs:** every published crate has a README for its crates.io page:\n  what the crate does, installation, examples, features and links (#73).\n- **Benchmarks:** Criterion benches for validation and serialization,\n  MessagePack and `exclude_unset`, migrations, and prefetch,\n  `select_related`, window frames and `ArrayAgg` on SQLite, PostgreSQL,\n  MySQL and MongoDB; MongoDB in the driver comparison;\n  `scripts/bench_compare.py` to diff two Criterion runs; recorded 0.2.0\n  versus 0.1.0 results (#71).\n- **Docs:** the 0.2.0 benchmark results in the README, the benchmarks\n  page and `docs/BENCHMARKS.md`, with every bench target and\n  `scripts/bench_compare.py` documented (#75).\n- **Docs:** docs.rs builds every crate with all features, so optional\n  backends and integrations are documented.\n\n### Changed\n- **CLI:** `siderite new` depends on the crates.io release matching the\n  CLI's version instead of the repository's `master` branch; `--path`\n  still points at a local checkout.\n- **Docs:** installation, README and CLI guide install from crates.io\n  (`siderite-web = \"0.2\"`, `cargo install siderite-cli`) and explain that\n  `siderite-backends` is a separate dependency; the API rustdoc page links\n  each crate's docs.rs page.\n\n### Fixed\n- **Release:** the workflow can publish the crates of an existing tag\n  (`publish_tag` input), and the crates.io ownership check accepts the\n  project's former repository URL (#72).\n- **CLI:** `siderite --help` lists each command group once, in order,\n  instead of repeating group headings."
     },
@@ -2593,7 +2779,7 @@
       "kind": "changelog",
       "title": "Changelog > 0.2.0",
       "path": "CHANGELOG.md",
-      "line": 48,
+      "line": 116,
       "features": [
         "mongodb",
         "mongodb-native",
@@ -2606,7 +2792,7 @@
       "kind": "changelog",
       "title": "Changelog > 0.1.0",
       "path": "CHANGELOG.md",
-      "line": 456,
+      "line": 524,
       "features": [
         "mcp",
         "mysql-native",

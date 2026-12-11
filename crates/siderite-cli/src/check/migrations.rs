@@ -1,8 +1,11 @@
 //! Migration graph checks. No database is needed.
 
 use super::CheckIssue;
-use siderite_migrations::{MigrationGraph, ProjectState, diff, load_dir};
+use siderite_migrations::{MigrationGraph, ProjectState, load_dir};
 use siderite_orm::ModelMeta;
+
+/// Compiled model metadata.
+type Models<'a> = &'a [&'static ModelMeta];
 use std::path::Path;
 
 pub(super) fn check(models: &[&'static ModelMeta], dir: &Path) -> Vec<CheckIssue> {
@@ -37,7 +40,15 @@ pub(super) fn check(models: &[&'static ModelMeta], dir: &Path) -> Vec<CheckIssue
             }
         }
     };
-    let pending = match diff(&recorded, &ProjectState::from_metas(models)) {
+    pending(models, &recorded)
+}
+
+/// `migrations.W001` when the models differ from what the migrations
+/// record. Needs the autodetector, so only builds with `dev` check it.
+#[cfg(feature = "dev")]
+fn pending(models: Models<'_>, recorded: &ProjectState) -> Vec<CheckIssue> {
+    let current = ProjectState::from_metas(models);
+    let pending = match siderite_migrations::diff(recorded, &current) {
         Ok(ops) => ops,
         Err(err) => {
             return vec![CheckIssue::error(
@@ -52,10 +63,17 @@ pub(super) fn check(models: &[&'static ModelMeta], dir: &Path) -> Vec<CheckIssue
     vec![CheckIssue::warning(
         "migrations.W001",
         format!(
-            "models have {} change(s) that no migration records; run `makemigrations`",
+            "models have {} change(s) that no migration records; run \
+             `makemigrations`",
             pending.len()
         ),
     )]
+}
+
+/// Without `dev` the graph is still checked, but not against the models.
+#[cfg(not(feature = "dev"))]
+fn pending(_: Models<'_>, _: &ProjectState) -> Vec<CheckIssue> {
+    Vec::new()
 }
 
 #[cfg(test)]
@@ -83,6 +101,7 @@ mod tests {
         std::fs::write(dir.join(name), json).unwrap();
     }
 
+    #[cfg(feature = "dev")]
     #[test]
     fn missing_directory_with_models_warns_to_make_migrations() {
         let dir = temp_dir("missing").join("nope");
@@ -107,6 +126,7 @@ mod tests {
         assert!(check(&models, &dir).is_empty());
     }
 
+    #[cfg(feature = "dev")]
     #[test]
     fn new_model_changes_are_a_warning() {
         let dir = temp_dir("stale");

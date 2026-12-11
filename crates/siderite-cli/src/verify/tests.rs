@@ -16,8 +16,17 @@ fn parses_flags() {
 }
 
 #[test]
+fn dev_features_go_to_every_compiling_step() {
+    let all = plans(false, None, &["--features", "dev"]);
+    assert_eq!(all[0].args, args(&["fmt", "--check"]));
+    for plan in &all[1..] {
+        assert_eq!(plan.args[1..3], args(&["--features", "dev"]));
+    }
+}
+
+#[test]
 fn check_runs_the_selected_binary() {
-    let all = plans(false, Some("api"));
+    let all = plans(false, Some("api"), &[]);
     let names: Vec<&str> = all.iter().map(|p| p.name).collect();
     assert_eq!(names, ["fmt", "lint", "build", "test", "check"]);
     let check = &all[4].args;

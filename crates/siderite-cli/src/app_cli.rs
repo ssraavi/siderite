@@ -1,15 +1,26 @@
 //! [`AppCli`]: the command line of an application binary.
 
 use crate::args::{GlobalArgs, check_json_args, json_requested, split_global};
-use crate::connect::{backend_kind, connect_url, scratch_db};
+use crate::connect::{backend_kind, connect_url};
+#[cfg(feature = "dev")]
 use crate::dbshell::ShellCommand;
 use crate::error::CliError;
+#[cfg(feature = "dev")]
 use crate::openapi;
-use crate::report::{UrlSource, build, channel, text};
-use crate::seed::{self, Dataset, SeedError, Seeding};
-use crate::settings::{CliSettings, DEFAULT_DATABASE};
+#[cfg(feature = "migrate")]
+use crate::report::UrlSource;
+use crate::report::{build, channel, text};
+#[cfg(feature = "dev")]
+use crate::seed::{self, Dataset};
+use crate::seed::{SeedError, Seeding};
+use crate::settings::CliSettings;
+#[cfg(feature = "migrate")]
+use crate::settings::DEFAULT_DATABASE;
+#[cfg(feature = "migrate")]
 use crate::status::{STATUS_TIMEOUT, Selection, status};
 use siderite_core::App;
+#[cfg(feature = "dev")]
+use siderite_migrations::cli::run_offline;
 use siderite_orm::router::DatabaseRouter;
 use siderite_orm::{BackendKind, Databases, Db, ModelMeta};
 use std::future::Future;
@@ -61,11 +72,14 @@ pub struct AppCli {
     migrations_dir: PathBuf,
     configure_db: Box<ConfigureDb>,
     router: Option<Arc<ApplyRouter>>,
+    #[cfg(feature = "dev")]
     datasets: Vec<Dataset>,
 }
 
 type CliResult = Result<u8, CliError>;
+#[cfg(feature = "migrate")]
 type Selected = Result<Selection, CliError>;
+#[cfg(feature = "dev")]
 type SeedTarget = Result<seed::Target, CliError>;
 
 /// Hook applied to each connected database handle.
@@ -78,9 +92,12 @@ type ApplyRouter = dyn Fn(Databases) -> Databases + Send + Sync;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Env {
     pub(crate) addr: Option<String>,
+    #[cfg(feature = "migrate")]
     pub(crate) database_url: Option<String>,
     pub(crate) report_path: Option<PathBuf>,
+    #[cfg(feature = "migrate")]
     pub(crate) offline_dir: Option<PathBuf>,
+    #[cfg(feature = "migrate")]
     pub(crate) refresh_offline: bool,
 }
 
@@ -88,13 +105,16 @@ impl Env {
     pub(crate) fn from_process() -> Self {
         Self {
             addr: std::env::var("ADDR").ok(),
+            #[cfg(feature = "migrate")]
             database_url: std::env::var("DATABASE_URL").ok(),
             report_path: std::env::var_os(channel::REPORT_PATH_ENV)
                 .filter(|p| !p.is_empty())
                 .map(PathBuf::from),
+            #[cfg(feature = "migrate")]
             offline_dir: std::env::var_os("SIDERITE_OFFLINE_DIR")
                 .filter(|p| !p.is_empty())
                 .map(PathBuf::from),
+            #[cfg(feature = "migrate")]
             refresh_offline: true,
         }
     }
@@ -113,6 +133,7 @@ impl AppCli {
             migrations_dir: PathBuf::from("migrations"),
             configure_db: Box::new(|_, db| db),
             router: None,
+            #[cfg(feature = "dev")]
             datasets: Vec::new(),
         }
     }
@@ -153,13 +174,33 @@ impl AppCli {
     /// Register the seed dataset `name`, loaded only by
     /// `seed --dataset NAME` into the selected database (in one
     /// transaction where the backend has them). See [`crate::seed`].
+    /// Without the `dev` feature there is no `seed` command, and the
+    /// dataset is dropped.
     #[must_use]
-    pub fn seed<F, Fut>(mut self, name: &str, summary: &str, run: F) -> Self
+    pub fn seed<F, Fut>(self, name: &str, summary: &str, run: F) -> Self
     where
         F: Fn(Seeding) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), SeedError>> + Send + 'static,
     {
-        self.datasets.push(Dataset::new(name, summary, run));
+        self.with_dataset(name, summary, run)
+    }
+
+    #[cfg(feature = "dev")]
+    fn with_dataset<F, Fut>(mut self, name: &str, about: &str, run: F) -> Self
+    where
+        F: Fn(Seeding) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), SeedError>> + Send + 'static,
+    {
+        self.datasets.push(Dataset::new(name, about, run));
+        self
+    }
+
+    #[cfg(not(feature = "dev"))]
+    fn with_dataset<F, Fut>(self, _: &str, _: &str, _: F) -> Self
+    where
+        F: Fn(Seeding) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), SeedError>> + Send + 'static,
+    {
         self
     }
 
@@ -222,6 +263,9 @@ impl AppCli {
             print_help();
             return Ok(0);
         }
+        if let Some(feature) = missing_feature(command) {
+            return Err(disabled(command, feature));
+        }
         match command {
             "run" | "routes" | "check" | "dbshell" => {
                 if rest.iter().any(|a| a == "--help" || a == "-h") {
@@ -238,10 +282,15 @@ impl AppCli {
                     "run" => self.serve(&global, env).await,
                     "routes" => self.routes(json),
                     "check" => self.check(json),
+                    #[cfg(feature = "dev")]
                     _ => self.dbshell(&global, env),
+                    #[cfg(not(feature = "dev"))]
+                    _ => Err(disabled(command, "dev")),
                 }
             }
+            #[cfg(feature = "dev")]
             "seed" => self.seeds(&global, &rest, env).await,
+            #[cfg(feature = "ai")]
             "ai" => {
                 if rest.iter().any(|a| a == "--help" || a == "-h") {
                     print_help();
@@ -249,6 +298,7 @@ impl AppCli {
                 }
                 self.ai(&global, &rest, env).await
             }
+            #[cfg(feature = "dev")]
             "openapi" => {
                 if rest.iter().any(|a| a == "--help" || a == "-h") {
                     print_help();
@@ -258,62 +308,16 @@ impl AppCli {
                 let path = env.report_path.as_deref();
                 openapi::export(&(self.factory)(), &export, path)
             }
+            #[cfg(feature = "dev")]
             "makemigrations" | "squashmigrations" => {
-                // These never touch a database, but the runner wants a handle.
-                let db = scratch_db().await?;
-                self.migrations(&global, &db, rest).await
-            }
-            "showmigrations" if global.json => {
-                if let Some(extra) = rest.get(1) {
-                    return Err(CliError::usage(format!(
-                        "unexpected argument `{extra}` for `showmigrations`"
-                    )));
-                }
-                let selection = self.select_database(&global, env)?;
                 let dir = self.migrations_dir_for(&global);
-                let report = status(&selection, &dir, STATUS_TIMEOUT).await?;
-                emit(&report, env)?;
-                Ok(report.exit_code())
+                let models = &self.models;
+                let code = run_offline(models, &dir, rest)?;
+                Ok(code.0)
             }
+            #[cfg(feature = "migrate")]
             "migrate" | "rollback" | "showmigrations" | "inspectmigrations" => {
-                let url = self.database_url(&global, env)?;
-                let alias = global.database.as_deref().unwrap_or(DEFAULT_DATABASE);
-                let db = connect_url(&url)
-                    .await
-                    .map_err(|source| CliError::Connect {
-                        alias: alias.to_owned(),
-                        source,
-                    })?;
-                let dir = self.migrations_dir_for(&global);
-                let dry_run = rest.iter().any(|a| a == "--dry-run");
-                let help = rest.iter().any(|a| a == "--help" || a == "-h");
-                let mut iter = rest.iter();
-                let cmd = iter.next().map(String::as_str).unwrap_or("");
-                let is_migrate = matches!(cmd, "migrate" | "rollback");
-                let args = rest.clone();
-                let outcome = self.migrations(&global, &db, args).await;
-                if env.refresh_offline && !dry_run && !help && is_migrate {
-                    let app_dir = std::env::current_dir().ok();
-                    let fp = crate::sql::refresh_fingerprint(
-                        app_dir.as_deref(),
-                        &dir,
-                        env.offline_dir.as_deref(),
-                        Some(alias),
-                        &url,
-                    )
-                    .await;
-                    match (&outcome, fp) {
-                        (Ok(0), Err(err)) => return Err(err),
-                        (_, Err(err)) => {
-                            eprintln!(
-                                "warning: failed to refresh .siderite \
-                                 fingerprint: {err}"
-                            );
-                        }
-                        (_, Ok(())) => {}
-                    }
-                }
-                outcome
+                self.migration_command(&global, rest, env).await
             }
             other => Err(CliError::usage(format!(
                 "unknown command `{other}` (try --help)"
@@ -321,6 +325,75 @@ impl AppCli {
         }
     }
 
+    /// `migrate`, `rollback`, `showmigrations` and `inspectmigrations`.
+    ///
+    /// Args:
+    ///     global: The global flags.
+    ///     rest: The command and its arguments.
+    ///     env: The process environment.
+    ///
+    /// Returns:
+    ///     The exit code of the migration command.
+    #[cfg(feature = "migrate")]
+    async fn migration_command(
+        &self,
+        global: &GlobalArgs,
+        rest: Vec<String>,
+        env: &Env,
+    ) -> CliResult {
+        if global.json && rest.first().is_some_and(|c| c == "showmigrations") {
+            if let Some(extra) = rest.get(1) {
+                return Err(CliError::usage(format!(
+                    "unexpected argument `{extra}` for `showmigrations`"
+                )));
+            }
+            let selection = self.select_database(global, env)?;
+            let dir = self.migrations_dir_for(global);
+            let report = status(&selection, &dir, STATUS_TIMEOUT).await?;
+            emit(&report, env)?;
+            return Ok(report.exit_code());
+        }
+        let url = self.database_url(global, env)?;
+        let alias = global.database.as_deref().unwrap_or(DEFAULT_DATABASE);
+        let db = connect_url(&url)
+            .await
+            .map_err(|source| CliError::Connect {
+                alias: alias.to_owned(),
+                source,
+            })?;
+        let dir = self.migrations_dir_for(global);
+        let dry_run = rest.iter().any(|a| a == "--dry-run");
+        let help = rest.iter().any(|a| a == "--help" || a == "-h");
+        let is_migrate = matches!(
+            rest.first().map(String::as_str),
+            Some("migrate" | "rollback")
+        );
+        let outcome = self.migrations(global, &db, rest).await;
+        if env.refresh_offline && !dry_run && !help && is_migrate {
+            let app_dir = std::env::current_dir().ok();
+            let fp = crate::sql::refresh_fingerprint(
+                app_dir.as_deref(),
+                &dir,
+                env.offline_dir.as_deref(),
+                Some(alias),
+                &url,
+            )
+            .await;
+            match (&outcome, fp) {
+                (Ok(0), Err(err)) => return Err(err),
+                (_, Err(err)) => {
+                    eprintln!(
+                        "warning: failed to refresh .siderite \
+                         fingerprint: {err}"
+                    );
+                }
+                (_, Ok(())) => {}
+            }
+        }
+        outcome
+    }
+
+    #[cfg(feature = "migrate")]
     async fn migrations(
         &self,
         global: &GlobalArgs,
@@ -333,6 +406,7 @@ impl AppCli {
     }
 
     /// `--migrations-dir`, else the configured directory.
+    #[cfg(feature = "migrate")]
     fn migrations_dir_for(&self, global: &GlobalArgs) -> PathBuf {
         global
             .migrations_dir
@@ -341,6 +415,7 @@ impl AppCli {
     }
 
     /// URL for the database selected by the global flags.
+    #[cfg(feature = "migrate")]
     fn database_url(&self, global: &GlobalArgs, env: &Env) -> Result<String, CliError> {
         Ok(self.select_database(global, env)?.url)
     }
@@ -348,6 +423,7 @@ impl AppCli {
     /// The database selected by the global flags: `--database-url`, then
     /// the URL configured for the alias, then (for `default` only) the
     /// `DATABASE_URL` environment variable.
+    #[cfg(feature = "migrate")]
     fn select_database(&self, global: &GlobalArgs, env: &Env) -> Selected {
         let alias = global.database.as_deref().unwrap_or(DEFAULT_DATABASE);
         let chosen = |url: &str, source| Selection {
@@ -410,6 +486,7 @@ impl AppCli {
     }
 
     /// `seed --list` or `seed --dataset NAME`.
+    #[cfg(feature = "dev")]
     async fn seeds(&self, g: &GlobalArgs, r: &[String], e: &Env) -> CliResult {
         let report = match seed::parse(r)? {
             seed::Request::List => seed::list(&self.datasets),
@@ -428,6 +505,7 @@ impl AppCli {
     }
 
     /// The database the global flags select, connected and configured.
+    #[cfg(feature = "dev")]
     async fn seed_target(&self, g: &GlobalArgs, e: &Env) -> SeedTarget {
         let Selection { url, alias, source } = self.select_database(g, e)?;
         let alias = alias.unwrap_or_else(|| DEFAULT_DATABASE.to_owned());
@@ -447,6 +525,7 @@ impl AppCli {
 
     /// `ai dump-context`: the snapshot as Markdown or JSON, migration
     /// status only with `--live`.
+    #[cfg(feature = "ai")]
     async fn ai(&self, g: &GlobalArgs, rest: &[String], e: &Env) -> CliResult {
         match rest.get(1).map(String::as_str) {
             Some("init") => return self.ai_init(rest),
@@ -474,6 +553,7 @@ impl AppCli {
     }
 
     /// `ai context --task TEXT`: context for one task within a budget.
+    #[cfg(feature = "ai")]
     fn ai_task(&self, g: &GlobalArgs, rest: &[String], e: &Env) -> CliResult {
         use crate::ai::{Format, task};
         use crate::report::Envelope;
@@ -505,6 +585,7 @@ impl AppCli {
 
     /// `ai init`: refresh `.siderite/context.md` in the package directory
     /// (the working directory under `siderite`).
+    #[cfg(feature = "ai")]
     fn ai_init(&self, rest: &[String]) -> CliResult {
         use crate::ai::init;
         let options = init::parse(rest)?;
@@ -532,11 +613,12 @@ impl AppCli {
     }
 
     fn check(&self, json: Option<&Env>) -> Result<u8, CliError> {
+        // The migration graph is checked only where migrations can run.
         let report = build::check_report(
             &*self.factory,
             &self.models,
             &self.settings,
-            Some(&self.migrations_dir),
+            cfg!(feature = "migrate").then_some(self.migrations_dir.as_path()),
         );
         match json {
             Some(env) => emit(&report, env)?,
@@ -545,6 +627,7 @@ impl AppCli {
         Ok(report.exit_code())
     }
 
+    #[cfg(feature = "dev")]
     fn dbshell(&self, global: &GlobalArgs, env: &Env) -> Result<u8, CliError> {
         let url = self.database_url(global, env)?;
         ShellCommand::from_url(&url)?.run()
@@ -554,6 +637,44 @@ impl AppCli {
 /// Write a `--json` report through the report channel of `env`.
 fn emit<T: serde::Serialize>(report: &T, env: &Env) -> Result<(), CliError> {
     channel::emit_json(report, env.report_path.as_deref())
+}
+
+/// The `siderite-cli` feature `command` needs when this build lacks it.
+///
+/// Args:
+///     command: The command name.
+///
+/// Returns:
+///     `dev`, `migrate` or `ai`, or `None` when the command is
+///     compiled in.
+fn missing_feature(command: &str) -> Option<&'static str> {
+    const DEV: [&str; 6] = [
+        "makemigrations",
+        "squashmigrations",
+        "inspectmigrations",
+        "openapi",
+        "dbshell",
+        "seed",
+    ];
+    const MIGRATE: [&str; 3] = ["migrate", "rollback", "showmigrations"];
+    if !cfg!(feature = "dev") && DEV.contains(&command) {
+        return Some("dev");
+    }
+    if !cfg!(feature = "migrate") && MIGRATE.contains(&command) {
+        return Some("migrate");
+    }
+    if !cfg!(feature = "ai") && command == "ai" {
+        return Some("ai");
+    }
+    None
+}
+
+/// The usage error for a command compiled out of this binary.
+fn disabled(command: &str, feature: &str) -> CliError {
+    CliError::usage(format!(
+        "`{command}` is a {feature} command; build with `--features \
+         siderite-cli/{feature}` (the `siderite` tool does this for you)"
+    ))
 }
 
 fn print_help() {
@@ -580,7 +701,9 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::fixtures::{author, book, no_pk};
+    #[cfg(feature = "dev")]
+    use crate::fixtures::book;
+    use crate::fixtures::{author, no_pk};
     use siderite_core::get;
 
     fn cli() -> AppCli {
@@ -607,6 +730,7 @@ mod tests {
         dir
     }
 
+    #[cfg(feature = "dev")]
     fn sqlite_url(dir: &std::path::Path) -> String {
         format!("sqlite://{}?mode=rwc", dir.join("app.db").display())
     }
@@ -618,6 +742,28 @@ mod tests {
         assert_eq!(run(&cli(), &["--help"], &env).await.unwrap(), 0);
         assert_eq!(run(&cli(), &["help"], &env).await.unwrap(), 0);
         assert_eq!(run(&cli(), &["routes", "--help"], &env).await.unwrap(), 0);
+    }
+
+    #[cfg(not(all(feature = "dev", feature = "ai")))]
+    #[tokio::test]
+    async fn commands_compiled_out_name_their_feature() {
+        let env = Env::default();
+        let missing = [
+            ("makemigrations", "dev", cfg!(feature = "dev")),
+            ("seed", "dev", cfg!(feature = "dev")),
+            ("migrate", "migrate", cfg!(feature = "migrate")),
+            ("ai", "ai", cfg!(feature = "ai")),
+        ];
+        for (command, feature, built) in missing {
+            if built {
+                continue;
+            }
+            let err = run(&cli(), &[command], &env).await.unwrap_err();
+            assert_eq!(err.exit_code(), 2);
+            let text = err.to_string();
+            let flag = format!("--features siderite-cli/{feature}");
+            assert!(text.contains(&flag), "{text}");
+        }
     }
 
     #[tokio::test]
@@ -668,6 +814,7 @@ mod tests {
         assert_eq!(run(&dup, &["check"], &env).await.unwrap(), 1);
     }
 
+    #[cfg(feature = "dev")]
     #[tokio::test]
     async fn migration_commands_round_trip_on_sqlite() {
         let env = Env::default();
@@ -693,6 +840,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "dev")]
     #[tokio::test]
     async fn migrations_dir_flag_overrides_the_builder() {
         let env = Env::default();
@@ -710,6 +858,7 @@ mod tests {
         assert!(!dir.join("ignored").exists());
     }
 
+    #[cfg(feature = "migrate")]
     #[tokio::test]
     async fn database_selection_precedence() {
         let cli = cli().settings(
@@ -749,6 +898,7 @@ mod tests {
         assert!(matches!(err, CliError::NoDatabase { .. }));
     }
 
+    #[cfg(feature = "migrate")]
     #[tokio::test]
     async fn migrate_without_a_database_is_an_error() {
         let err = run(&cli(), &["migrate"], &Env::default())
@@ -757,6 +907,7 @@ mod tests {
         assert!(matches!(err, CliError::NoDatabase { .. }));
     }
 
+    #[cfg(feature = "migrate")]
     #[tokio::test]
     async fn connect_failures_name_the_alias_not_the_url() {
         let cli = cli().settings(CliSettings::new().database("default", "ftp://u:hunter2@h/db"));

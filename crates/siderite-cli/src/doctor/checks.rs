@@ -3,6 +3,7 @@
 use super::tools::{Version, version_output, which};
 use super::{Findings, Probe};
 use crate::connect::{backend_kind, url_scheme};
+use crate::release_profile;
 use crate::target::{self, Selected};
 use crate::workspace;
 use siderite_config::DEFAULT_CONFIG_FILE as FILE;
@@ -72,10 +73,14 @@ fn project(probe: &Probe, cargo: Cargo<'_>, f: Out<'_>) -> Option<Project> {
         Ok(Some(Selected { package, dir, .. })) => {
             let detail = format!("package `{package}` in {}", dir.display());
             f.ok("project", &detail);
-            let rust_version = match cargo {
-                Some(_) => rust_version(&program, &dir, &package),
-                None => None,
-            };
+            let ws = cargo.and_then(|_| metadata(&program, &dir));
+            let rust_version = ws
+                .as_ref()
+                .and_then(|ws| ws.packages.iter().find(|p| p.name == package))
+                .and_then(|p| p.rust_version.clone());
+            let root = ws.and_then(|ws| ws.root);
+            release_profile(root.as_deref().unwrap_or(&dir), f);
+            web_features(&dir, f);
             Some(Project { dir, rust_version })
         }
         Ok(None) => {
@@ -92,12 +97,53 @@ fn project(probe: &Probe, cargo: Cargo<'_>, f: Out<'_>) -> Option<Project> {
     }
 }
 
-/// `rust-version` of `package` through `cargo metadata`.
-fn rust_version(cargo: &str, dir: &Path, package: &str) -> Option<String> {
+/// `cargo metadata` of the package in `dir`.
+fn metadata(cargo: &str, dir: &Path) -> Option<workspace::Workspace> {
     let manifest = dir.join("Cargo.toml");
-    let ws = workspace::load(cargo, dir, Some(&manifest)).ok()?;
-    let found = ws.packages.into_iter().find(|p| p.name == package)?;
-    found.rust_version
+    workspace::load(cargo, dir, Some(&manifest)).ok()
+}
+
+/// Whether the workspace root manifest in `root` has the release
+/// profile `siderite new` writes (only the root's profiles apply).
+pub(crate) fn release_profile(root: &Path, f: Out<'_>) {
+    let name = "release-profile";
+    let path = root.join("Cargo.toml");
+    let Ok(manifest) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let missing = release_profile::missing(&manifest);
+    if missing.is_empty() {
+        f.ok(name, "[profile.release] is size-optimised");
+        return;
+    }
+    let detail = format!(
+        "[profile.release] lacks {} (release binaries are larger \
+         than they need to be)",
+        missing.join(", ")
+    );
+    let hint = format!(
+        "add to the workspace root Cargo.toml:\n{}",
+        release_profile::toml()
+    );
+    f.warn(name, "doctor.W007", (&detail, hint.trim_end()));
+}
+
+/// Whether the app's code uses a `siderite-web` feature its manifest
+/// leaves off (`features.W001`, one warning per feature).
+///
+/// Args:
+///     dir: The application package directory.
+///     f: Where the findings go.
+pub(crate) fn web_features(dir: &Path, f: Out<'_>) {
+    let name = "web-features";
+    let missing = crate::web_features::missing(dir);
+    if missing.is_empty() {
+        f.ok(name, "siderite-web features cover the code");
+    }
+    for item in missing {
+        let code = crate::web_features::CODE;
+        f.warn(name, code, (&item.message(), &item.hint()));
+    }
 }
 
 /// Where and how the toolchain is probed.
@@ -267,6 +313,7 @@ fn missing_feature(name: &str, kind: BackendKind, f: &mut Findings) {
     let feature = match kind {
         BackendKind::MySql => "mysql",
         BackendKind::MongoDb => "mongodb",
+        BackendKind::Sqlite => "sqlite",
         _ => "postgres",
     };
     let hint = format!(
@@ -278,10 +325,7 @@ fn missing_feature(name: &str, kind: BackendKind, f: &mut Findings) {
 
 /// Whether the standalone binary can open `kind`.
 fn compiled(kind: BackendKind) -> bool {
-    let pg = kind == BackendKind::Postgres && !cfg!(feature = "postgres");
-    let my = kind == BackendKind::MySql && !cfg!(feature = "mysql");
-    let mongo = kind == BackendKind::MongoDb && !cfg!(feature = "mongodb");
-    !(pg || my || mongo)
+    siderite_backends::any::enabled(kind)
 }
 
 fn clients(probe: &Probe, f: &mut Findings) {

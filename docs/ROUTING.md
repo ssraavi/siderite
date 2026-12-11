@@ -173,8 +173,8 @@ API.
 | `Path<T>` | Path parameters | Struct → one parameter per field; tuple → positional; scalar → one parameter named from the template |
 | `Query<T>` | Query string | One parameter per field of `T`. Repeated keys fill a `Vec` field. Text input always allows string-to-number coercion |
 | `Json<T>` | JSON body | Runs the [validation](https://ssraavi.github.io/siderite/guides/http/validation/) pipeline |
-| `Form<T>` | `application/x-www-form-urlencoded` | Same validation pipeline; text input |
-| `Multipart` | `multipart/form-data` | Streaming fields |
+| `Form<T>` | `application/x-www-form-urlencoded` | Same validation pipeline, with text input. Requires `forms` |
+| `Multipart` | `multipart/form-data` | Streaming fields. Requires `multipart` |
 | `State<T>` | `App::with_state` | `Arc<T>` |
 | `Depends<T>` | DI | See [Dependency injection](https://ssraavi.github.io/siderite/guides/http/di/) |
 | `Provided<T>` | `App::provide` | Application-scoped value that is not a `Dependency` |
@@ -182,7 +182,7 @@ API.
 | `UserAgent`, `Accept` | Common headers | |
 | `Cookies` | Cookie header | |
 | `HttpBearer` and other schemes | Credentials | See [Security](https://ssraavi.github.io/siderite/guides/http/security/) |
-| `WebSocketUpgrade` | WebSocket handshake | Pair with `#[ws]` |
+| `WebSocketUpgrade` | WebSocket handshake | Pair with `#[ws]`. Requires `ws` |
 | `RawRequest` | Whole request | Escape hatch |
 
 ### Built-in responses
@@ -202,10 +202,11 @@ API.
 | `StreamingResponse` | 200 | streaming body |
 | `FileResponse` | 200 | file / static |
 
-`App::docs` serves Swagger UI and ReDoc; static files and single-page
-apps are `App` helpers (see below).
+`App::docs` serves Swagger UI and ReDoc when the `openapi` feature is enabled.
 
 ### Static files and single-page apps
+
+Enable `static-files` to use `App::static_files` or `App::spa`.
 
 `App::static_files("/assets", "public")` serves a directory under a prefix (`"/"` makes it the fallback for every unmatched path); missing files are the 404 problem document. The mount is not in the OpenAPI document.
 

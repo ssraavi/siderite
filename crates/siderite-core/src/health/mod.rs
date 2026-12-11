@@ -80,8 +80,10 @@ pub fn liveness(path: &'static str) -> Route {
 
 mod ready;
 
+#[cfg(feature = "orm")]
+pub use ready::sql_check;
 pub use ready::{CheckError, CheckFuture, CheckStatus, ReadyReport};
-pub use ready::{ReadinessChecks, readiness, readiness_router, sql_check};
+pub use ready::{ReadinessChecks, readiness, readiness_router};
 
 #[cfg(test)]
 mod tests;

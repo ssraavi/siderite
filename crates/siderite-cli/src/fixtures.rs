@@ -115,6 +115,7 @@ pub(crate) fn two_pks() -> &'static ModelMeta {
     &TWO_PKS
 }
 
+#[cfg(feature = "dev")]
 static UNIQUE_TEXT: ModelMeta = model(
     "Slugged",
     "slugged",
@@ -128,6 +129,7 @@ static UNIQUE_TEXT: ModelMeta = model(
 );
 
 /// A unique `TEXT` column without `max_length` (MySQL cannot key it).
+#[cfg(feature = "dev")]
 pub(crate) fn unique_text() -> &'static ModelMeta {
     &UNIQUE_TEXT
 }

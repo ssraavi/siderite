@@ -111,6 +111,7 @@ pub(crate) fn search<'a>(index: &'a Index, terms: &[String]) -> Hits<'a> {
     rank(index.entries.iter().collect(), terms)
 }
 
+#[cfg(feature = "ai")]
 impl Index {
     /// [`search`] among the entries of one kind only.
     pub(crate) fn search_kind(&self, terms: &Terms, kind: Kind) -> Hits<'_> {
@@ -151,6 +152,7 @@ fn rank<'a>(entries: Vec<&'a Entry>, terms: &[String]) -> Hits<'a> {
 }
 
 type Hits<'a> = Vec<Scored<'a>>;
+#[cfg(feature = "ai")]
 type Terms = [String];
 /// Excerpt lines.
 pub(crate) type Lines = Vec<String>;

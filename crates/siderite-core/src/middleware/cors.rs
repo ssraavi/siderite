@@ -1,10 +1,8 @@
-//! CORS and response compression (thin, configurable wrappers over
-//! `tower-http`).
+//! CORS (a thin, configurable wrapper over `tower-http`).
 
 use super::adapt::{BoxService, impl_layer, wrap_engine};
 use http::{HeaderName, HeaderValue, Method};
 use std::time::Duration;
-use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 
 #[derive(Debug, Clone, Default)]
@@ -158,48 +156,4 @@ fn push<T>(slot: &mut Allow<T>, item: T) {
     }
 }
 
-/// Response compression (gzip and brotli, negotiated via `Accept-Encoding`).
-///
-/// Tiny bodies, images and already-compressed types are left alone.
-#[derive(Debug, Clone)]
-pub struct Compression {
-    gzip: bool,
-    brotli: bool,
-}
-
-impl Default for Compression {
-    fn default() -> Self {
-        Self {
-            gzip: true,
-            brotli: true,
-        }
-    }
-}
-
-impl Compression {
-    /// gzip and brotli enabled.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Enable or disable gzip.
-    #[must_use]
-    pub fn gzip(mut self, enabled: bool) -> Self {
-        self.gzip = enabled;
-        self
-    }
-
-    /// Enable or disable brotli.
-    #[must_use]
-    pub fn brotli(mut self, enabled: bool) -> Self {
-        self.brotli = enabled;
-        self
-    }
-
-    fn wrap(&self, inner: BoxService) -> BoxService {
-        let layer = CompressionLayer::new().gzip(self.gzip).br(self.brotli);
-        wrap_engine(&layer, inner)
-    }
-}
-
-impl_layer!(Cors, Compression);
+impl_layer!(Cors);

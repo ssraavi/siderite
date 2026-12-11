@@ -1,0 +1,29 @@
+{
+  "_comment": "Stripped release sizes of the example apps, built standalone with the profile `siderite new` writes. Regenerate with scripts/size-report.sh, then scripts/size_report.py update.",
+  "target": "x86_64-linux",
+  "profile": {
+    "release": {
+      "lto": "fat",
+      "codegen-units": 1,
+      "strip": "symbols"
+    }
+  },
+  "apps": {
+    "hello_world": {
+      "raw": 4969424,
+      "stripped": 2446816
+    },
+    "todo_sqlite": {
+      "raw": 9448008,
+      "stripped": 6300016
+    },
+    "blog_postgres": {
+      "raw": 12119280,
+      "stripped": 6846720
+    },
+    "todo_mongo": {
+      "raw": 16484688,
+      "stripped": 10556664
+    }
+  }
+}

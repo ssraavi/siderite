@@ -254,6 +254,24 @@ pub async fn introspector(url: &str) -> Result<(BackendKind, Arc<dyn Introspect>
     }
 }
 
+/// Whether this build can open `kind` through [`connect`]: its feature
+/// (`sqlite-native`, `postgres-native`, `mysql-native` or `mongodb`) is
+/// on. Other kinds are not opened by [`connect`] and report `true`.
+#[must_use]
+pub const fn enabled(kind: BackendKind) -> bool {
+    let sqlite = cfg!(feature = "sqlite-native");
+    let postgres = cfg!(feature = "postgres-native");
+    let mysql = cfg!(feature = "mysql-native");
+    let mongodb = cfg!(feature = "mongodb");
+    match kind {
+        BackendKind::Sqlite => sqlite,
+        BackendKind::Postgres => postgres,
+        BackendKind::MySql => mysql,
+        BackendKind::MongoDb => mongodb,
+        _ => true,
+    }
+}
+
 type Describer = Result<Arc<dyn Introspect>, AnyError>;
 
 #[cfg(feature = "sqlite-native")]

@@ -6,7 +6,9 @@ use super::*;
 use crate::AppCli;
 use crate::app_cli::Env;
 use crate::connect::connect_url;
+use crate::error::CliError;
 use crate::fixtures::{ScratchDir, assert_schema_valid};
+use crate::report::UrlSource;
 use siderite_core::App;
 
 fn args(words: &[&str]) -> Vec<String> {

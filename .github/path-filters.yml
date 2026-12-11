@@ -12,6 +12,7 @@ rust:
   - examples/**
   - benchmarks/siderite_todo/**
   - benchmarks/mysql_driver_probe/**
+  - benchmarks/size-baseline.json
   # Read by tests: the size guard, the TLS check, the docs search index
   # (website docs and the changelog) and the CLI report schema.
   - scripts/**

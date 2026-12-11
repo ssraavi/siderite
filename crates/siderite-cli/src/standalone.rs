@@ -1,13 +1,13 @@
 //! Entry point of the standalone `siderite` binary.
 
 use crate::args::split_global;
-use crate::connect::{connect_url, scratch_db};
+use crate::connect::connect_url;
 use crate::error::CliError;
 use crate::report::{UrlSource, channel};
 use crate::status::{STATUS_TIMEOUT, Selection, status};
 use siderite_migrations::MigrationError;
 use siderite_migrations::cli::{self, ExitCode};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// JSON-file migrations when there is no application package.
 ///
@@ -38,18 +38,13 @@ pub(crate) async fn run_with(
         let dir = global
             .migrations_dir
             .unwrap_or_else(|| PathBuf::from("migrations"));
+        if command == "squashmigrations" {
+            return squash(&dir, rest);
+        }
         let url = global.database_url.or(env_database_url);
-        let db = if command == "squashmigrations" {
-            // Squashing only reads and writes JSON files.
-            match url.as_deref() {
-                Some(url) => connect_url(url).await?,
-                None => scratch_db().await?,
-            }
-        } else {
-            let msg = "missing --database-url or DATABASE_URL";
-            let target = url.as_deref().ok_or(MigrationError::usage(msg))?;
-            connect_url(target).await?
-        };
+        let msg = "missing --database-url or DATABASE_URL";
+        let target = url.as_deref().ok_or(MigrationError::usage(msg))?;
+        let db = connect_url(target).await?;
         let dry_run = rest.iter().any(|a| a == "--dry-run");
         let help = rest.iter().any(|a| a == "--help" || a == "-h");
         let is_schema_change = matches!(command, "migrate" | "rollback");
@@ -179,6 +174,20 @@ makemigrations, run, routes, check and dbshell need your application.
     }}
 "
     );
+}
+
+/// `squashmigrations`: it only reads and writes JSON files.
+#[cfg(feature = "dev")]
+fn squash(dir: &Path, rest: Vec<String>) -> Result<ExitCode, MigrationError> {
+    cli::run_offline(&[], dir, rest)
+}
+
+/// Without the `dev` feature this binary cannot squash.
+#[cfg(not(feature = "dev"))]
+fn squash(_: &Path, _: Vec<String>) -> Result<ExitCode, MigrationError> {
+    Err(MigrationError::usage(
+        "`squashmigrations` needs siderite-cli built with `--features dev`",
+    ))
 }
 
 #[cfg(test)]

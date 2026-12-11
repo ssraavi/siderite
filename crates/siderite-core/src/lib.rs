@@ -30,7 +30,9 @@ mod server;
 pub mod service;
 pub mod sse;
 pub mod state;
+#[cfg(feature = "static-files")]
 pub mod static_files;
+#[cfg(feature = "ws")]
 pub mod ws;
 
 pub use app::{App, AppMeta, DocsConfig};
@@ -42,16 +44,21 @@ pub use body::{Body, DEFAULT_BODY_LIMIT};
 pub use di::{Dependency, DependencyError, Depends, Provided, RequestHead, ResolveContext};
 pub use error::{ApiError, ApiResult, BodyError, ServerError};
 pub use extract::{FromRequest, FromRequestParts, Path, Query, RawRequest, Request};
-pub use form::{DEFAULT_MULTIPART_LIMIT, Form, Multipart, MultipartField};
+#[cfg(feature = "forms")]
+pub use form::Form;
+#[cfg(feature = "multipart")]
+pub use form::{DEFAULT_MULTIPART_LIMIT, Multipart, MultipartField};
 pub use handler::Handler;
 pub use header::{
     Accept, Cookies, Header, NamedHeader, SameSite, SetCookie, UserAgent, WithCookies,
 };
 pub use lifespan::{Lifespan, ManagedLifespan, Resource};
+#[cfg(any(feature = "compression-gzip", feature = "compression-br"))]
+pub use middleware::Compression;
 pub use middleware::{
-    BodyLimit, BoxService, Compression, ConcurrencyLimit, ConcurrencyLimitError, ConcurrencyStats,
-    Cors, HttpsRedirect, Next, RateLimit, RateLimitError, RequestId, RequestIdLayer,
-    RequestLogging, Timeout, TrustedHosts, TrustedProxies, from_fn,
+    BodyLimit, BoxService, ConcurrencyLimit, ConcurrencyLimitError, ConcurrencyStats, Cors,
+    HttpsRedirect, Next, RateLimit, RateLimitError, RequestId, RequestIdLayer, RequestLogging,
+    Timeout, TrustedHosts, TrustedProxies, from_fn,
 };
 pub use middleware::{CsrfOrigin, CsrfOriginError};
 #[cfg(feature = "msgpack")]
@@ -64,14 +71,17 @@ pub use responses::{Cached, FileResponse, Redirect, StreamingResponse, WithHeade
 pub use routing::{
     MethodRouter, OperationMeta, Route, delete, get, head, options, patch, post, put,
 };
+#[cfg(feature = "forms")]
+pub use security::OAuth2PasswordRequestForm;
 pub use security::{
     ApiKey, ApiKeyLocation, ApiKeySpec, Authenticate, HttpBasic, HttpBearer, NoScopes,
-    OAuth2PasswordBearer, OAuth2PasswordRequestForm, OAuth2Spec, Scopes, Security,
+    OAuth2PasswordBearer, OAuth2Spec, Scopes, Security,
 };
 pub use server::{Readiness, ServerLimits, ServerPhase};
 pub use service::RouterService;
 pub use sse::Sse;
 pub use state::State;
+#[cfg(feature = "ws")]
 pub use ws::{CloseFrame, Message, WebSocket, WebSocketResponse, WebSocketUpgrade, WsError};
 
 /// Re-exports of standard HTTP types used in the public API.

@@ -50,6 +50,7 @@ fn the_parameter_schema_states_the_bounds() {
     assert_eq!(schema["properties"]["page"]["minimum"], 1);
 }
 
+#[cfg(feature = "orm")]
 fn orm_page() -> siderite_orm::Page<u64> {
     siderite_orm::Page {
         items: vec![1, 2],
@@ -59,6 +60,7 @@ fn orm_page() -> siderite_orm::Page<u64> {
     }
 }
 
+#[cfg(feature = "orm")]
 #[test]
 fn pages_convert_and_map() {
     let page: Page<u64> = orm_page().into();

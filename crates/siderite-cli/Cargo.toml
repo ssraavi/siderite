@@ -18,10 +18,10 @@ rmcp = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-siderite-backends = { workspace = true, features = ["sqlite-native"] }
+siderite-backends.workspace = true
 siderite-config.workspace = true
-siderite-core.workspace = true
-siderite-migrations.workspace = true
+siderite-core = { workspace = true, features = ["orm"] }
+siderite-migrations = { workspace = true, default-features = false }
 siderite-orm.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "process", "sync", "time"] }
@@ -35,6 +35,8 @@ rustix.workspace = true
 processkit.workspace = true
 
 [dev-dependencies]
+# The tests run migrations and seeds on SQLite.
+siderite-backends = { workspace = true, features = ["sqlite-native"] }
 rmcp = { workspace = true, features = ["client", "transport-child-process"] }
 http.workspace = true
 jsonschema.workspace = true
@@ -45,14 +47,31 @@ siderite-testkit = { path = "../siderite-testkit" }
 tracing.workspace = true
 
 [features]
-default = []
-mongodb = ["siderite-backends/mongodb", "siderite-migrations/mongodb"]
+# `runtime` and `dev` stay default for 0.3 so existing apps keep every
+# command; `siderite new` writes `default-features = false` with
+# `runtime` and forwards `dev` from the app's own `dev` feature.
+default = ["runtime", "dev", "ai"]
+# The commands a deployed binary needs: run, check and routes. Always
+# compiled; the feature names the minimum set.
+runtime = []
+# migrate, rollback and showmigrations. Every database engine feature
+# turns it on; an app without a database leaves the migration runner out.
+migrate = ["runtime"]
+# Development commands: makemigrations, squashmigrations,
+# inspectmigrations, openapi export, dbshell and seed.
+dev = ["migrate", "siderite-migrations/autodetect"]
+# `ai init`, `ai context` and `ai dump-context`.
+ai = ["migrate"]
+# Native SQLite (rusqlite). Off by default: apps that use SQLite enable it.
+sqlite = ["migrate", "siderite-backends/sqlite-native"]
+mongodb = [
+    "migrate", "siderite-backends/mongodb", "siderite-migrations/mongodb"]
 # Native PostgreSQL (tokio-postgres): no SQLx.
-postgres = ["siderite-backends/postgres-native"]
+postgres = ["migrate", "siderite-backends/postgres-native"]
 # `siderite mcp`: a read-only Model Context Protocol server on stdio.
 mcp = ["dep:rmcp"]
 # Native MySQL (mysql_async): no SQLx.
-mysql = ["siderite-backends/mysql-native"]
+mysql = ["migrate", "siderite-backends/mysql-native"]
 
 [[bin]]
 name = "siderite"

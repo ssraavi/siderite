@@ -25,8 +25,8 @@ No step invokes `cargo` directly; `siderite` runs Cargo where it needs it.
 
 Steps that still need Cargo, rustup or manual work:
 
-- **Installing the CLI** is `cargo install siderite-cli` (with
-  `--features mcp` for the MCP server) on Windows, where no prebuilt
+- **Installing the CLI** is `cargo install siderite-cli --features sqlite`
+  (or `--features sqlite,mcp` to include the MCP server) on Windows, where no prebuilt
   binary exists yet. Releases carry prebuilt binaries for Linux and
   macOS (see [RELEASING.md](RELEASING.md#prebuilt-cli)).
 - **Installing Rust** is rustup's job. `siderite setup` prints the exact

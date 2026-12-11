@@ -38,6 +38,7 @@ pub fn checks(options: &FieldOptions, id: usize) -> Checks {
     if let Some(pattern) = &options.pattern {
         let name = format_ident!("__SIDERITE_RE_{}", id);
         statics.push(quote! {
+            ::siderite::__private::require_regex!();
             static #name: ::std::sync::LazyLock<
                 ::core::option::Option<::siderite::__private::Regex>,
             > = ::std::sync::LazyLock::new(|| ::siderite::__private::Regex::new(#pattern).ok());
@@ -48,6 +49,7 @@ pub fn checks(options: &FieldOptions, id: usize) -> Checks {
         push(quote!(Email));
     }
     if options.url {
+        statics.push(quote!(::siderite::__private::require_url!();));
         push(quote!(Url));
     }
     for (variant, bound) in [

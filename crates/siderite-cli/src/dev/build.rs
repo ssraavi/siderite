@@ -53,6 +53,8 @@ pub(crate) async fn build(
     }
     if spec.release {
         command.args(["--release", "--locked"]);
+    } else {
+        command.args(crate::manifest::dev_feature_args(&spec.dir));
     }
     let (mut child, guard) = process::spawn(command)
         .map_err(|err| crate::workspace::spawn_error("cargo build", &err))?;
