@@ -160,7 +160,7 @@ fn missing_cargo_is_a_clear_runtime_error() {
 }
 
 /// A `cargo` on PATH that logs `cwd<TAB>arg<TAB>arg...` per call and
-/// delegates `metadata` to the real cargo; everything else is a no-op.
+/// delegates `metadata` to the real cargo and can report a build artifact.
 #[cfg(unix)]
 struct FakeCargo {
     dir: Scratch,
@@ -179,6 +179,9 @@ impl FakeCargo {
              for a in \"$@\"; do printf '\\t%s' \"$a\" >> '{log}'; done\n\
              printf '\\n' >> '{log}'\n\
              if [ \"$1\" = metadata ]; then exec '{real}' \"$@\"; fi\n\
+             if [ \"$1\" = build ] && [ -n \"$TEST_ARTIFACT\" ]; then\n\
+               printf '%s\\n' \"$TEST_ARTIFACT\"\n\
+             fi\n\
              exit 0\n",
             log = log.display(),
             real = real.display()
@@ -222,6 +225,75 @@ impl FakeCargo {
         let meta = all.iter().filter(|(_, a)| a[0] == "metadata");
         meta.count()
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn dev_exits_on_ctrl_c_with_stdin_still_open() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+
+    let root = scratch("dev-interrupt");
+    write_package(&root, "app", &[]);
+    let app = root.join("dev-app");
+    fs::write(
+        &app,
+        "#!/bin/sh\ntrap 'echo stopped >> stops; exit 0' TERM\n\
+         echo started >> starts\nwhile :; do sleep 0.05; done\n",
+    )
+    .unwrap();
+    fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+    let artifact = serde_json::json!({
+        "reason": "compiler-artifact",
+        "target": { "kind": ["bin"], "name": "app" },
+        "executable": app,
+    });
+    let fake = FakeCargo::new("dev-interrupt-cargo");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_siderite"))
+        .args(["dev", "--grace-ms", "250"])
+        .current_dir(&*root)
+        .env("PATH", fake.path())
+        .env("TEST_ARTIFACT", artifact.to_string())
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let count = |file| {
+        let text = fs::read_to_string(root.join(file)).unwrap_or_default();
+        text.lines().count()
+    };
+    let started = wait_for(|| count("starts") == 1);
+    let restart_sent = started && input.write_all(b"r\n").is_ok();
+    let restarted = restart_sent && wait_for(|| count("starts") == 2);
+
+    let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+    let signaled = kill_process(pid, Signal::INT);
+    let exited = wait_for(|| child.try_wait().unwrap().is_some());
+    if !exited {
+        let _ = child.kill();
+    }
+    let status = child.wait().unwrap();
+
+    assert!(started && restarted, "r + Enter did not restart the app");
+    assert_eq!(signaled, Ok(()));
+    assert_eq!(count("stops"), 2, "both app instances should stop");
+    assert!(exited, "CLI waited for stdin to close");
+    assert!(status.success(), "siderite dev exited with {status}");
+}
+
+#[cfg(unix)]
+fn wait_for(mut ready: impl FnMut() -> bool) -> bool {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 #[cfg(unix)]
