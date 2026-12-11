@@ -14,8 +14,8 @@ use std::marker::PhantomData;
 
 /// Describes one OAuth2 password-flow scheme; implement on a marker type.
 pub trait OAuth2Spec: Send + Sync + 'static {
-    /// URL of the token endpoint (usually the route taking
-    /// [`OAuth2PasswordRequestForm`]).
+    /// URL of the token endpoint. With `forms`, that route can take an
+    /// `OAuth2PasswordRequestForm`.
     const TOKEN_URL: &'static str;
     /// `(scope, description)` pairs the API understands.
     const SCOPES: &'static [(&'static str, &'static str)];
