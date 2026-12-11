@@ -10,18 +10,19 @@ description: What use siderite::prelude::* brings into scope.
 From `siderite-core`:
 
 `ApiError`, `ApiResult`, `App`, `BackgroundTasks`, `Cached`, `Cookies`, `Dependency`,
-`Depends`, `Form`, `FromRequest`, `FromRequestParts`, `Header`, `Html`,
-`IntoResponse`, `Json`, `Message`, `MethodRouter`, `NoContent`, `Path`,
+`Depends`, `FromRequest`, `FromRequestParts`, `Header`, `Html`,
+`IntoResponse`, `Json`, `MethodRouter`, `NoContent`, `Path`,
 `PlainText`, `Provided`, `Query`, `Redirect`, `ResolveContext`, `Resource`,
-`Route`, `ServerError`, `State`, `WebSocket`, `WebSocketUpgrade`,
-`WithStatus`, `delete`, `get`, `head`, `options`, `patch`, `post`, `put`.
+`Route`, `ServerError`, `State`, `WithStatus`, `delete`, `get`, `head`,
+`options`, `patch`, `post`, `put`; `Form` with the `forms` feature and
+`Message`, `WebSocket`, `WebSocketUpgrade` with `ws`.
 
 From `siderite-macros`:
 
 `Model`, `Schema`, `Validate`, `delete`, `get`, `head`, `model_hooks`,
 `options`, `patch`, `post`, `put`, `routes`, `ws`.
 
-From `siderite-orm`:
+From `siderite-orm` (with the default `orm` feature):
 
 `Db`, `DbType`, `Expr`, `Field`, `ForeignKey`, `Model`, `ModelOps`,
 `OneToOne`, `OrmError`, `QuerySet`, `Related`.
@@ -43,7 +44,7 @@ These stay behind explicit paths (they are still public):
 | Path | Contents |
 |---|---|
 | `siderite::config` | `Settings`, `Secret`, `load`, `init_tracing` |
-| `siderite::cache` | `Cache`, `MemoryCache`, `RedisCache`, `RouteCache` |
+| `siderite::cache` | `Cache`, `MemoryCache`, `RedisCache`, `RouteCache` (`cache` feature) |
 | `siderite::security` | `HttpBearer`, `HttpBasic`, `ApiKey`, `Security`, … |
 | `siderite::openapi` | OpenAPI model and `DocsConfig` |
 | `siderite::orm::signals` | `Signals`, `SignalEvent`, `Receiver` |
@@ -52,6 +53,9 @@ These stay behind explicit paths (they are still public):
 | `siderite_cli` | `AppCli`, `CliSettings` (separate crate) |
 | `siderite_testkit` | `TestClient`, `TestDatabase` (dev-dependency) |
 | `siderite_backends::*` | `NativeSqliteBackend`, `NativePgBackend`, `any::connect`, … |
+
+Items behind optional features are listed in
+[Feature flags](/siderite/reference/features/).
 
 Macro support code lives in `siderite::__private` and is not part of the
 public API.

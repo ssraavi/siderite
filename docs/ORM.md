@@ -633,7 +633,7 @@ A plan whose nested subquery was built against another database is
 
 #### Native SQLite
 
-`sqlite-native`, the default feature of `siderite-backends`, provides
+`sqlite-native` (off by default since 0.3) provides
 `sqlite::native::{NativeSqliteBackend, NativeSqliteOptions}` on rusqlite,
 the only SQLite backend. It accepts SQLx's SQLite URL forms and keeps the
 former SQLx backend's binding, decoding, multi-statement and schema

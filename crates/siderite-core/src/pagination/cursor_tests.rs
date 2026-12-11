@@ -62,6 +62,7 @@ fn the_parameter_schema_states_the_bounds() {
     assert_eq!(schema["properties"]["before"]["type"], "string");
 }
 
+#[cfg(feature = "orm")]
 fn orm_page() -> siderite_orm::CursorPage<u64> {
     siderite_orm::CursorPage {
         items: vec![1, 2],
@@ -70,6 +71,7 @@ fn orm_page() -> siderite_orm::CursorPage<u64> {
     }
 }
 
+#[cfg(feature = "orm")]
 #[test]
 fn pages_convert_and_map() {
     let page: CursorPage<u64> = orm_page().into();

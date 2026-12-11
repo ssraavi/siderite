@@ -21,8 +21,12 @@ use crate::lifespan::{DEFAULT_SHUTDOWN_BUDGET, Lifespan};
 use crate::response::IntoResponse;
 use crate::routing::{Endpoint, MethodRouter, Route};
 use crate::service::RootRouter;
-use siderite_openapi::{DocumentBuilder, OpenApi, OpenApiError, ui};
+use siderite_openapi::{DocumentBuilder, OpenApi, OpenApiError};
+#[cfg(feature = "orm")]
 use siderite_orm::{Databases, Db};
+
+#[cfg(feature = "openapi")]
+mod docs;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -112,6 +116,7 @@ pub struct App {
     /// Dependency-injection configuration.
     pub(crate) di: DiRegistry,
     /// Named databases, exposed to handlers as `State<Databases>`.
+    #[cfg(feature = "orm")]
     databases: Option<Databases>,
     /// Builder misuse reported by [`validate`](Self::validate) instead of
     /// panicking while the router is built.
@@ -164,6 +169,7 @@ impl App {
             server_limits: crate::ServerLimits::default(),
             middleware: Vec::new(),
             di: DiRegistry::default(),
+            #[cfg(feature = "orm")]
             databases: None,
             config_errors: Vec::new(),
         }
@@ -252,6 +258,7 @@ impl App {
     ///
     /// Every registered database is available to handlers as
     /// `State<Databases>`; a router set with [`App::databases`] is kept.
+    #[cfg(feature = "orm")]
     #[must_use]
     pub fn database(mut self, alias: impl Into<String>, db: Db) -> Self {
         let databases = self.databases.take().unwrap_or_default();
@@ -260,6 +267,7 @@ impl App {
     }
 
     /// Replace the whole database registry (aliases and router).
+    #[cfg(feature = "orm")]
     #[must_use]
     pub fn databases(mut self, databases: Databases) -> Self {
         self.databases = Some(databases);
@@ -267,6 +275,7 @@ impl App {
     }
 
     /// The registered databases, if any.
+    #[cfg(feature = "orm")]
     pub fn database_registry(&self) -> Option<&Databases> {
         self.databases.as_ref()
     }
@@ -478,16 +487,30 @@ impl App {
     }
 
     /// Validate and build the root router, including documentation routes.
-    pub(crate) fn build_root(mut self) -> Built<RootRouter> {
+    pub(crate) fn build_root(self) -> Built<RootRouter> {
         self.validate()?;
-        if let Some(databases) = self.databases.take() {
-            self = self.with_state(databases);
+        self.with_databases().build_validated_root()
+    }
+
+    /// Expose the registered databases as `State<Databases>`.
+    #[cfg(feature = "orm")]
+    fn with_databases(mut self) -> Self {
+        match self.databases.take() {
+            Some(databases) => self.with_state(databases),
+            None => self,
         }
-        let openapi = self
-            .openapi()
-            .map_err(|e| ServerError::Configuration(e.to_string()))?;
-        let docs = self.docs.clone();
-        let title = self.meta.title.clone();
+    }
+
+    /// Without the `orm` feature there are no databases to expose.
+    #[cfg(not(feature = "orm"))]
+    fn with_databases(self) -> Self {
+        self
+    }
+
+    /// [`build_root`](Self::build_root) after validation.
+    fn build_validated_root(self) -> Built<RootRouter> {
+        #[cfg(feature = "openapi")]
+        let docs = docs::routes(&self)?;
         let upgrades = crate::server::tasks::TaskOwner::new(self.server_limits.max_websockets);
         let mut hooks = Lifespan {
             shutdown_budget: self.shutdown_budget,
@@ -495,38 +518,19 @@ impl App {
             ..Lifespan::default()
         };
         let built = self.build_router(&mut hooks, true, None);
-        let (mut router, middleware, fallback) = built;
-        if let Some(spec_url) = docs.openapi_url {
-            let json = serde_json::to_string(&openapi)
-                .map_err(|e| ServerError::Configuration(e.to_string()))?;
-            // Docs routes sit outside the DI layer, which records the matched
-            // route for request logging, so they record it themselves.
-            let mut docs_router =
-                axum::Router::new().route(&spec_url, static_route("application/json", json));
-            if let Some(url) = docs.swagger_url {
-                let html = ui::swagger_ui_html(&title, &spec_url);
-                docs_router =
-                    docs_router.route(&url, static_route("text/html; charset=utf-8", html));
-            }
-            if let Some(url) = docs.redoc_url {
-                let html = ui::redoc_html(&title, &spec_url);
-                docs_router =
-                    docs_router.route(&url, static_route("text/html; charset=utf-8", html));
-            }
-            router = router.merge(docs_router.route_layer(axum::middleware::from_fn(
-                |req: axum::extract::Request, next: axum::middleware::Next| {
-                    let (parts, body) = req.into_parts();
-                    crate::middleware::note_matched_path(&parts.extensions);
-                    next.run(axum::extract::Request::from_parts(parts, body))
-                },
-            )));
-        }
+        let (router, middleware, fallback) = built;
+        #[cfg(feature = "openapi")]
+        let router = match docs {
+            Some(docs) => router.merge(docs),
+            None => router,
+        };
         let router = match fallback {
             Some(install) => install(router),
             None => router.fallback(route_not_found),
         };
         let router = apply_middleware(router, middleware);
         let values = crate::service::ServerValues {
+            #[cfg(feature = "ws")]
             upgrades: upgrades.handle(),
             readiness: hooks.server.as_ref().map(|s| s.readiness.clone()),
         };
@@ -636,21 +640,6 @@ fn apply_middleware(router: axum::Router, layers: Vec<RouterLayer>) -> axum::Rou
         .into_iter()
         .rev()
         .fold(router, |router, layer| layer(router))
-}
-
-fn static_route(content_type: &'static str, body: String) -> axum::routing::MethodRouter {
-    let body: Arc<str> = body.into();
-    axum::routing::get(move || {
-        let body = Arc::clone(&body);
-        async move {
-            let mut resp = axum::response::Response::new(axum::body::Body::from(body.to_string()));
-            resp.headers_mut().insert(
-                http::header::CONTENT_TYPE,
-                http::HeaderValue::from_static(content_type),
-            );
-            resp
-        }
-    })
 }
 
 async fn shutdown_signal() {

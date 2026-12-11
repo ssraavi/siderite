@@ -2,7 +2,7 @@
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `ci.yml` | PRs, pushes to `master`, manual, called by `release.yml` | Lint, tests, live databases, journey, MSRV, `cargo deny`, Python, workflow lint |
+| `ci.yml` | PRs, pushes to `master`, manual, called by `release.yml` | Lint, tests, live databases, journey, feature gates, binary size, MSRV, `cargo deny`, Python, workflow lint |
 | `pr-title.yml` | PR opened or edited | PR title follows Conventional Commits |
 | `pages.yml` | `website/**` or `crates/**` on `master` | Builds the site and rustdoc, deploys GitHub Pages |
 | `scheduled.yml` | Daily 03:17 UTC, manual | Advisories, beta toolchain, feature powerset, minimal versions, coverage |
@@ -16,6 +16,13 @@ website-only PR skips the Rust jobs. Pushes to `master`, tags and manual
 runs always run everything. `ci-success` depends on every job and fails if
 any failed or was cancelled; it is the one CI check branch protection
 needs.
+
+`feature-gates` checks each feature of the gated crates independently
+and runs the runtime-only CLI and no-default-feature web and core tests.
+`binary-size` builds four standalone examples on x86-64 Linux and fails
+when a stripped binary differs from `benchmarks/size-baseline.json` by
+more than 5%. Update the baseline in the same PR when an example shrinks
+past that threshold.
 
 Pull requests share no cache writes: only `master` saves the Cargo cache
 (`.github/actions/setup-rust`), so a PR cannot evict or poison it. Release

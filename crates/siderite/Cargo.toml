@@ -20,33 +20,67 @@ workspace = true
 [dependencies]
 siderite-core.workspace = true
 siderite-config.workspace = true
-siderite-cache.workspace = true
+siderite-cache = { workspace = true, optional = true }
 siderite-validation.workspace = true
-siderite-orm.workspace = true
+siderite-orm = { workspace = true, optional = true }
 siderite-openapi.workspace = true
 serde.workspace = true
 siderite-macros.workspace = true
-siderite-sql-macros.workspace = true
+siderite-sql-macros = { workspace = true, optional = true }
 serde_json.workspace = true
-regex.workspace = true
+regex = { workspace = true, optional = true }
 chrono.workspace = true
 uuid.workspace = true
-rust_decimal.workspace = true
+rust_decimal = { workspace = true, optional = true }
 
+# Every feature is listed in the "Feature flags" reference
+# (website/src/content/docs/reference/features.md).
 [features]
+default = ["http2", "openapi", "orm", "regex", "url"]
+# The ORM: `siderite::orm`, `#[derive(Model)]`, `query!` and friends,
+# databases on the app (`State<Databases>`) and `Page::fetch`.
+orm = [
+    "dep:siderite-orm", "dep:siderite-sql-macros", "dep:rust_decimal",
+    "siderite-core/orm",
+]
+# Serve the OpenAPI document, Swagger UI (`/docs`) and ReDoc (`/redoc`).
+openapi = ["siderite-core/openapi"]
+# `siderite::cache` (in-memory LRU and Redis response caches).
+cache = ["dep:siderite-cache"]
+# HTTP/2 (and h2c) next to HTTP/1.1 in the server.
+http2 = ["siderite-core/http2"]
+# WebSocket routes: `#[ws]`, `WebSocketUpgrade`.
+ws = ["siderite-core/ws"]
+# `Form<T>` and `OAuth2PasswordRequestForm` (URL-encoded bodies).
+forms = ["siderite-core/forms"]
+# `Multipart` (`multipart/form-data` bodies).
+multipart = ["siderite-core/multipart"]
+# The `Compression` middleware, gzip and brotli; each encoding is also a
+# feature of its own.
+compression = ["compression-gzip", "compression-br"]
+compression-gzip = ["siderite-core/compression-gzip"]
+compression-br = ["siderite-core/compression-br"]
+# `App::static_files` and `App::spa`.
+static-files = ["siderite-core/static-files"]
+# `#[field(pattern = "...")]` (the regex crate).
+regex = ["dep:regex", "siderite-validation/regex"]
+# `Url`, `HttpUrl` and `#[field(url)]` (the url crate, with idna).
+url = ["siderite-validation/url"]
+# JSON log lines (`log.json = true`).
+json-logs = ["siderite-config/json-logs"]
 task-redis = ["siderite-core/task-redis"]
 task-rabbitmq = ["siderite-core/task-rabbitmq"]
 # MessagePack responses: `MsgPack` and `MsgPackDump`.
 msgpack = ["siderite-core/msgpack"]
 # Live checks of `query!` and friends against a database at build time;
 # without them only the offline cache in `.siderite/` is read.
-sql-sqlite = ["siderite-sql-macros/sqlite"]
-sql-postgres = ["siderite-sql-macros/postgres"]
-sql-mysql = ["siderite-sql-macros/mysql"]
+sql-sqlite = ["orm", "siderite-sql-macros/sqlite"]
+sql-postgres = ["orm", "siderite-sql-macros/postgres"]
+sql-mysql = ["orm", "siderite-sql-macros/mysql"]
 
 [dev-dependencies]
 futures-util.workspace = true
-siderite-backends.workspace = true
+siderite-backends = { workspace = true, features = ["sqlite-native"] }
 siderite-testkit.workspace = true
 jsonschema.workspace = true
 rmp-serde.workspace = true
@@ -54,6 +88,64 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 trybuild.workspace = true
+
+# Tests that need optional features; `cargo test --no-default-features`
+# skips them.
+[[test]]
+name = "cursor_pagination"
+required-features = ["orm"]
+
+[[test]]
+name = "health"
+required-features = ["orm"]
+
+[[test]]
+name = "integration_app"
+required-features = ["orm"]
+
+[[test]]
+name = "integration_openapi"
+required-features = ["forms", "openapi", "orm"]
+
+[[test]]
+name = "orm_model"
+required-features = ["orm"]
+
+[[test]]
+name = "orm_prefetch"
+required-features = ["orm"]
+
+[[test]]
+name = "orm_row_plan"
+required-features = ["orm"]
+
+[[test]]
+name = "pagination"
+required-features = ["orm"]
+
+[[test]]
+name = "routing_db"
+required-features = ["orm"]
+
+[[test]]
+name = "signals"
+required-features = ["orm"]
+
+[[test]]
+name = "sql_macros"
+required-features = ["orm"]
+
+[[test]]
+name = "testkit_database"
+required-features = ["orm"]
+
+[[test]]
+name = "ui"
+required-features = ["openapi", "orm", "regex", "url"]
+
+[[test]]
+name = "validation"
+required-features = ["orm", "regex", "url"]
 
 [package.metadata.docs.rs]
 # Document every optional backend and integration.

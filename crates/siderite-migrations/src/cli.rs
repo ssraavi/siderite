@@ -5,15 +5,16 @@
 //! see compiled [`siderite_orm::ModelMeta`]. The `siderite` CLI binary only
 //! applies JSON files; see `docs/MIGRATIONS.md`.
 
-use crate::autodetector;
 use crate::error::MigrationError;
 use crate::executor::{Migrator, Report};
 use crate::loader::{self, MigrationGraph};
-use crate::migration::{Migration, next_id, sanitize_slug, slug_from_operations};
-use crate::squash;
-use crate::state::ProjectState;
 use siderite_orm::{Db, ModelMeta};
 use std::path::Path;
+
+#[cfg(feature = "autodetect")]
+mod offline;
+#[cfg(feature = "autodetect")]
+pub use offline::{make_migrations, run_offline};
 
 /// Process exit status (`0` is success).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,27 +43,66 @@ pub async fn run(
     dir: &Path,
     args: impl IntoIterator<Item = String>,
 ) -> Result<ExitCode, MigrationError> {
-    let argv: Vec<String> = args.into_iter().collect();
-    let parsed = parse_args(&argv)?;
-    if parsed.help {
-        print_help();
+    let Some(parsed) = prepare(args)? else {
         return Ok(ExitCode::SUCCESS);
-    }
-    let command = parsed
-        .command
-        .as_deref()
-        .ok_or_else(|| MigrationError::usage("missing command (try --help)"))?;
-    match command {
-        "makemigrations" => cmd_makemigrations(models, dir, &parsed),
+    };
+    match command(&parsed)? {
         "migrate" => cmd_migrate(db, dir, &parsed).await,
         "rollback" => cmd_rollback(db, dir, &parsed).await,
         "showmigrations" => cmd_show(db, dir).await,
         "inspectmigrations" => cmd_inspect(db, dir).await,
-        "squashmigrations" => cmd_squash(dir, &parsed),
-        other => Err(MigrationError::usage(format!(
-            "unknown command `{other}` (try --help)"
-        ))),
+        _ => offline_command(models, dir, &parsed),
     }
+}
+
+/// `makemigrations` and `squashmigrations`, or a usage error for any
+/// other command.
+#[cfg(feature = "autodetect")]
+fn offline_command(
+    models: &[&'static ModelMeta],
+    dir: &Path,
+    parsed: &Parsed,
+) -> Result<ExitCode, MigrationError> {
+    offline::offline(models, dir, parsed)
+}
+
+/// Without the `autodetect` feature only database commands exist.
+#[cfg(not(feature = "autodetect"))]
+fn offline_command(
+    _models: &[&'static ModelMeta],
+    _dir: &Path,
+    parsed: &Parsed,
+) -> Result<ExitCode, MigrationError> {
+    let message = match command(parsed)? {
+        cmd @ ("makemigrations" | "squashmigrations") => {
+            let feature = "the `autodetect` feature of siderite-migrations";
+            format!("`{cmd}` needs {feature}")
+        }
+        other => format!("unknown command `{other}` (try --help)"),
+    };
+    Err(MigrationError::usage(message))
+}
+
+/// Parsed arguments; `None` after printing `--help`.
+type Prepared = Result<Option<Parsed>, MigrationError>;
+
+/// Parse `args`; `None` after printing `--help`.
+fn prepare(args: impl IntoIterator<Item = String>) -> Prepared {
+    let argv: Vec<String> = args.into_iter().collect();
+    let parsed = parse_args(&argv)?;
+    if parsed.help {
+        print_help();
+        return Ok(None);
+    }
+    Ok(Some(parsed))
+}
+
+/// The command name, or a usage error without one.
+fn command(parsed: &Parsed) -> Result<&str, MigrationError> {
+    parsed
+        .command
+        .as_deref()
+        .ok_or_else(|| MigrationError::usage("missing command (try --help)"))
 }
 
 struct Parsed {
@@ -197,58 +237,6 @@ Flags:
     );
 }
 
-fn cmd_makemigrations(
-    models: &[&'static ModelMeta],
-    dir: &Path,
-    parsed: &Parsed,
-) -> Result<ExitCode, MigrationError> {
-    let loaded = loader::load_dir(dir)?;
-    let graph = if loaded.is_empty() {
-        None
-    } else {
-        Some(MigrationGraph::build(loaded.clone())?)
-    };
-    let from = match &graph {
-        Some(g) => g.project_state()?,
-        None => ProjectState::new(),
-    };
-    let operations = if parsed.empty {
-        Vec::new()
-    } else {
-        let to = ProjectState::from_metas(models);
-        autodetector::diff(&from, &to)?
-    };
-    if operations.is_empty() && !parsed.empty {
-        println!("No changes detected.");
-        return Ok(ExitCode::SUCCESS);
-    }
-    let is_first = loaded.is_empty();
-    let slug = match &parsed.name {
-        Some(n) => sanitize_slug(n),
-        None => slug_from_operations(&operations, is_first),
-    };
-    let deps = graph
-        .as_ref()
-        .and_then(|g| g.order.last().cloned())
-        .into_iter()
-        .collect();
-    let id = next_id(&loaded, &slug);
-    let migration = Migration::new(id, deps, operations, true, Vec::new())?;
-    if parsed.dry_run {
-        println!("Would create {}:", migration.id);
-        for op in &migration.operations {
-            println!("  {}", op.summary());
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-    let path = loader::write_migration(dir, &migration)?;
-    println!("Created {}", path.display());
-    for op in &migration.operations {
-        println!("  {}", op.summary());
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
 async fn cmd_migrate(db: &Db, dir: &Path, parsed: &Parsed) -> Result<ExitCode, MigrationError> {
     let graph = load_graph(dir)?;
     let timeout = std::time::Duration::from_millis(parsed.lock_timeout_ms);
@@ -326,38 +314,6 @@ async fn cmd_inspect(db: &Db, dir: &Path) -> Result<ExitCode, MigrationError> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_squash(dir: &Path, parsed: &Parsed) -> Result<ExitCode, MigrationError> {
-    if parsed.positional.len() < 2 {
-        return Err(MigrationError::usage(
-            "squashmigrations requires FROM and TO ids",
-        ));
-    }
-    let graph = load_graph(dir)?;
-    let migration = squash::squash(
-        &graph,
-        &parsed.positional[0],
-        &parsed.positional[1],
-        parsed.name.as_deref(),
-    )?;
-    if parsed.dry_run {
-        println!(
-            "Would create {} replacing {:?}:",
-            migration.id, migration.replaces
-        );
-        for op in &migration.operations {
-            println!("  {}", op.summary());
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-    let path = loader::write_migration(dir, &migration)?;
-    println!(
-        "Created {} (replaces {:?})",
-        path.display(),
-        migration.replaces
-    );
-    Ok(ExitCode::SUCCESS)
-}
-
 fn load_graph(dir: &Path) -> Result<MigrationGraph, MigrationError> {
     MigrationGraph::build(loader::load_dir(dir)?)
 }
@@ -384,47 +340,4 @@ fn print_report(verb: &str, report: &Report, kind: siderite_orm::BackendKind) {
     for id in &report.applied {
         println!("{verb} {id}... OK");
     }
-}
-
-/// Generate a migration from compiled metadata without going through argv.
-///
-/// # Errors
-/// Graph, IO or JSON errors.
-pub fn make_migrations(
-    models: &[&'static ModelMeta],
-    dir: &Path,
-    name: Option<&str>,
-    empty: bool,
-) -> Result<Option<Migration>, MigrationError> {
-    let loaded = loader::load_dir(dir)?;
-    let graph = if loaded.is_empty() {
-        None
-    } else {
-        Some(MigrationGraph::build(loaded.clone())?)
-    };
-    let from = match &graph {
-        Some(g) => g.project_state()?,
-        None => ProjectState::new(),
-    };
-    let operations = if empty {
-        Vec::new()
-    } else {
-        autodetector::diff(&from, &ProjectState::from_metas(models))?
-    };
-    if operations.is_empty() && !empty {
-        return Ok(None);
-    }
-    let slug = match name {
-        Some(n) => sanitize_slug(n),
-        None => slug_from_operations(&operations, loaded.is_empty()),
-    };
-    let deps = graph
-        .as_ref()
-        .and_then(|g| g.order.last().cloned())
-        .into_iter()
-        .collect();
-    let id = next_id(&loaded, &slug);
-    let migration = Migration::new(id, deps, operations, true, Vec::new())?;
-    loader::write_migration(dir, &migration)?;
-    Ok(Some(migration))
 }

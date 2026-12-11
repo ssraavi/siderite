@@ -2,6 +2,7 @@
 //!
 //! Semver-exempt: only the macros in this workspace may rely on it.
 
+#[cfg(feature = "regex")]
 pub use regex::Regex;
 pub use serde;
 pub use serde_json;
@@ -9,6 +10,7 @@ pub use serde_json::json;
 pub use siderite_validation::hooks::{Probe, ViaDefault, ViaHooks};
 
 use serde_json::{Map, Number, Value};
+#[cfg(feature = "orm")]
 use siderite_orm::{Column, Db, Expr, ManyToManyMeta, Model, QueryPlan, QuerySet};
 use siderite_validation::SchemaObject;
 
@@ -145,6 +147,7 @@ pub fn number_f64(value: f64) -> Number {
 ///
 /// Built as a correlated `EXISTS` over the join table: `EXISTS (SELECT 1 FROM through WHERE through.target =
 /// ? AND through.source = S.pk)`.
+#[cfg(feature = "orm")]
 pub fn reverse_many_to_many<S: Model>(
     db: &Db,
     relation: &'static ManyToManyMeta,
@@ -162,3 +165,92 @@ pub fn reverse_many_to_many<S: Model>(
         );
     S::objects(db).filter(Expr::Exists(Box::new(joined)))
 }
+
+/// Expanded by `#[field(pattern = ...)]`: compiles to nothing with the
+/// `regex` feature, and to an error naming it without.
+#[cfg(feature = "regex")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_regex {
+    () => {};
+}
+
+/// Expanded by `#[field(pattern = ...)]` without the `regex` feature.
+#[cfg(not(feature = "regex"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_regex {
+    () => {
+        ::core::compile_error!(::core::concat!(
+            "#[field(pattern)] needs the `regex` feature ",
+            "of siderite-web"
+        ));
+    };
+}
+
+/// Expanded by `#[field(url)]`: compiles to nothing with the `url`
+/// feature, and to an error naming it without.
+#[cfg(feature = "url")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_url {
+    () => {};
+}
+
+/// Expanded by `#[field(url)]` without the `url` feature.
+#[cfg(not(feature = "url"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_url {
+    () => {
+        ::core::compile_error!(::core::concat!(
+            "#[field(url)] needs the `url` feature ",
+            "of siderite-web"
+        ));
+    };
+}
+
+/// Expanded by `#[derive(Model)]`, `#[model_hooks]` and `#[receiver]`:
+/// nothing with the `orm` feature.
+#[cfg(feature = "orm")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_orm {
+    () => {};
+}
+
+/// Expanded by the ORM macros without the `orm` feature.
+#[cfg(not(feature = "orm"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_orm {
+    () => {
+        ::core::compile_error!(::core::concat!(
+            "#[derive(Model)], #[model_hooks] and #[receiver] need the ",
+            "`orm` feature of siderite-web"
+        ));
+    };
+}
+
+/// Expanded by `#[ws]`: nothing with the `ws` feature.
+#[cfg(feature = "ws")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_ws {
+    () => {};
+}
+
+/// Expanded by `#[ws]` without the `ws` feature.
+#[cfg(not(feature = "ws"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __siderite_require_ws {
+    () => {
+        ::core::compile_error!("#[ws] needs the `ws` feature of siderite-web");
+    };
+}
+
+pub use crate::__siderite_require_orm as require_orm;
+pub use crate::__siderite_require_regex as require_regex;
+pub use crate::__siderite_require_url as require_url;
+pub use crate::__siderite_require_ws as require_ws;

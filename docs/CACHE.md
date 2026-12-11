@@ -3,8 +3,8 @@
 > Generated from the website pages ([guides/production/cache](https://ssraavi.github.io/siderite/guides/production/cache/)),
 > followed by reference detail that is only kept here.
 
-`siderite::cache` (crate `siderite-cache`) provides a small async cache API,
-two backends, and a response-caching middleware.
+Enable the `cache` feature of `siderite-web` to use `siderite::cache`.
+It provides an async cache API, two backends, and response-caching middleware.
 
 ## The `Cache` trait
 

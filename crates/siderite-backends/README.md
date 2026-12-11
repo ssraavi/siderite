@@ -8,7 +8,7 @@ every plan is checked against the backend's capabilities before any I/O.
 
 | Backend | Feature | Type | Notes |
 |---|---|---|---|
-| SQLite | `sqlite-native` (default) | `NativeSqliteBackend` | rusqlite, in process; reader pool plus one queued writer |
+| SQLite | `sqlite-native` | `NativeSqliteBackend` | rusqlite, in process; reader pool plus one queued writer |
 | PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; Rustls TLS |
 | MySQL 8.0.31+ | `mysql-native` | `NativeMySqlBackend` | mysql_async |
 | MongoDB 5.0+ | `mongodb` | `MongoBackend` | Supported QuerySet subset; replica set for transactions |
@@ -23,7 +23,8 @@ siderite-web = "0.2"
 siderite-backends = { version = "0.2", features = ["postgres-native"] }
 ```
 
-SQLite is on by default. The older feature names `sqlite`, `postgres`
+No backend is on by default (SQLite was before 0.3): enable
+`sqlite-native` for SQLite. The older feature names `sqlite`, `postgres`
 and `mysql` (which once selected SQLx backends) are aliases of the native
 ones. See [Upgrading to 0.2][upgrading] for the SQLx removal.
 
@@ -124,7 +125,7 @@ dialect and are never rewritten.
 
 | Feature | Enables |
 |---|---|
-| `sqlite-native` | SQLite (default) |
+| `sqlite-native` | SQLite |
 | `postgres-native` | PostgreSQL |
 | `mysql-native` | MySQL |
 | `mongodb` | MongoDB through the official driver |

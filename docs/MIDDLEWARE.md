@@ -20,7 +20,7 @@ only its own routes. Rejections from built-ins are RFC 7807 problems.
 | Type | App method | Behaviour |
 |---|---|---|
 | `Cors` | `cors` | origins / methods / headers / credentials / max-age; `permissive()`. Credentials plus “any” mirrors the request instead of `*` |
-| `Compression` | `compression` | gzip + brotli, toggleable |
+| `Compression` | `compression` | Enable gzip and Brotli with `compression`, or enable either encoding with `compression-gzip` or `compression-br` |
 | `CsrfOrigin` | `csrf_origin` | 403 problem for unsafe methods whose `Sec-Fetch-Site`/`Origin`/`Referer` is not same-origin or a configured origin; `exempt(prefix)`, `only_with_cookie()`. See [Security](https://ssraavi.github.io/siderite/guides/http/security/) |
 | `TrustedHosts` | `trusted_hosts` | exact / `*.sub` / `*`; 400 problem otherwise |
 | `HttpsRedirect` | `https_redirect` | 308 to `https://host/path?query`. Honours `X-Forwarded-Proto` only if `trust_forwarded_proto(true)` (off by default) |

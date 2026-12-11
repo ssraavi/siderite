@@ -2,6 +2,7 @@
 
 use crate::body::Body;
 use crate::server::Readiness;
+#[cfg(feature = "ws")]
 use crate::server::tasks::TaskHandle;
 use std::convert::Infallible;
 use std::future::Future;
@@ -54,6 +55,7 @@ impl Service<http::Request<Body>> for RouterService {
 /// Server-wide values every request carries, inserted as one extension.
 #[derive(Clone)]
 pub(crate) struct ServerValues {
+    #[cfg(feature = "ws")]
     /// Admission for WebSocket upgrades.
     pub(crate) upgrades: TaskHandle,
     /// Lifecycle of the running server, when there is one.

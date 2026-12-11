@@ -40,7 +40,7 @@ install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 Elsewhere, install from crates.io using Rust 1.100.1 or newer and Cargo:
 
 ```bash
-cargo install siderite-cli
+cargo install siderite-cli --version 0.2.1
 siderite new my_api
 cd my_api
 siderite check

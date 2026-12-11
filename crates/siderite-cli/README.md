@@ -19,9 +19,9 @@ Prebuilt binaries for Linux (x86-64 and ARM64, static musl) and macOS
 Elsewhere, install from crates.io:
 
 ```bash
-cargo install siderite-cli
+cargo install siderite-cli --features sqlite
 # with PostgreSQL, MySQL and the MCP server:
-cargo install siderite-cli --features postgres,mysql,mcp
+cargo install siderite-cli --features sqlite,postgres,mysql,mcp
 ```
 
 ## Quick start
@@ -115,14 +115,15 @@ siderite migrate --database-url postgres://app@localhost/app
 siderite showmigrations --migrations-dir db/migrations
 ```
 
-SQLite is always compiled in; PostgreSQL and MySQL need the `postgres`
-and `mysql` features. It cannot run `makemigrations`, which needs your
+Each backend needs its feature: `sqlite`, `postgres`, `mysql` or
+`mongodb`. It cannot run `makemigrations`, which needs your
 compiled models.
 
 ## Features
 
 | Feature | Enables |
 |---|---|
+| `sqlite` | SQLite (native driver) |
 | `postgres` | PostgreSQL (native driver) |
 | `mysql` | MySQL (native driver) |
 | `mongodb` | MongoDB migrations |

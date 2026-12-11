@@ -35,7 +35,7 @@ The dependency is named `siderite-web`, but code imports it as
 start is the CLI, which writes a ready-to-run project:
 
 ```bash
-cargo install siderite-cli
+cargo install siderite-cli --features sqlite
 siderite new my_api
 cd my_api
 siderite run

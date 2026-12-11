@@ -1,8 +1,11 @@
 //! Real socket ownership at graceful, forced and cancelled shutdown.
 
 use super::*;
-use crate::{State, StreamingResponse, WebSocketUpgrade, get};
+#[cfg(feature = "ws")]
+use crate::WebSocketUpgrade;
+use crate::{State, StreamingResponse, get};
 use bytes::Bytes;
+#[cfg(feature = "http2")]
 use hyper::client::conn::http2::handshake as h2_handshake;
 use std::future::pending;
 use std::sync::Arc;
@@ -105,6 +108,7 @@ async fn streaming(State(probe): State<Probe>) -> StreamingResponse {
     StreamingResponse::new(stream)
 }
 
+#[cfg(feature = "ws")]
 async fn upgraded(
     upgrade: WebSocketUpgrade,
     State(probe): State<Probe>,
@@ -204,6 +208,7 @@ async fn streaming_body_is_dropped_before_resource_cleanup() -> TestResult {
     forced(App::new().route("/", get(streaming)), false).await
 }
 
+#[cfg(feature = "ws")]
 #[tokio::test]
 async fn websocket_is_dropped_before_resource_cleanup() -> TestResult {
     forced(App::new().route("/", get(upgraded)), true).await
@@ -222,6 +227,7 @@ async fn cancelled_server_waits_for_abort_before_cleanup() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "ws")]
 #[tokio::test]
 async fn websocket_capacity_rejects_another_upgrade() -> TestResult {
     let probe = Probe::default();
@@ -258,14 +264,17 @@ async fn normal_request_drains_and_closes_keep_alive() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "http2")]
 struct AbortClient(tokio::task::JoinHandle<()>);
 
+#[cfg(feature = "http2")]
 impl Drop for AbortClient {
     fn drop(&mut self) {
         self.0.abort();
     }
 }
 
+#[cfg(feature = "http2")]
 #[tokio::test]
 async fn http2_stream_is_owned_through_forced_shutdown() -> TestResult {
     let probe = Probe::default();
@@ -435,6 +444,7 @@ const SECONDS: Duration = Duration::from_secs(2);
 const SSE_REQUEST: &str = "GET / HTTP/1.1\r\nHost: localhost\r\n\
                            Accept-Encoding: gzip, br\r\n\r\n";
 
+#[cfg(any(feature = "compression-gzip", feature = "compression-br"))]
 #[tokio::test]
 async fn heartbeats_pass_compression_and_the_request_timeout() -> TestResult {
     let probe = Probe::default();

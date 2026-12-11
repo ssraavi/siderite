@@ -9,12 +9,17 @@ publish = false
 workspace = true
 
 [dependencies]
-siderite-web.workspace = true
-siderite-cli.workspace = true
+siderite-web = { workspace = true, features = ["cache"] }
+siderite-cli = { workspace = true, features = ["runtime", "sqlite"] }
 siderite-backends = { workspace = true, features = ["sqlite-native"] }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+# Development commands (makemigrations, seed, ai, ...): the `siderite`
+# tool enables this for them; release builds leave it off.
+[features]
+dev = ["siderite-cli/dev", "siderite-cli/ai"]
 
 [dev-dependencies]
 siderite-testkit.workspace = true

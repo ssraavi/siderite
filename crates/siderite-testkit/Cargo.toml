@@ -18,9 +18,9 @@ default = ["sqlite"]
 sqlite = ["dep:siderite-backends", "siderite-backends/sqlite-native"]
 
 [dependencies]
-siderite-core.workspace = true
+siderite-core = { workspace = true, features = ["orm"] }
 siderite-orm.workspace = true
-siderite-migrations.workspace = true
+siderite-migrations = { workspace = true, features = ["autodetect"] }
 siderite-backends = { workspace = true, optional = true }
 http.workspace = true
 tower.workspace = true

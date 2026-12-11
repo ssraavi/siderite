@@ -145,16 +145,26 @@ fn owned(list: &[&str]) -> Vec<String> {
     list.iter().map(|a| (*a).to_owned()).collect()
 }
 
-fn plans(live: bool, bin: Option<&str>) -> Vec<Plan> {
-    let mut test = owned(&["test", "--all-targets"]);
+/// The verification steps. `features` (the app's `dev` feature, when it
+/// has one) go to every step that compiles the app, so the steps share
+/// one build.
+fn plans(live: bool, bin: Option<&str>, features: &[&str]) -> Vec<Plan> {
+    let compile = |cmd: &[&str]| {
+        let mut args = owned(&cmd[..1]);
+        args.extend(owned(features));
+        args.extend(owned(&cmd[1..]));
+        args
+    };
+    let mut test = compile(&["test", "--all-targets"]);
     if live {
         test.extend(owned(&["--", "--include-ignored"]));
     }
-    let mut check = owned(&["run"]);
+    let mut check = compile(&["run"]);
     if let Some(bin) = bin {
         check.extend(owned(&["--bin", bin]));
     }
     check.extend(owned(&["--", "check", "--json"]));
+    let lint = ["clippy", "--all-targets", "--", "-D", "warnings"];
     vec![
         Plan {
             name: "fmt",
@@ -164,13 +174,13 @@ fn plans(live: bool, bin: Option<&str>) -> Vec<Plan> {
         },
         Plan {
             name: "lint",
-            args: owned(&["clippy", "--all-targets", "--", "-D", "warnings"]),
+            args: compile(&lint),
             needs_build: false,
             json: true,
         },
         Plan {
             name: "build",
-            args: owned(&["build", "--all-targets"]),
+            args: compile(&["build", "--all-targets"]),
             needs_build: false,
             json: true,
         },
@@ -201,7 +211,8 @@ pub(crate) fn verify(
     let mut steps = Vec::new();
     let mut diags = Vec::new();
     let mut built = true;
-    for plan in plans(options.live, bin) {
+    let features = crate::manifest::dev_feature_args(dir);
+    for plan in plans(options.live, bin, features) {
         let shown = format!("cargo {}", plan.args.join(" "));
         if plan.needs_build && !built {
             steps.push(skipped(plan.name, shown));

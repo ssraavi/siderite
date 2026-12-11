@@ -37,7 +37,8 @@ fn a_preset_keeps_the_app_compiling() {
     let cli = after.lines().find(|l| l.starts_with("siderite-cli"));
     let cli = cli.unwrap();
     assert!(cli.contains("path = "), "the source is kept: {cli}");
-    assert!(cli.contains("features = [\"postgres\"]"), "{cli}");
+    let features = ["\"postgres\"", "\"runtime\"", "\"sqlite\""];
+    assert!(features.iter().all(|f| cli.contains(f)), "{cli}");
     let other = |text: &str| -> Vec<String> {
         let lines = text.lines().filter(|l| !l.starts_with("siderite-cli"));
         lines.map(str::to_owned).collect()

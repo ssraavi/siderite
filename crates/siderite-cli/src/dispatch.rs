@@ -205,6 +205,9 @@ fn run_app(
     } else {
         raw
     };
+    if command == "check" {
+        crate::web_features::warn(dir);
+    }
     if json_requested(raw) {
         let missing = Output::Envelope(command);
         return project::cargo_run_captured(dir, bin, raw, missing);

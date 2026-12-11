@@ -61,5 +61,5 @@ pub(crate) async fn status(
     Ok(build::migration_status(alias, selection.source, rows))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migrate"))]
 mod tests;

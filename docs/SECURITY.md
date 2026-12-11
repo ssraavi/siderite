@@ -20,7 +20,7 @@ for that.
 | `HttpBasic` | `Authorization: Basic <base64(user:pass)>` | `HTTPBasic` | 401 | `Basic realm="api"` |
 | `ApiKey<S>` | header, query parameter, or cookie named by `S` | `S::SCHEME` | 401 | none |
 | `OAuth2PasswordBearer<S>` | `Authorization: Bearer <token>` | `S::SCHEME` | 401 | `Bearer` |
-| `OAuth2PasswordRequestForm` | urlencoded token-endpoint body | not a scheme | 422 / 415 | none |
+| `OAuth2PasswordRequestForm` | urlencoded token-endpoint body (requires `forms`) | not a scheme | 422 / 415 | none |
 
 - The scheme name in `Authorization` is matched case-insensitively. A
   bearer token that is empty or contains whitespace is rejected.

@@ -12,6 +12,7 @@ mod decimal;
 mod float;
 mod int;
 mod ip;
+#[cfg(feature = "url")]
 mod url;
 mod uuid;
 mod vec;
@@ -21,6 +22,7 @@ pub use decimal::{Decimal, UnboundedDecimal};
 pub use float::{BoundedFloat, FloatBounds, NonNegative, Positive, UnitInterval};
 pub use int::{NegativeInt, NonNegativeInt};
 pub use ip::{IpAddress, Ipv4Address, Ipv6Address};
+#[cfg(feature = "url")]
 pub use url::{HttpUrl, Url};
 pub use uuid::Uuid;
 pub use vec::ConstrainedVec;

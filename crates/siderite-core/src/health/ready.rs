@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::json;
+#[cfg(feature = "orm")]
 use siderite_orm::Db;
 use siderite_validation::{Dump, Schema, SchemaObject, SchemaRegistry};
 use std::collections::BTreeMap;
@@ -270,6 +271,7 @@ pub fn readiness(path: &'static str, checks: ReadinessChecks) -> Route {
 /// A check that the database answers `SELECT 1` through `db`'s existing
 /// pool. SQL backends only: on MongoDB or Redis it fails, so write a
 /// check with the client the app already has.
+#[cfg(feature = "orm")]
 pub fn sql_check(db: Db) -> impl Fn() -> CheckFuture + Send + Sync {
     move || {
         let db = db.clone();

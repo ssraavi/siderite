@@ -3,8 +3,8 @@ title: Cache
 description: Cache trait, in-memory LRU, Redis cache, and RouteCache middleware.
 ---
 
-`siderite::cache` (crate `siderite-cache`) provides a small async cache API,
-two backends, and a response-caching middleware.
+Enable the `cache` feature of `siderite-web` to use `siderite::cache`.
+It provides an async cache API, two backends, and response-caching middleware.
 
 ## The `Cache` trait
 

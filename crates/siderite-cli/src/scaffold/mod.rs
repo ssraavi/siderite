@@ -16,6 +16,8 @@ enum Engine {
     Sqlite,
     Postgres,
     Mysql,
+    /// No database: no ORM, driver or migration runner.
+    NoDatabase,
 }
 
 impl Engine {
@@ -24,33 +26,68 @@ impl Engine {
             "sqlite" => Ok(Self::Sqlite),
             "postgres" => Ok(Self::Postgres),
             "mysql" => Ok(Self::Mysql),
+            "none" => Ok(Self::NoDatabase),
             other => Err(CliError::usage(format!(
-                "unknown --database `{other}` (sqlite, postgres or mysql)"
+                "unknown --database `{other}` (sqlite, postgres, mysql \
+                 or none)"
             ))),
         }
     }
 
-    fn url(self, crate_name: &str) -> String {
+    /// The default database URL, if the project has a database.
+    fn url(self, crate_name: &str) -> Option<String> {
+        let server = "siderite:siderite@127.0.0.1";
         match self {
-            Self::Sqlite => format!("sqlite://{crate_name}.db?mode=rwc"),
+            Self::Sqlite => Some(format!("sqlite://{crate_name}.db?mode=rwc")),
             Self::Postgres => {
-                format!("postgres://siderite:siderite@127.0.0.1:5432/{crate_name}")
+                let port = 5432;
+                Some(format!("postgres://{server}:{port}/{crate_name}"))
             }
-            Self::Mysql => format!("mysql://siderite:siderite@127.0.0.1:3306/{crate_name}"),
+            Self::Mysql => Some(format!("mysql://{server}:3306/{crate_name}")),
+            Self::NoDatabase => None,
         }
     }
 
-    fn cli_features(self) -> &'static str {
+    /// The `siderite-cli` feature of this engine's driver, if any.
+    const fn cli_feature(self) -> Option<&'static str> {
         match self {
-            Self::Sqlite => "",
-            Self::Postgres => r#", features = ["postgres"]"#,
-            Self::Mysql => r#", features = ["mysql"]"#,
+            Self::Sqlite => Some("sqlite"),
+            Self::Postgres => Some("postgres"),
+            Self::Mysql => Some("mysql"),
+            Self::NoDatabase => None,
         }
+    }
+
+    /// `siderite-cli` options after its source: the runtime commands
+    /// and this engine's driver (which brings `migrate`); `dev` comes
+    /// from the app's own feature.
+    fn cli_features(self) -> String {
+        let engine = self.cli_feature().map(|e| format!(", \"{e}\""));
+        let engine = engine.unwrap_or_default();
+        format!(
+            ", default-features = false, \
+             features = [\"runtime\"{engine}]"
+        )
+    }
+
+    /// `siderite-web` options after its source: what both templates use
+    /// (HTTP/2, the docs routes) and the ORM when there is a database.
+    /// Anything else (`ws`, `forms`, ...) is added when the app needs it;
+    /// `siderite check` names the feature.
+    fn web_features(self) -> String {
+        let orm = match self {
+            Self::NoDatabase => "",
+            _ => ", \"orm\"",
+        };
+        format!(
+            ", default-features = false, \
+             features = [\"http2\", \"openapi\"{orm}]"
+        )
     }
 
     fn backends_dep(self, loc: &str) -> String {
         match self {
-            Self::Sqlite => String::new(),
+            Self::Sqlite | Self::NoDatabase => String::new(),
             Self::Postgres => {
                 format!("siderite-backends = {{ {loc}, features = [\"postgres\"] }}\n")
             }
@@ -91,7 +128,10 @@ impl Template {
     /// Bumped whenever the template's files change.
     const fn version(self) -> u32 {
         match self {
-            Self::Default | Self::Api => 1,
+            // 2: `[profile.release]` for small release binaries.
+            // 3: slim `siderite-cli` with a `dev` feature.
+            // 4: `siderite-web` features chosen by the database.
+            Self::Default | Self::Api => 4,
         }
     }
 }
@@ -220,21 +260,24 @@ fn project_plan(dest: &Path, options: &NewOptions) -> Result<Plan, CliError> {
     let deps = Deps::new(*engine, options.path.as_deref())?;
     let ident = name.replace('-', "_");
     let url = engine.url(name);
+    let url = url.as_deref();
     let mut files = vec![
         ("Cargo.toml", cargo_toml(name, &deps, *template)),
-        ("src/main.rs", main_rs(&ident)),
-        ("migrations/.gitkeep", String::new()),
+        ("src/main.rs", main_rs(&ident, url.is_some())),
         (".gitignore", "/target\n*.db\n.env\n".to_owned()),
         (".siderite/template.toml", manifest(*template)),
     ];
+    if url.is_some() {
+        files.push(("migrations/.gitkeep", String::new()));
+    }
     match template {
         Template::Default => files.extend([
-            ("siderite.toml", siderite_toml(name, &url)),
+            ("siderite.toml", siderite_toml(name, url)),
             ("src/lib.rs", lib_rs(&ident)),
             ("README.md", readme(name)),
         ]),
         Template::Api => files.extend([
-            ("siderite.toml", api::siderite_toml(name, &url)),
+            ("siderite.toml", api::siderite_toml(name, url)),
             ("src/lib.rs", api::lib_rs(&ident)),
             ("tests/api.rs", api::tests_rs(&ident)),
             ("README.md", api::readme(name)),
@@ -283,8 +326,8 @@ impl Deps {
             return Ok(Self {
                 cli: format!("{registry}{}", engine.cli_features()),
                 backends: engine.backends_dep(&registry),
-                testkit: registry.clone(),
-                siderite: registry,
+                siderite: format!("{registry}{}", engine.web_features()),
+                testkit: registry,
             });
         };
         let root = root
@@ -295,8 +338,8 @@ impl Deps {
             format!("path = \"{}\"", path.display()).replace('\\', "/")
         };
         Ok(Self {
-            siderite: crate_path("siderite"),
-            cli: crate_path("siderite-cli") + engine.cli_features(),
+            siderite: crate_path("siderite") + &engine.web_features(),
+            cli: crate_path("siderite-cli") + &engine.cli_features(),
             backends: engine.backends_dep(&crate_path("siderite-backends")),
             testkit: crate_path("siderite-testkit"),
         })
@@ -317,6 +360,7 @@ fn cargo_toml(name: &str, deps: &Deps, template: Template) -> String {
              serde_json = \"1\"\n"
         ),
     };
+    let profile = crate::release_profile::toml();
     format!(
         "\
 [package]
@@ -325,15 +369,38 @@ version = \"0.1.0\"
 edition = \"2024\"
 
 [dependencies]
+# Turn on what the app uses: ws, forms, multipart, compression,
+# static-files, cache, json-logs, ... (see the \"Feature flags\" reference;
+# `siderite check` names a missing one).
 siderite-web = {{ {siderite} }}
 siderite-cli = {{ {cli} }}
 {backends}tokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }}
 serde = {{ version = \"1\", features = [\"derive\"] }}
-{dev}"
+
+# Development commands (makemigrations, seed, ai, ...). The `siderite`
+# tool turns this on for them; `siderite build --release` leaves it off.
+[features]
+dev = [\"siderite-cli/dev\", \"siderite-cli/ai\"]
+{dev}
+# Small release binaries; see the \"Deploying\" guide for `opt-level`
+# and `panic = \"abort\"`. Unwinding stays on, so a panicking handler
+# fails one request instead of the whole server.
+{profile}"
     )
 }
 
-fn siderite_toml(name: &str, url: &str) -> String {
+/// `siderite.toml` of the default template.
+///
+/// Args:
+///     name: The package name.
+///     url: The default database URL, if the project has a database.
+///
+/// Returns:
+///     The file's text.
+fn siderite_toml(name: &str, url: Option<&str>) -> String {
+    let table = "\n[databases.default]\n";
+    let databases = url.map(|url| format!("{table}url = \"{url}\"\n"));
+    let databases = databases.unwrap_or_default();
     format!(
         "\
 [app]
@@ -341,10 +408,7 @@ name = \"{name}\"
 
 [server]
 addr = \"127.0.0.1:8000\"
-
-[databases.default]
-url = \"{url}\"
-"
+{databases}"
     )
 }
 
@@ -386,7 +450,21 @@ pub fn app() -> App {{
     )
 }
 
-fn main_rs(ident: &str) -> String {
+/// `src/main.rs`: the app's command line.
+///
+/// Args:
+///     ident: The crate's identifier.
+///     migrations: Whether the project has a database (and so a
+///         `migrations/` directory).
+///
+/// Returns:
+///     The file's text.
+fn main_rs(ident: &str, migrations: bool) -> String {
+    let migrations = if migrations {
+        "\n        .migrations_dir(\"migrations\")"
+    } else {
+        ""
+    };
     format!(
         "\
 //! {ident} command line.
@@ -403,8 +481,7 @@ async fn main() -> std::process::ExitCode {{
         }}
     }};
     AppCli::new({ident}::app)
-        .settings(settings)
-        .migrations_dir(\"migrations\")
+        .settings(settings){migrations}
         .run()
         .await
 }}
@@ -424,7 +501,9 @@ siderite new NAME
 Write a new API crate in NAME/.
 
 Options:
-  --database sqlite|postgres|mysql   Default database (sqlite)
+  --database sqlite|postgres|mysql|none
+                                     Default database (sqlite); none
+                                     leaves out the ORM and migrations
   --template default|api             Project template (default); api adds
                                      a tested, documented endpoint
   --path DIR                         Path to a local siderite checkout
@@ -477,11 +556,28 @@ mod tests {
         let version = VERSION;
         let deps = Deps::new(Engine::Postgres, None).unwrap();
         let expected = format!("version = \"{version}\"");
-        assert_eq!(deps.siderite, expected);
+        assert!(deps.siderite.starts_with(&expected), "{}", deps.siderite);
+        assert!(deps.siderite.contains("\"orm\"]"), "{}", deps.siderite);
         assert_eq!(deps.testkit, expected);
         assert!(deps.cli.starts_with(&expected), "{}", deps.cli);
         assert!(deps.backends.contains(&expected), "{}", deps.backends);
         assert!(!deps.cli.contains("git"), "{}", deps.cli);
+    }
+
+    #[test]
+    fn a_project_without_a_database_leaves_out_the_orm() {
+        let deps = Deps::new(Engine::NoDatabase, None).unwrap();
+        assert!(deps.siderite.ends_with("[\"http2\", \"openapi\"]"));
+        assert!(deps.cli.ends_with("[\"runtime\"]"), "{}", deps.cli);
+        assert!(deps.backends.is_empty());
+        let options = parse(&args(&["new", "demo", "--database=none"]));
+        assert_eq!(options.unwrap().engine, Engine::NoDatabase);
+        let toml = siderite_toml("demo", None);
+        assert!(!toml.contains("databases"), "{toml}");
+        let toml = api::siderite_toml("demo", None);
+        assert!(!toml.contains("databases") && toml.contains("[log]"));
+        assert!(!main_rs("demo", false).contains("migrations"));
+        assert!(main_rs("demo", true).contains(".migrations_dir("));
     }
 
     #[test]
@@ -520,6 +616,16 @@ mod tests {
         let cargo = std::fs::read_to_string(dir.join("demo_app/Cargo.toml")).unwrap();
         assert!(cargo.contains("name = \"demo_app\""));
         assert!(cargo.contains("siderite-cli"));
+        assert!(cargo.contains("[profile.release]"), "{cargo}");
+        assert!(cargo.contains("default-features = false"), "{cargo}");
+        assert!(cargo.contains("\"runtime\", \"sqlite\""), "{cargo}");
+        let dir_path = dir.join("demo_app");
+        let dev = crate::manifest::dev_feature_args(&dir_path);
+        assert_eq!(dev, ["--features", "dev"], "{cargo}");
+        assert!(
+            crate::release_profile::missing(&cargo).is_empty(),
+            "{cargo}"
+        );
         assert!(dir.join("demo_app/src/lib.rs").is_file());
         assert!(dir.join("demo_app/src/main.rs").is_file());
         assert!(dir.join("demo_app/siderite.toml").is_file());

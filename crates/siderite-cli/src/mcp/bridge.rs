@@ -115,6 +115,7 @@ impl Bridge {
         let report = ReportFile::new().map_err(|e| e.to_string())?;
         let mut command = tokio::process::Command::new(&self.cargo);
         command.arg("run").arg("--quiet").current_dir(&self.dir);
+        command.args(crate::manifest::dev_feature_args(&self.dir));
         if let Some(bin) = &self.bin {
             command.arg("--bin").arg(bin);
         }

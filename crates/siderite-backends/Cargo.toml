@@ -78,7 +78,8 @@ features = ["minimal-rust", "rustls-tls", "ring", "tls12"]
 rustix = { workspace = true, optional = true, features = ["fs"] }
 
 [features]
-default = ["sqlite-native"]
+# No backend by default: enable the ones the app connects to.
+default = []
 # Redis over TLS. Native PostgreSQL and MySQL always build Rustls.
 tls = [
     "redis?/tokio-rustls-comp",

@@ -40,7 +40,12 @@ macro_rules! route_macros {
         $(#[$doc])*
         #[proc_macro_attribute]
         pub fn $name(args: TokenStream, item: TokenStream) -> TokenStream {
-            route::expand(route::Method::$method, args.into(), item.into()).into()
+            let method = route::Method::$method;
+            let mut out = route::expand(method, args.into(), item.into());
+            if matches!(method, route::Method::Ws) {
+                out.extend(require("require_ws"));
+            }
+            out.into()
         }
     )+};
 }
@@ -207,7 +212,9 @@ pub fn derive_validate(input: TokenStream) -> TokenStream {
 /// the model is used.
 #[proc_macro_attribute]
 pub fn model_hooks(args: TokenStream, item: TokenStream) -> TokenStream {
-    hooks::expand(args.into(), item.into()).into()
+    let mut out = hooks::expand(args.into(), item.into());
+    out.extend(require("require_orm"));
+    out.into()
 }
 
 /// Derive `siderite::orm::Model`: static column metadata, one typed
@@ -282,7 +289,10 @@ pub fn model_hooks(args: TokenStream, item: TokenStream) -> TokenStream {
 pub fn derive_model(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as syn::DeriveInput);
     match model::derive(&input) {
-        Ok(tokens) => tokens.into(),
+        Ok(mut tokens) => {
+            tokens.extend(require("require_orm"));
+            tokens.into()
+        }
         Err(err) => err.into_compile_error().into(),
     }
 }
@@ -295,5 +305,20 @@ pub fn derive_model(input: TokenStream) -> TokenStream {
 /// documentation for ordering and failure semantics.
 #[proc_macro_attribute]
 pub fn receiver(args: TokenStream, item: TokenStream) -> TokenStream {
-    receiver::expand(args.into(), item.into()).into()
+    let mut out = receiver::expand(args.into(), item.into());
+    out.extend(require("require_orm"));
+    out.into()
+}
+
+/// A call of the facade's feature gate `gate`, which fails to compile with
+/// a message naming the missing `siderite-web` feature.
+///
+/// Args:
+///     gate: The macro in `siderite::__private` (`require_orm`, ...).
+///
+/// Returns:
+///     The item-position macro call.
+fn require(gate: &str) -> proc_macro2::TokenStream {
+    let gate = proc_macro2::Ident::new(gate, proc_macro2::Span::call_site());
+    quote::quote!(::siderite::__private::#gate!();)
 }

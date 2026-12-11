@@ -50,6 +50,7 @@ export default defineConfig({
 						{ label: 'Core concepts', slug: 'start/concepts' },
 						{ label: 'Examples', slug: 'start/examples' },
 						{ label: 'Upgrading to 0.2', slug: 'start/upgrading' },
+						{ label: 'Upgrading to 0.3', slug: 'start/upgrading-0-3' },
 					],
 				},
 				{
@@ -98,6 +99,8 @@ export default defineConfig({
 						{ label: 'Observability', slug: 'guides/production/observability' },
 						{ label: 'CLI', slug: 'guides/production/cli' },
 						{ label: 'Testing', slug: 'guides/production/testing' },
+						{ label: 'Deploying and release builds', slug: 'guides/production/deploying' },
+						{ label: 'Binary size', slug: 'guides/production/binary-size' },
 					],
 				},
 				{
@@ -105,6 +108,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Crate map', slug: 'reference/crates' },
 						{ label: 'Prelude', slug: 'reference/prelude' },
+						{ label: 'Feature flags', slug: 'reference/features' },
 						{ label: 'Field attributes', slug: 'reference/field-attributes' },
 						{ label: 'QuerySet API', slug: 'reference/queryset' },
 						{ label: 'Backend matrix', slug: 'reference/backend-matrix' },

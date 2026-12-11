@@ -13,6 +13,31 @@ categories.workspace = true
 workspace = true
 
 [features]
+default = ["http2", "orm", "openapi"]
+# Serve HTTP/2 (and h2c) next to HTTP/1.1; without it the server speaks
+# HTTP/1.1 only and `ServerLimits::max_http2_streams` is unused.
+http2 = ["axum/http2", "hyper/http2", "hyper-util/server-auto"]
+# Databases on the app (`App::database`, `State<Databases>`),
+# `ApiError: From<OrmError>`, `sql_check` and `Page::fetch`.
+orm = ["dep:siderite-orm"]
+# Serve the OpenAPI document, Swagger UI and ReDoc (`DocsConfig`).
+# Without it handlers still describe themselves, so `App::openapi` and
+# `siderite openapi export` keep working; no routes are added.
+openapi = []
+# WebSocket routes (`WebSocketUpgrade`, `#[ws]`).
+ws = ["axum/ws"]
+# `Form<T>` and `OAuth2PasswordRequestForm`
+# (`application/x-www-form-urlencoded` bodies).
+forms = ["axum/form"]
+# `Multipart` (`multipart/form-data` bodies).
+multipart = ["axum/multipart"]
+# The `Compression` middleware with both encodings; each encoding is also
+# a feature of its own.
+compression = ["compression-gzip", "compression-br"]
+compression-gzip = ["tower-http/compression-gzip"]
+compression-br = ["tower-http/compression-br"]
+# `App::static_files` and `App::spa`.
+static-files = ["tower-http/fs"]
 task-redis = [
     "dep:redis", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots",
     "dep:rustls",
@@ -23,7 +48,7 @@ msgpack = ["dep:rmp-serde"]
 
 [dependencies]
 siderite-openapi.workspace = true
-siderite-orm.workspace = true
+siderite-orm = { workspace = true, optional = true }
 siderite-validation.workspace = true
 base64.workspace = true
 bytes.workspace = true
@@ -36,7 +61,7 @@ axum.workspace = true
 http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
-hyper.workspace = true
+hyper = { workspace = true, features = ["server", "http1"] }
 hyper-util.workspace = true
 lapin = { workspace = true, optional = true }
 redis = { workspace = true, optional = true }
@@ -47,7 +72,7 @@ rustls = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["fs", "sync", "time"] }
 tower.workspace = true
 tracing.workspace = true
 
@@ -59,6 +84,22 @@ jsonschema.workspace = true
 # Path-only: crates published later in docs/RELEASING.md order are
 # stripped from the published manifest, breaking the publish cycle.
 siderite-testkit = { path = "../siderite-testkit" }
+
+[[test]]
+name = "io"
+required-features = ["forms", "multipart", "ws", "static-files"]
+
+[[test]]
+name = "openapi"
+required-features = ["openapi"]
+
+[[test]]
+name = "security"
+required-features = ["forms"]
+
+[[test]]
+name = "spa"
+required-features = ["static-files"]
 
 [package.metadata.docs.rs]
 # Document every optional backend and integration.

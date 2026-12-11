@@ -26,6 +26,10 @@ bson = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
 [features]
+# The autodetector, squashing and `makemigrations` / `squashmigrations`:
+# development tooling. `migrate` and `rollback` need none of it.
+default = ["autodetect"]
+autodetect = []
 mongodb = ["dep:bson", "dep:uuid", "siderite-orm/mongodb", "siderite-backends/mongodb"]
 
 [dev-dependencies]

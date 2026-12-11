@@ -37,14 +37,19 @@ pub use error::{FieldError, LocationItem, ValidationError, ValidationResult};
 pub use fields_set::FieldsSet;
 pub use hooks::{FieldHandler, ModelHooks};
 pub use pipeline::{parse_json, parse_value, text_pairs_to_value, validate};
+#[cfg(feature = "regex")]
+pub use rules::pattern;
+#[cfg(feature = "url")]
+pub use rules::url;
 pub use rules::{
-    decimal_digits, email, ge, gt, ip, le, lt, max_length, min_length, multiple_of, pattern, url,
-    uuid,
+    decimal_digits, email, ge, gt, ip, le, lt, max_length, min_length, multiple_of, uuid,
 };
 pub use schema::{Schema, SchemaConflict, SchemaObject, SchemaRegistry, schema_for};
 pub use types::{
     BoundedFloat, BoundedI64, ConstrainedString, ConstrainedVec, Decimal, Email, FloatBounds,
-    HttpUrl, IpAddress, Ipv4Address, Ipv6Address, NegativeInt, NonNegative, NonNegativeInt,
-    Positive, PositiveInt, SecretString, UnboundedDecimal, UnitInterval, Url, Uuid,
+    IpAddress, Ipv4Address, Ipv6Address, NegativeInt, NonNegative, NonNegativeInt, Positive,
+    PositiveInt, SecretString, UnboundedDecimal, UnitInterval, Uuid,
 };
+#[cfg(feature = "url")]
+pub use types::{HttpUrl, Url};
 pub use validate::Validate;

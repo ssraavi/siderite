@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::app_cli::Env;
+#[cfg(feature = "dev")]
 use crate::check::{CheckIssue, check, check_build, has_errors};
 use crate::fixtures::{ScratchDir, author, book, no_pk};
 use crate::settings::CliSettings;
@@ -27,6 +28,7 @@ fn app() -> App {
 }
 
 /// The pre-refactor `AppCli::check` output, kept as the reference.
+#[cfg(feature = "dev")]
 fn legacy_check_text(issues: &[CheckIssue]) -> String {
     let mut out = String::new();
     for issue in issues {
@@ -43,6 +45,7 @@ fn legacy_check_text(issues: &[CheckIssue]) -> String {
     out
 }
 
+#[cfg(feature = "dev")]
 fn legacy_issues(
     models: &[&'static siderite_orm::ModelMeta],
     settings: &CliSettings,
@@ -55,6 +58,7 @@ fn legacy_issues(
     issues
 }
 
+#[cfg(feature = "dev")]
 #[test]
 fn check_text_matches_the_historical_output() {
     let scratch = ScratchDir::new("report-golden");

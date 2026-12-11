@@ -91,7 +91,23 @@ async fn reports_liveness_and_documents_the_api() {{
 }
 
 /// `siderite.toml` with the main settings explained.
-pub(super) fn siderite_toml(name: &str, url: &str) -> String {
+///
+/// Args:
+///     name: The package name.
+///     url: The default database URL, if the project has a database.
+///
+/// Returns:
+///     The file's text.
+pub(super) fn siderite_toml(name: &str, url: Option<&str>) -> String {
+    let databases = url.map(|url| {
+        format!(
+            "\n[databases.default]\n\
+             # Models and migrations use this database.\n\
+             url = \"{url}\"\n\
+             # max_connections = 10\n"
+        )
+    });
+    let databases = databases.unwrap_or_default();
     format!(
         "\
 # Settings for {name}. Environment variables override this file:
@@ -105,12 +121,7 @@ debug = false
 [server]
 # Where `siderite run` listens.
 addr = \"127.0.0.1:8000\"
-
-[databases.default]
-# Models and migrations use this database.
-url = \"{url}\"
-# max_connections = 10
-
+{databases}
 [log]
 level = \"info\"
 json = false

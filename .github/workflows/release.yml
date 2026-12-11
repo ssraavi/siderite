@@ -34,7 +34,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
-  FEATURES: mcp,postgres,mysql
+  FEATURES: mcp,sqlite,postgres,mysql
 
 jobs:
   ci:

@@ -24,6 +24,8 @@
 //! [`RateLimit`], each with a same-named convenience method on [`App`].
 
 mod adapt;
+#[cfg(any(feature = "compression-gzip", feature = "compression-br"))]
+mod compression;
 mod cors;
 mod csrf;
 mod hosts;
@@ -38,7 +40,9 @@ use std::time::Duration;
 use tower::{Layer, Service};
 
 pub use adapt::{BoxService, FromFnLayer, Next, from_fn};
-pub use cors::{Compression, Cors};
+#[cfg(any(feature = "compression-gzip", feature = "compression-br"))]
+pub use compression::Compression;
+pub use cors::Cors;
 pub use csrf::{CsrfOrigin, CsrfOriginError};
 pub use hosts::{HttpsRedirect, TrustedHosts};
 mod concurrency;
@@ -78,6 +82,7 @@ impl App {
     }
 
     /// Add [`Compression`] middleware.
+    #[cfg(any(feature = "compression-gzip", feature = "compression-br"))]
     #[must_use]
     pub fn compression(self, compression: Compression) -> Self {
         self.layer(compression)

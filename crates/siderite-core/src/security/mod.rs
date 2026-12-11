@@ -56,10 +56,14 @@
 mod api_key;
 mod http_auth;
 mod oauth2;
+#[cfg(feature = "forms")]
+mod oauth2_form;
 
 pub use api_key::{ApiKey, ApiKeyLocation, ApiKeySpec};
 pub use http_auth::{HttpBasic, HttpBearer};
-pub use oauth2::{OAuth2PasswordBearer, OAuth2PasswordRequestForm, OAuth2Spec};
+pub use oauth2::{OAuth2PasswordBearer, OAuth2Spec};
+#[cfg(feature = "forms")]
+pub use oauth2_form::OAuth2PasswordRequestForm;
 
 use crate::error::ApiError;
 use crate::extract::FromRequestParts;

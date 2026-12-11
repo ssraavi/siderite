@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 
 type Done = Result<(), CliError>;
 
+/// Directories [`walk`] never enters.
+const SKIPPED_DIRS: &[&str] = &["target", "node_modules"];
+
 /// A name that no other call in this or another live process produces:
 /// `{prefix}-{pid}-{nanos}-{counter}{suffix}`.
 pub(crate) fn unique_name(prefix: &str, suffix: &str) -> String {
@@ -105,6 +108,41 @@ fn exists(dest: &Path) -> CliError {
         "{} already exists; pass --force to replace it",
         dest.display()
     ))
+}
+
+/// Every file under `path` (or `path` itself), skipping hidden and build
+/// directories. Symbolic links are listed, never followed.
+///
+/// Args:
+///     path: A file or directory.
+///
+/// Returns:
+///     The files found, in no particular order.
+pub(crate) fn walk(path: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(next) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&next) else {
+            continue;
+        };
+        if !meta.is_dir() {
+            found.push(next);
+            continue;
+        }
+        let Ok(listing) = std::fs::read_dir(&next) else {
+            continue;
+        };
+        for item in listing.flatten() {
+            let name = item.file_name().to_string_lossy().into_owned();
+            let is_dir = item.file_type().is_ok_and(|t| t.is_dir());
+            let skip = name.starts_with('.') && is_dir;
+            if skip || SKIPPED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            stack.push(item.path());
+        }
+    }
+    found
 }
 
 #[cfg(test)]

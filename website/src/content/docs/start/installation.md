@@ -36,7 +36,8 @@ rustup toolchain install 1.100.1
 
 Database adapters live in `siderite-backends`, which the facade does not
 re-export. Add it to the crate that opens the connection (typically your
-binary) with the backends you need; SQLite is on by default:
+binary) with the backends you need. The 0.2 release enables SQLite by
+default. In 0.3, each backend is opt-in.
 
 ```toml
 [dependencies]
@@ -45,7 +46,7 @@ siderite-backends = { version = "0.2", features = ["postgres-native"] }
 
 | Feature | What it unlocks | Live-test variable |
 |---|---|---|
-| *(default)* (`sqlite-native`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |
+| `sqlite-native` (`sqlite`) | Native SQLite `QuerySet` backend (`sqlite` alias) | none |
 | `postgres-native` (`postgres`) | Native PostgreSQL | `DATABASE_URL=postgres://...` |
 | `mysql-native` (`mysql`) | Native MySQL 8 | `MYSQL_URL=mysql://...` |
 | `mongodb` | MongoDB (supported QuerySet subset) | `MONGODB_URL=mongodb://...` |
@@ -107,9 +108,13 @@ tar -xzf "$a"
 install -m 755 "siderite-$v-$t/siderite" ~/.local/bin/
 ```
 
-On Windows and elsewhere, `cargo install siderite-cli` builds it from
-crates.io (add `--features mcp,postgres,mysql` for the MCP server and those
-backends).
+On Windows and elsewhere, install the 0.2 release from crates.io with
+`cargo install siderite-cli --version 0.2.1`. See the upgrade guide for
+the CLI's 0.3 feature flags.
+
+To try the unreleased scaffolds, clone the repository, build the CLI with
+`cargo install --path crates/siderite-cli --features sqlite`, and run
+`siderite new my_api --path /path/to/siderite` with the checkout's path.
 
 ## Clone and run the examples
 

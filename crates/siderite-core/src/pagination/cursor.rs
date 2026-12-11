@@ -14,6 +14,7 @@
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Number, Value, json};
+#[cfg(feature = "orm")]
 use siderite_orm::{Model, OrmError, QuerySet};
 use siderite_validation::dump::DumpSerialize;
 use siderite_validation::model::{Constraint, check};
@@ -22,6 +23,7 @@ use siderite_validation::{SchemaObject, SchemaRegistry};
 use siderite_validation::{Validate, ValidationContext};
 
 /// The result of [`CursorParams::fetch`].
+#[cfg(feature = "orm")]
 pub type Fetched<M> = Result<CursorPage<M>, OrmError>;
 
 /// `?after=TOKEN` or `?before=TOKEN`, and `?limit=N` from 1 to `MAX`,
@@ -58,6 +60,7 @@ impl<const MAX: u64, const DEFAULT: u64> CursorParams<MAX, DEFAULT> {
         self.limit.unwrap_or(DEFAULT)
     }
 
+    #[cfg(feature = "orm")]
     /// Fetch this page of `queryset` (one statement, no count).
     ///
     /// # Errors
@@ -175,6 +178,7 @@ impl<T> CursorPage<T> {
     }
 }
 
+#[cfg(feature = "orm")]
 impl<M> From<siderite_orm::CursorPage<M>> for CursorPage<M> {
     fn from(page: siderite_orm::CursorPage<M>) -> Self {
         Self {

@@ -13,7 +13,13 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "ai")]
 mod ai;
+/// Without `ai`, only `ai validate` (a standalone command) is built.
+#[cfg(not(feature = "ai"))]
+mod ai {
+    pub(crate) mod validate;
+}
 mod app_cli;
 mod args;
 mod cargo_msg;
@@ -34,12 +40,14 @@ mod explain;
 mod fixtures;
 mod fsio;
 mod generate;
+mod manifest;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod openapi;
 mod package;
 mod process;
 mod project;
+mod release_profile;
 pub mod report;
 pub mod routes;
 mod scaffold;
@@ -53,6 +61,7 @@ mod status;
 mod target;
 mod upgrade;
 mod verify;
+mod web_features;
 mod workspace;
 
 pub use app_cli::AppCli;

@@ -4,9 +4,11 @@
 use ::http::Method;
 use serde_json::Value;
 use siderite_core::http::StatusCode;
+#[cfg(feature = "compression")]
+use siderite_core::middleware::Compression;
 use siderite_core::middleware::{
-    BodyLimit, Compression, ConcurrencyLimit, Cors, CsrfOrigin, HttpsRedirect, RateLimit,
-    RequestId, RequestIdLayer, Timeout, TrustedHosts, from_fn,
+    BodyLimit, ConcurrencyLimit, Cors, CsrfOrigin, HttpsRedirect, RateLimit, RequestId,
+    RequestIdLayer, Timeout, TrustedHosts, from_fn,
 };
 use siderite_core::*;
 use siderite_testkit::{TestClient, TestResponse};
@@ -206,6 +208,7 @@ async fn cors_permissive_and_credentials_never_use_wildcard() {
 
 // ---- compression --------------------------------------------------------------
 
+#[cfg(feature = "compression")]
 #[tokio::test]
 async fn compression_negotiates_encoding() {
     let big = "abcdefghij".repeat(500);
@@ -229,6 +232,7 @@ async fn compression_negotiates_encoding() {
     assert_eq!(plain.body.len(), 5000);
 }
 
+#[cfg(feature = "compression")]
 #[tokio::test]
 async fn compression_can_disable_brotli() {
     let big = "abcdefghij".repeat(500);
@@ -603,6 +607,7 @@ async fn rate_limit_keys_by_forwarded_for_only_when_trusted() {
     );
 }
 
+#[cfg(feature = "openapi")]
 #[tokio::test]
 async fn request_logging_records_nested_docs_and_unmatched_routes() {
     let capture = Capture::default();

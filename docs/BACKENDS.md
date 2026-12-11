@@ -17,7 +17,7 @@ page covers how to connect, dialect notes, and Redis.
 
 | Backend | Feature | Execution | Notes |
 |---|---|---|---|
-| SQLite | `sqlite-native` (default) | `NativeSqliteBackend` | rusqlite. Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
+| SQLite | `sqlite-native` | `NativeSqliteBackend` | rusqlite. Row locking, regex, `DISTINCT ON`, arrays, `STDDEV` / `VARIANCE` are capability errors |
 | PostgreSQL | `postgres-native` | `NativePgBackend` | tokio-postgres; live suite against `postgres:17` |
 | MySQL 8 | `mysql-native` | `NativeMySqlBackend` | mysql_async; 8.0.31+; live suite against `mysql:8.4` |
 | MongoDB | `mongodb` | `MongoBackend` | 5.0+; replica set for transactions; supported QuerySet subset |
@@ -70,8 +70,8 @@ let rows = db.raw_sql("SELECT * FROM todos WHERE id = ?", params![id]).await?;
 
 #### Native SQLite
 
-`sqlite-native` is the default feature of `siderite-backends`, and it
-is the only SQLite backend. The features `sqlite`, `postgres` and `mysql`,
+`sqlite-native` (off by default since 0.3) is the only SQLite
+backend. The features `sqlite`, `postgres` and `mysql`,
 which once selected SQLx-based backends, are aliases of the native ones,
 and `SqliteBackend`, `PgBackend` and `MySqlBackend` are deprecated aliases
 of the native types. The native backend calls SQLite in process
@@ -460,7 +460,7 @@ client and is not in this table.
 
 | Backend | SQL compile | Execution | Notes |
 |---|---|---|---|
-| SQLite | yes | yes (`NativeSqliteBackend`, rusqlite, feature `sqlite-native`, default) | Row locking, regex, `DISTINCT ON`, arrays and `STDDEV` / `VARIANCE` are rejected with a capability error |
+| SQLite | yes | yes (`NativeSqliteBackend`, rusqlite, feature `sqlite-native`) | Row locking, regex, `DISTINCT ON`, arrays and `STDDEV` / `VARIANCE` are rejected with a capability error |
 | PostgreSQL | yes | yes (`NativePgBackend`, tokio-postgres, feature `postgres-native`), live suite passed against `postgres:17` on 2026-09-29 | `tests/postgres.rs` runs when `DATABASE_URL` starts with `postgres` and is skipped otherwise. Example: `docker run -d -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17` then `DATABASE_URL=postgres://postgres:postgres@localhost/postgres cargo test -p siderite-backends --all-features --test postgres` |
 | MySQL | yes | yes (`NativeMySqlBackend`, mysql_async, feature `mysql-native`), MySQL 8.0.31+, live suite passed against `mysql:8.4` on 2026-09-29 | `tests/mysql.rs` runs when `MYSQL_URL` (or `DATABASE_URL`) starts with `mysql`. Example: `MYSQL_URL=mysql://root@127.0.0.1:3306/siderite_test cargo test -p siderite-backends --all-features --test mysql` |
 | MongoDB | subset, to `find` commands and aggregation pipelines | yes (`MongoBackend`, feature `mongodb`), MongoDB 5.0+, replica set for transactions, live suite passed against `mongo:8` as a single-node replica set on 2026-09-29 | `tests/mongodb/` runs when `MONGODB_URL` starts with `mongodb` |

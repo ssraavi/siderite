@@ -6,6 +6,7 @@ use std::fmt::Display;
 use std::net::IpAddr;
 use std::str::FromStr;
 
+#[cfg(feature = "regex")]
 use regex::Regex;
 
 use crate::error::FieldError;
@@ -40,6 +41,7 @@ pub fn max_length(value: &str, max: usize) -> Result<(), FieldError> {
 ///
 /// Matching uses [`Regex::is_match`], so callers who want a full-string match
 /// should supply an anchored pattern.
+#[cfg(feature = "regex")]
 pub fn pattern(value: &str, regex: &Regex) -> Result<(), FieldError> {
     if regex.is_match(value) {
         Ok(())
@@ -162,11 +164,13 @@ pub fn multiple_of(value: i64, multiple: i64) -> Result<(), FieldError> {
 ///
 /// Accepts any scheme the [`url`] crate accepts (including `http`, `https`,
 /// `ftp`, `file`, …). Relative references without a scheme are rejected.
+#[cfg(feature = "url")]
 pub(crate) fn parse_url(value: &str) -> Result<url::Url, FieldError> {
     url::Url::parse(value).map_err(|_| FieldError::new("url_parsing", "input is not a valid URL"))
 }
 
 /// Ensure `value` is a valid absolute URL.
+#[cfg(feature = "url")]
 pub fn url(value: &str) -> Result<(), FieldError> {
     parse_url(value).map(|_| ())
 }
