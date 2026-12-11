@@ -98,7 +98,12 @@ pub(crate) async fn run(raw: &[String], cwd: &Path, p: &ProjectArgs) -> Code {
             let _ = shutdown.send(Event::Shutdown).await;
         }
     });
-    tokio::spawn(restart_on_enter(events.clone()));
+    let input = events.clone();
+    if let Err(err) = std::thread::Builder::new().spawn(move || {
+        restart_on_enter(input);
+    }) {
+        eprintln!("siderite dev: cannot read restart commands ({err})");
+    }
     let Options { grace, app_args } = options;
     let supervisor = Supervisor::new(spec, app_args, grace);
     let supervisor = supervisor.report_builds(built);
@@ -154,11 +159,13 @@ pub(super) async fn watch_loop(
 
 /// `r` + Enter on stdin rebuilds and restarts. The app never reads
 /// stdin (it is not attached), so the terminal belongs to `siderite`.
-async fn restart_on_enter(events: mpsc::Sender<Event>) {
-    use tokio::io::AsyncBufReadExt;
-    let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        if is_restart(&line) && events.send(Event::Changed).await.is_err() {
+/// Run on a detached thread so shutdown can finish while stdin is open.
+fn restart_on_enter(events: mpsc::Sender<Event>) {
+    for line in std::io::stdin().lines().map_while(Result::ok) {
+        if events.is_closed() {
+            return;
+        }
+        if is_restart(&line) && events.blocking_send(Event::Changed).is_err() {
             return;
         }
     }
