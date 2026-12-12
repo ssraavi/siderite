@@ -558,6 +558,82 @@ fn join_predicate_requires_qualified_columns() {
     );
 }
 
+fn team_join() -> QueryPlan {
+    use siderite_orm::{JoinKind, QuerySource};
+
+    let on = Expr::Column(Column::qualified("users", "team"))
+        .eq(Expr::Column(Column::qualified("teams", "id")));
+    base().join(JoinKind::Inner, QuerySource::table("teams"), on)
+}
+
+#[test]
+fn lookup_exposes_comparisons_and_keeps_null_guards() {
+    let mut plan = team_join();
+    plan.joins[0].on = plan.joins[0]
+        .on
+        .clone()
+        .and(Expr::Column(Column::qualified("teams", "size")).gt(3_i64));
+    let stages = pipeline(&plan);
+    let lookup = stages[1].get_document("$lookup").unwrap();
+    let predicate = &lookup.get_array("pipeline").unwrap()[0];
+    assert_eq!(
+        predicate,
+        &Bson::from(doc! { "$match": { "$expr": { "$and": [
+            { "$and": [
+                { "$eq": ["$$outer.root.team", "$_id"] },
+                { "$not": [{ "$eq": [{ "$ifNull": ["$$outer.root.team", Bson::Null] }, Bson::Null] }] },
+                { "$not": [{ "$eq": [{ "$ifNull": ["$_id", Bson::Null] }, Bson::Null] }] },
+            ] },
+            { "$and": [
+                { "$gt": ["$size", { "$literal": 3_i64 }] },
+                { "$not": [{ "$eq": [{ "$ifNull": ["$size", Bson::Null] }, Bson::Null] }] },
+            ] },
+        ] } } }),
+    );
+}
+
+#[test]
+fn limited_join_ordered_by_the_base_key_sorts_before_lookup() {
+    let plan = team_join()
+        .order_by(Expr::col("id"), OrderDirection::Desc)
+        .offset(2)
+        .limit(3);
+    let stages = pipeline(&plan);
+    assert_eq!(stages[0], doc! { "$sort": { "_id": -1 } });
+    assert!(stages[2].contains_key("$lookup"));
+    assert!(stages[3].contains_key("$unwind"));
+    assert_eq!(stages[4], doc! { "$skip": 2_i64 });
+    assert_eq!(stages[5], doc! { "$limit": 3_i64 });
+    assert_eq!(stages.iter().filter(|s| s.contains_key("$sort")).count(), 1);
+}
+
+#[test]
+fn other_join_orderings_stay_after_lookup() {
+    let id = || Expr::col("id");
+    let age = || Expr::col("age");
+    let team_name = || Expr::Column(Column::qualified("teams", "name"));
+    let key_order = || team_join().order_by(id(), OrderDirection::Asc);
+    let mut derived = key_order().limit(2);
+    derived.source = QueryPlan::from_subquery(base().select(id(), None), "users").source;
+    for plan in [
+        key_order(),
+        key_order().order_by(age(), OrderDirection::Desc).limit(2),
+        team_join().order_by(age(), OrderDirection::Asc).limit(2),
+        team_join()
+            .order_by(team_name(), OrderDirection::Asc)
+            .limit(2),
+        derived,
+    ] {
+        let stages = pipeline(&plan);
+        let lookup = stages
+            .iter()
+            .position(|s| s.contains_key("$lookup"))
+            .unwrap();
+        let sort = stages.iter().position(|s| s.contains_key("$sort")).unwrap();
+        assert!(lookup < sort, "{stages:?}");
+    }
+}
+
 #[test]
 fn distinct_on_collects_aggregates_used_only_as_keys() {
     let mut plan = base()

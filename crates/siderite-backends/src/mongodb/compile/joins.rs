@@ -1,6 +1,6 @@
 //! Compile joins to a correlated lookup and unwind each matching row.
 
-use super::expr::expr_bson;
+use super::expr::join_predicate;
 use super::{Ctx, Keys, Res, Scope, check_name, invalid, unsupported};
 use mongodb::bson::{Document, doc};
 use siderite_orm::{Feature, JoinKind, QueryPlan};
@@ -43,7 +43,7 @@ pub(super) fn append<'a>(
             correlation: root.correlation,
             ..Ctx::new(alias, Some(pk))
         };
-        let on = expr_bson(&join.on, &Scope::row(&inner))?;
+        let on = join_predicate(&join.on, &Scope::row(&inner))?;
         let field = format!("joined{}", sources.len());
         pipeline.push(doc! { "$lookup": {
             "from": collection,
