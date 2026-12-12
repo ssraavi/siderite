@@ -206,7 +206,7 @@ impl NativePgBackend {
         Ok(lease)
     }
 
-    /// Keep UTC on the same server session as a statement run through a pooler.
+    /// Keep UTC on the same server session as a pooled statement.
     async fn query_lease(&self) -> Result<Lease, OrmError> {
         if self.transaction_mode {
             self.begin_lease(None, "").await
@@ -224,7 +224,7 @@ impl NativePgBackend {
             return result;
         }
         let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
-        let ended = lease.end_transaction(end).await;
+        let ended = lease.end_tx(end).await;
         result.and_then(|value| ended.map(|()| value))
     }
 }
@@ -258,8 +258,9 @@ impl Executor for NativePgBackend {
     ) -> Result<(), OrmError> {
         let compiled = compile(plan, &Postgres)?;
         let mut lease = self.query_lease().await?;
-        let result = each(&mut lease, &compiled.sql, &compiled.params, sink).await;
-        self.finish_query(lease, result).await
+        let query = each(&mut lease, &compiled.sql, &compiled.params, sink);
+        let rows = query.await;
+        self.finish_query(lease, rows).await
     }
 
     async fn execute(&self, plan: &WritePlan) -> Result<ExecResult, OrmError> {
@@ -475,7 +476,7 @@ impl Pinned {
         if self.mode == Mode::Held {
             return Ok(());
         }
-        lease.end_transaction(statement).await
+        lease.end_tx(statement).await
     }
 }
 

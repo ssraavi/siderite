@@ -434,8 +434,8 @@ impl Lease {
     }
 
     /// Finish a transaction, clearing the rollback-on-drop flag on success.
-    pub(super) async fn end_transaction(&mut self, statement: &str) -> Result<(), OrmError> {
-        self.script(statement).await?;
+    pub(super) async fn end_tx(&mut self, sql: &str) -> Result<(), OrmError> {
+        self.script(sql).await?;
         self.in_transaction(false);
         Ok(())
     }

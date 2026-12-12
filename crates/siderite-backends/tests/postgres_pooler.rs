@@ -179,7 +179,8 @@ async fn autocommit_reads_and_transactions_use_the_same_utc_date_parts() {
     let backend = NativePgBackend::connect(&url).await.unwrap();
     // Utility commands still run outside an implicit transaction.
     backend.execute_raw("VACUUM", vec![]).await.unwrap();
-    let sql = "SELECT EXTRACT(DAY FROM TIMESTAMPTZ '2026-01-01 01:00:00+00')::bigint AS day";
+    let sql = "SELECT EXTRACT(DAY FROM
+                   TIMESTAMPTZ '2026-01-01 01:00:00+00')::bigint AS day";
     let autocommit = backend.fetch_raw(sql, vec![]).await;
     let tx = backend.begin(None).await.unwrap();
     let in_tx = tx.fetch_raw(sql, vec![]).await;
@@ -210,7 +211,8 @@ async fn type_preload_skips_schemas_the_connecting_role_cannot_use() {
     // without adding a per-test login to PgBouncer's auth file.
     let url = env("DATABASE_URL");
     let glue = if url.contains('?') { '&' } else { '?' };
-    let url = format!("{url}{glue}pooler=transaction&options=-c%20role%3D{role}");
+    let options = format!("options=-c%20role%3D{role}");
+    let url = format!("{url}{glue}pooler=transaction&{options}");
     let result = match NativePgBackend::connect(&url).await {
         Ok(backend) => {
             backend
