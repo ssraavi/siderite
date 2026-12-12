@@ -576,17 +576,21 @@ fn lookup_exposes_comparisons_and_keeps_null_guards() {
     let stages = pipeline(&plan);
     let lookup = stages[1].get_document("$lookup").unwrap();
     let predicate = &lookup.get_array("pipeline").unwrap()[0];
+    let nonnull = |field: &str| {
+        let guarded = doc! { "$ifNull": [field, Bson::Null] };
+        doc! { "$not": [{ "$eq": [guarded, Bson::Null] }] }
+    };
     assert_eq!(
         predicate,
         &Bson::from(doc! { "$match": { "$expr": { "$and": [
             { "$and": [
                 { "$eq": ["$$outer.root.team", "$_id"] },
-                { "$not": [{ "$eq": [{ "$ifNull": ["$$outer.root.team", Bson::Null] }, Bson::Null] }] },
-                { "$not": [{ "$eq": [{ "$ifNull": ["$_id", Bson::Null] }, Bson::Null] }] },
+                nonnull("$$outer.root.team"),
+                nonnull("$_id"),
             ] },
             { "$and": [
                 { "$gt": ["$size", { "$literal": 3_i64 }] },
-                { "$not": [{ "$eq": [{ "$ifNull": ["$size", Bson::Null] }, Bson::Null] }] },
+                nonnull("$size"),
             ] },
         ] } } }),
     );
@@ -614,7 +618,8 @@ fn other_join_orderings_stay_after_lookup() {
     let team_name = || Expr::Column(Column::qualified("teams", "name"));
     let key_order = || team_join().order_by(id(), OrderDirection::Asc);
     let mut derived = key_order().limit(2);
-    derived.source = QueryPlan::from_subquery(base().select(id(), None), "users").source;
+    let subquery = base().select(id(), None);
+    derived.source = QueryPlan::from_subquery(subquery, "users").source;
     for plan in [
         key_order(),
         key_order().order_by(age(), OrderDirection::Desc).limit(2),
@@ -629,7 +634,8 @@ fn other_join_orderings_stay_after_lookup() {
             .iter()
             .position(|s| s.contains_key("$lookup"))
             .unwrap();
-        let sort = stages.iter().position(|s| s.contains_key("$sort")).unwrap();
+        let sort = stages.iter().position(|s| s.contains_key("$sort"));
+        let sort = sort.unwrap();
         assert!(lookup < sort, "{stages:?}");
     }
 }

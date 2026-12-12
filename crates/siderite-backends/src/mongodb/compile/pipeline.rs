@@ -88,7 +88,8 @@ pub(super) fn build_with_outer(
         || plan.having.is_some();
     let subqueries = subqueries::collect(plan, grouped)?;
     let windows = windows::collect(plan);
-    let early_sort = if !grouped && subqueries.is_empty() && windows.is_empty() {
+    let can_sort = !grouped && subqueries.is_empty() && windows.is_empty();
+    let early_sort = if can_sort {
         joined_page_sort(plan, &root)
     } else {
         None
@@ -526,7 +527,9 @@ fn joined_page_sort(plan: &QueryPlan, root: &Ctx<'_>) -> Option<Document> {
     let [order] = plan.ordering.as_slice() else {
         return None;
     };
-    let Expr::Column(column) = order_expression(plan, &order.expr, &Scope::row(root)) else {
+    let scope = Scope::row(root);
+    let expr = order_expression(plan, &order.expr, &scope);
+    let Expr::Column(column) = expr else {
         return None;
     };
     if root.field(column).ok().as_deref() != Some("_id") {

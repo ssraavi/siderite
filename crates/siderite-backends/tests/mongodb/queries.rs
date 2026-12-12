@@ -38,28 +38,29 @@ async fn join_optimizations_preserve_paging_and_predicate_results() {
             .join(JoinKind::Inner, QuerySource::table("join_teams"), on)
             .select(field("join_roots", "id"), None)
     };
-    let filtered = join(equality.clone()).filter(field("join_teams", "name").eq("keep"));
+    let keep = field("join_teams", "name").eq("keep");
+    let filtered = join(equality.clone()).filter(keep);
+    let asc = OrderDirection::Asc;
     let primary_key_page = filtered
         .clone()
-        .order_by(Expr::col("id"), OrderDirection::Asc)
+        .order_by(Expr::col("id"), asc)
         .offset(1)
         .limit(1);
     // The discarded row's two array sort keys must never reach the sort.
     let compound_order_page = filtered
-        .order_by(Expr::col("a"), OrderDirection::Asc)
-        .order_by(Expr::col("b"), OrderDirection::Asc)
+        .order_by(Expr::col("a"), asc)
+        .order_by(Expr::col("b"), asc)
         .limit(1);
 
     for (plan, expected) in [
         (primary_key_page, vec![4]),
         (compound_order_page, vec![3]),
         (
-            join(equality.clone().and(Expr::val(0_i64)))
-                .order_by(Expr::col("id"), OrderDirection::Asc),
+            join(equality.clone().and(Expr::val(0_i64))).order_by(Expr::col("id"), asc),
             vec![1, 3, 4],
         ),
         (
-            join(equality.or(Expr::val(1_i64))).order_by(Expr::col("id"), OrderDirection::Asc),
+            join(equality.or(Expr::val(1_i64))).order_by(Expr::col("id"), asc),
             vec![1, 3, 4],
         ),
     ] {

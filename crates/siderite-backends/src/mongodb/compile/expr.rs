@@ -139,26 +139,28 @@ pub(super) fn expr_bson(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
 /// Expose indexable comparisons in a lookup's match while preserving the
 /// old three-valued expressions for other join conditions.
 pub(super) fn join_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
-    match indexable_join_predicate(expr, scope)? {
+    match indexed_predicate(expr, scope)? {
         Some(predicate) => Ok(predicate),
         None => expr_bson(expr, scope),
     }
 }
 
-fn indexable_join_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Option<Bson>> {
-    let inner_field = |operand: &Expr| matches!(operand, Expr::Column(c) if c.source.as_deref() == Some(scope.ctx.root));
-    let constant = |operand: &Expr| {
-        is_nonnull_literal(operand)
-            || matches!(operand, Expr::Column(c)
-                if c.source.is_some() && c.source.as_deref() != Some(scope.ctx.root))
+fn indexed_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Option<Bson>> {
+    use BinaryOp::{Eq, Ge, Gt, Le, Lt};
+
+    let inner = scope.ctx.root;
+    let inner_field = |operand: &Expr| match operand {
+        Expr::Column(c) => c.source.as_deref() == Some(inner),
+        _ => false,
+    };
+    let constant = |operand: &Expr| match operand {
+        Expr::Column(c) => c.source.as_deref().is_some_and(|s| s != inner),
+        _ => is_nonnull_literal(operand),
     };
     match expr {
         Expr::Binary { op, lhs, rhs }
-            if matches!(
-                op,
-                BinaryOp::Eq | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-            ) && ((inner_field(lhs) && constant(rhs))
-                || (inner_field(rhs) && constant(lhs))) =>
+            if matches!(op, Eq | Lt | Le | Gt | Ge)
+                && ((inner_field(lhs) && constant(rhs)) || (inner_field(rhs) && constant(lhs))) =>
         {
             binary(*op, lhs, rhs, scope, true).map(Some)
         }
@@ -167,7 +169,7 @@ fn indexable_join_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Option<Bson>>
         Expr::And(items) if !items.is_empty() => {
             let mut parts = Vec::with_capacity(items.len());
             for item in items {
-                let Some(part) = indexable_join_predicate(item, scope)? else {
+                let Some(part) = indexed_predicate(item, scope)? else {
                     return Ok(None);
                 };
                 parts.push(part);
@@ -178,7 +180,14 @@ fn indexable_join_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Option<Bson>>
     }
 }
 
-fn binary(op: BinaryOp, lhs: &Expr, rhs: &Expr, scope: &Scope<'_>, match_only: bool) -> Res<Bson> {
+fn binary(
+    op: BinaryOp,
+    lhs: &Expr,
+    rhs: &Expr,
+    scope: &Scope<'_>,
+    // The caller only needs a predicate for a lookup's match.
+    match_only: bool,
+) -> Res<Bson> {
     let a = expr_bson(lhs, scope)?;
     let b = expr_bson(rhs, scope)?;
     let arithmetic = |key: &str| {
