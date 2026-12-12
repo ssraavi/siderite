@@ -121,6 +121,8 @@ fn postgres(url: &str) -> Result<ShellCommand, CliError> {
                     "dbshell cannot pass `sslpassword` safely; remove it from the URL",
                 ));
             }
+            // Siderite's pooler keys, which libpq would reject.
+            "pooler" | "pgbouncer" | "statement_cache" | "session_port" => {}
             _ => query.push((name.into_owned(), value.into_owned())),
         }
     }
@@ -250,6 +252,16 @@ mod tests {
         let only = ShellCommand::from_url("postgres://ann@db/app?password=s3cret").unwrap();
         assert_eq!(only.args, ["postgres://ann@db/app"]);
         assert!(ShellCommand::from_url("postgres://ann@db/app?sslpassword=x").is_err());
+    }
+
+    #[test]
+    fn postgres_pooler_keys_stay_out_of_psql() {
+        let cmd = ShellCommand::from_url(
+            "postgres://u@h:6543/db?pgbouncer=true&sslmode=require\
+             &pooler=transaction&statement_cache=0&session_port=5432",
+        )
+        .unwrap();
+        assert_eq!(cmd.args, ["postgres://u@h:6543/db?sslmode=require"]);
     }
 
     #[test]

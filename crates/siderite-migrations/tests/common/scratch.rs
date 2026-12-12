@@ -125,8 +125,13 @@ impl ScratchDb {
 /// `server/name`, replacing any database in `url`. The caller only reaches
 /// this with a URL that named a database, so a missing path cannot happen.
 fn database_url(url: &str, name: &str) -> String {
-    match url.rsplit_once('/') {
-        Some((server, _)) => format!("{server}/{name}"),
-        None => format!("{url}/{name}"),
+    // Keep the query (`sslmode`, pooler keys) for the new database.
+    let (base, query) = match url.split_once('?') {
+        Some((base, query)) => (base, format!("?{query}")),
+        None => (url, String::new()),
+    };
+    match base.rsplit_once('/') {
+        Some((server, _)) => format!("{server}/{name}{query}"),
+        None => format!("{base}/{name}{query}"),
     }
 }

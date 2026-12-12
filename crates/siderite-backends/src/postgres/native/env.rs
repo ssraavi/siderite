@@ -399,6 +399,34 @@ fn expand_endpoints(
     Ok(configs)
 }
 
+/// `config` with its port replaced by `port`, hosts kept.
+///
+/// Args:
+///     config: One resolved endpoint.
+///     port: The new port.
+///
+/// Returns:
+///     The endpoint on `port`.
+pub(super) fn with_port(config: &Config, port: u16) -> Config {
+    let mut cfg = copy_base_config(config);
+    for host in config.get_hosts() {
+        match host {
+            Host::Tcp(name) => {
+                cfg.host(name);
+            }
+            #[cfg(unix)]
+            Host::Unix(path) => {
+                cfg.host_path(path);
+            }
+        }
+    }
+    for addr in config.get_hostaddrs() {
+        cfg.hostaddr(*addr);
+    }
+    cfg.port(port);
+    cfg
+}
+
 fn copy_base_config(base: &Config) -> Config {
     let mut cfg = Config::new();
     if let Some(u) = base.get_user() {

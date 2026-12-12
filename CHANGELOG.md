@@ -43,8 +43,25 @@
   `connect::scratch_db` needs the `sqlite` feature. `cargo install
   siderite-cli` needs `--features sqlite` for SQLite (release binaries
   include it).
+- **PostgreSQL:** Exhaustive `NativePgOptions` struct literals need the new
+  `pooler` field. Use `..NativePgOptions::default()` for automatic detection.
 
 ### Added
+- **PostgreSQL / Supabase:** transaction-mode poolers (Supabase's port
+  6543, PgBouncer) work. Statements are sent unnamed, the time zone is
+  set per transaction, and new connections learn user-defined types.
+  A `*.pooler.supabase.com:6543` URL is detected; elsewhere add
+  `pooler=transaction` or `pgbouncer=true`. New URL keys
+  `statement_cache` and `session_port`, and `NativePgOptions::pooler`
+  (`PoolerMode`). Migrations take their lock on the session endpoint
+  (port 5432 on Supabase). `session_setup` is refused in transaction
+  mode. `dbshell` drops these keys before calling `psql`.
+- **PostgreSQL:** `postgres::scope::{Scope, scoped}` start every
+  transaction with `set_config(..., true)` settings: a role,
+  `request.jwt.claims` (`Scope::supabase`) for row-level security, or
+  `search_path`. New `Backend::begin_with_script` (default: `begin`
+  then the script; one round trip on native PostgreSQL) and
+  `Db::backend`. See the new Supabase guide.
 - **CLI:** `siderite new` writes `siderite-web` with
   `default-features = false` and the features the templates use
   (`http2`, `openapi`, and `orm` with a database); `--database none`

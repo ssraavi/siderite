@@ -87,6 +87,7 @@ export default defineConfig({
 						{ label: 'Transactions', slug: 'guides/data/transactions' },
 						{ label: 'Migrations', slug: 'guides/data/migrations' },
 						{ label: 'Backends', slug: 'guides/data/backends' },
+						{ label: 'Supabase', slug: 'guides/data/supabase' },
 						{ label: 'Database routing', slug: 'guides/data/database-routing' },
 						{ label: 'Signals', slug: 'guides/data/signals' },
 					],

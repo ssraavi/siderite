@@ -4,6 +4,8 @@
 use siderite_orm::{BackendError, OrmError};
 use tokio_postgres::error::SqlState;
 
+type PgError = tokio_postgres::Error;
+
 /// Classify a driver failure.
 ///
 /// Unique, foreign-key and check violations, and any error naming a
@@ -35,6 +37,37 @@ pub(super) fn map(failure: &tokio_postgres::Error) -> BackendError {
 /// [`map`] as an [`OrmError`].
 pub(super) fn orm(failure: &tokio_postgres::Error) -> OrmError {
     map(failure).into()
+}
+
+/// What to do when a transaction-mode pooler loses a named statement.
+const POOLER_HINT: &str = "a transaction-mode pooler cannot keep the \
+    named statements the driver uses to look up a type it has not seen \
+    (one created after this connection opened, or not used by any table \
+    column); cast the value to a built-in type (`::text`) or reconnect";
+
+/// [`orm`], explaining named-statement errors behind a
+/// transaction-mode pooler.
+///
+/// Args:
+///     failure: Driver error.
+///     unnamed: The connection is behind a transaction-mode pooler.
+///
+/// Returns:
+///     The ORM error.
+pub(super) fn orm_with(failure: &PgError, unnamed: bool) -> OrmError {
+    if !(unnamed && statement_name(failure)) {
+        return orm(failure);
+    }
+    let reason = format!("{}: {POOLER_HINT}", map(failure));
+    BackendError::Database(reason).into()
+}
+
+/// Whether the server lost, or already had, a named statement.
+pub(super) fn statement_name(failure: &tokio_postgres::Error) -> bool {
+    failure.as_db_error().is_some_and(|db| {
+        *db.code() == SqlState::INVALID_SQL_STATEMENT_NAME
+            || *db.code() == SqlState::DUPLICATE_PSTATEMENT
+    })
 }
 
 /// Whether a cached statement went stale and may be prepared again:

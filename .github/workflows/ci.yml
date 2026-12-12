@@ -200,11 +200,20 @@ jobs:
             docker logs mongo
             exit 1
           fi
+      # Transaction mode with prepared statements off, as Supabase's
+      # port 6543 behaves.
+      - name: Start PgBouncer
+        id: pgbouncer
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: bash scripts/start_pgbouncer.sh 6543 5432
       - name: Run live workspace tests
         id: live
-        if: ${{ !cancelled() && steps.mongo.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && steps.mongo.outcome == 'success'
+          && steps.pgbouncer.outcome == 'success' }}
         env:
           DATABASE_URL: postgres://siderite:siderite@127.0.0.1:5432/siderite
+          POOLER_URL: postgres://siderite:siderite@127.0.0.1:6543/siderite
           MYSQL_URL: mysql://root:siderite@127.0.0.1:3306/siderite
           MONGODB_URL: mongodb://127.0.0.1:27017/siderite?directConnection=true
           REDIS_URL: redis://127.0.0.1:6379/15

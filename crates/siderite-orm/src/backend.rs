@@ -325,6 +325,36 @@ pub trait Backend: Executor {
         isolation: Option<IsolationLevel>,
     ) -> Result<Box<dyn Transaction>, OrmError>;
 
+    /// [`begin`](Self::begin), then run `prelude` inside the new
+    /// transaction before handing it out.
+    ///
+    /// For per-transaction settings such as PostgreSQL's
+    /// `set_config(..., true)`. The default runs the two steps one after
+    /// the other; a backend that can send both in one round trip
+    /// overrides it.
+    ///
+    /// Args:
+    ///     isolation: As for [`begin`](Self::begin).
+    ///     prelude: A parameterless script; empty runs nothing.
+    ///
+    /// Returns:
+    ///     The open transaction.
+    ///
+    /// # Errors
+    /// As [`begin`](Self::begin), or the script's error (the transaction
+    /// is then rolled back).
+    async fn begin_with_script(
+        &self,
+        isolation: Option<IsolationLevel>,
+        prelude: &str,
+    ) -> Result<Box<dyn Transaction>, OrmError> {
+        let tx = self.begin(isolation).await?;
+        if !prelude.is_empty() {
+            tx.execute_script(prelude).await?;
+        }
+        Ok(tx)
+    }
+
     /// Connection for a schema migration.
     ///
     /// When `transactional` is true this is a transaction, same as
