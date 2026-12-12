@@ -72,7 +72,6 @@ pub(super) fn build_with_outer(
         correlation: outer,
         ..Ctx::new(plan.source.reference().as_ref(), ctx_pk.as_deref())
     };
-    let sources = joins::append(&mut pipeline, plan, keys, &root)?;
     let distinct_keys = match &plan.distinct {
         DistinctMode::On(keys) => keys.as_slice(),
         _ => &[],
@@ -88,6 +87,18 @@ pub(super) fn build_with_outer(
         || !plan.grouping.is_empty()
         || plan.having.is_some();
     let subqueries = subqueries::collect(plan, grouped)?;
+    let windows = windows::collect(plan);
+    let can_sort = !grouped && subqueries.is_empty() && windows.is_empty();
+    let early_sort = if can_sort {
+        joined_page_sort(plan, &root)
+    } else {
+        None
+    };
+    let sorted_before_joins = early_sort.is_some();
+    if let Some(sort) = early_sort {
+        pipeline.push(doc! { "$sort": sort });
+    }
+    let sources = joins::append(&mut pipeline, plan, keys, &root)?;
     let wrapped = !sources.is_empty()
         || !subqueries.is_empty()
         || (!grouped && matches!(plan.distinct, DistinctMode::On(_)));
@@ -112,7 +123,6 @@ pub(super) fn build_with_outer(
         }
     }
 
-    let windows = windows::collect(plan);
     // Grouped windows run over the groups, after `$group` and HAVING.
     let ctx = if windows.is_empty() || grouped {
         ctx
@@ -261,7 +271,11 @@ pub(super) fn build_with_outer(
         }
         let mut temps = Vec::new();
         let mut add_fields = Document::new();
-        let sort = sort_document_source(plan, &scope, &mut add_fields, &mut temps)?;
+        let sort = if sorted_before_joins {
+            None
+        } else {
+            sort_document_source(plan, &scope, &mut add_fields, &mut temps)?
+        };
         if !add_fields.is_empty() {
             pipeline.push(doc! { "$addFields": add_fields });
         }
@@ -500,6 +514,37 @@ fn order_expression<'a>(plan: &'a QueryPlan, expr: &'a Expr, scope: &Scope<'_>) 
     expr
 }
 
+/// A limited join can read the base collection in _id index order.
+/// Skip and limit still run after the join and row filters.
+fn joined_page_sort(plan: &QueryPlan, root: &Ctx<'_>) -> Option<Document> {
+    if plan.joins.is_empty()
+        || plan.source.subquery.is_some()
+        || !plan.limit.is_some_and(|limit| limit > 0)
+        || plan.distinct != DistinctMode::None
+    {
+        return None;
+    }
+    let [order] = plan.ordering.as_slice() else {
+        return None;
+    };
+    let scope = Scope::row(root);
+    let expr = order_expression(plan, &order.expr, &scope);
+    let Expr::Column(column) = expr else {
+        return None;
+    };
+    if root.field(column).ok().as_deref() != Some("_id") {
+        return None;
+    }
+    Some(doc! { "_id": sort_direction(order.direction) })
+}
+
+fn sort_direction(direction: OrderDirection) -> i32 {
+    match direction {
+        OrderDirection::Asc => 1,
+        OrderDirection::Desc => -1,
+    }
+}
+
 /// Sort keys evaluated on source documents (ungrouped, non-distinct).
 fn sort_document_source(
     plan: &QueryPlan,
@@ -512,10 +557,7 @@ fn sort_document_source(
     }
     let mut sort = Document::new();
     for (i, order) in plan.ordering.iter().enumerate() {
-        let direction = match order.direction {
-            OrderDirection::Asc => 1_i32,
-            OrderDirection::Desc => -1_i32,
-        };
+        let direction = sort_direction(order.direction);
         let name = match order_expression(plan, &order.expr, scope) {
             Expr::Column(c) => scope.ctx.field(c)?,
             other => {

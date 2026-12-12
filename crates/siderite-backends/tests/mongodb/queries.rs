@@ -5,6 +5,78 @@ use siderite_orm::{Avg, Count, Expr, Max, Min, StdDev, StringAgg, Sum, Variance}
 
 #[tokio::test]
 #[ignore = "requires explicit MONGODB_URL and an isolated live service"]
+async fn join_optimizations_preserve_paging_and_predicate_results() {
+    use mongodb::bson::{Document, doc};
+    use siderite_orm::expr::Column;
+    use siderite_orm::{JoinKind, OrderDirection, QueryPlan, QuerySource};
+
+    let t = TestDb::open().await.unwrap();
+    let database = t.backend.database();
+    database
+        .collection::<Document>("join_roots")
+        .insert_many([
+            doc! { "_id": 1_i64, "team": 1_i64, "a": [1], "b": [1] },
+            doc! { "_id": 2_i64 },
+            doc! { "_id": 3_i64, "team": 2_i64, "a": [3], "b": 3 },
+            doc! { "_id": 4_i64, "team": 2_i64, "a": [4], "b": 4 },
+        ])
+        .await
+        .unwrap();
+    database
+        .collection::<Document>("join_teams")
+        .insert_many([
+            doc! { "_id": 1_i64, "name": "discard" },
+            doc! { "_id": 2_i64, "name": "keep" },
+        ])
+        .await
+        .unwrap();
+
+    let field = |source, name| Expr::Column(Column::qualified(source, name));
+    let equality = field("join_roots", "team").eq(field("join_teams", "id"));
+    let join = |on| {
+        QueryPlan::from_table("join_roots")
+            .join(JoinKind::Inner, QuerySource::table("join_teams"), on)
+            .select(field("join_roots", "id"), None)
+    };
+    let keep = field("join_teams", "name").eq("keep");
+    let filtered = join(equality.clone()).filter(keep);
+    let asc = OrderDirection::Asc;
+    let primary_key_page = filtered
+        .clone()
+        .order_by(Expr::col("id"), asc)
+        .offset(1)
+        .limit(1);
+    // The discarded row's two array sort keys must never reach the sort.
+    let compound_order_page = filtered
+        .order_by(Expr::col("a"), asc)
+        .order_by(Expr::col("b"), asc)
+        .limit(1);
+
+    for (plan, expected) in [
+        (primary_key_page, vec![4]),
+        (compound_order_page, vec![3]),
+        (
+            join(equality.clone().and(Expr::val(0_i64))).order_by(Expr::col("id"), asc),
+            vec![1, 3, 4],
+        ),
+        (
+            join(equality.or(Expr::val(1_i64))).order_by(Expr::col("id"), asc),
+            vec![1, 3, 4],
+        ),
+    ] {
+        let result = t.db.fetch(&plan).await.unwrap();
+        let ids: Vec<i64> = result
+            .rows
+            .iter()
+            .map(|row| row.get_as("id").unwrap())
+            .collect();
+        assert_eq!(ids, expected, "{plan:?}");
+    }
+    t.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicit MONGODB_URL and an isolated live service"]
 async fn ordering_paging_distinct_count_exists() {
     let Some((t, _)) = TestDb::seeded().await else {
         return;

@@ -87,6 +87,11 @@
   binaries as a user's app builds them; a CI job fails when a stripped
   size grows more than 5% over `benchmarks/size-baseline.json`.
 
+### Fixed
+- **MongoDB:** Simple comparisons in join conditions can use indexes on the
+  joined collection. Paginated joins ordered by the base collection's primary
+  key can read in index order and stop once the page is filled.
+
 ## [0.2.1] - 2026-12-10
 
 Documentation, tooling and one additive validation feature; no breaking

@@ -67,7 +67,7 @@ pub(super) fn expr_bson(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
         Expr::Column(c) => scope.ctx.field_expression(c),
         Expr::Value(Value::Null) => Ok(Bson::Null),
         Expr::Value(v) => Ok(literal(to_bson(v)?)),
-        Expr::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, scope),
+        Expr::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, scope, false),
         Expr::Unary { op, expr } => {
             let x = expr_bson(expr, scope)?;
             Ok(match op {
@@ -136,7 +136,58 @@ pub(super) fn expr_bson(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
     }
 }
 
-fn binary(op: BinaryOp, lhs: &Expr, rhs: &Expr, scope: &Scope<'_>) -> Res<Bson> {
+/// Expose indexable comparisons in a lookup's match while preserving the
+/// old three-valued expressions for other join conditions.
+pub(super) fn join_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Bson> {
+    match indexed_predicate(expr, scope)? {
+        Some(predicate) => Ok(predicate),
+        None => expr_bson(expr, scope),
+    }
+}
+
+fn indexed_predicate(expr: &Expr, scope: &Scope<'_>) -> Res<Option<Bson>> {
+    use BinaryOp::{Eq, Ge, Gt, Le, Lt};
+
+    let inner = scope.ctx.root;
+    let inner_field = |operand: &Expr| match operand {
+        Expr::Column(c) => c.source.as_deref() == Some(inner),
+        _ => false,
+    };
+    let constant = |operand: &Expr| match operand {
+        Expr::Column(c) => c.source.as_deref().is_some_and(|s| s != inner),
+        _ => is_nonnull_literal(operand),
+    };
+    match expr {
+        Expr::Binary { op, lhs, rhs }
+            if matches!(op, Eq | Lt | Le | Gt | Ge)
+                && ((inner_field(lhs) && constant(rhs)) || (inner_field(rhs) && constant(lhs))) =>
+        {
+            binary(*op, lhs, rhs, scope, true).map(Some)
+        }
+        // Rewrite only conjunctions known to contain comparisons. Mongo's
+        // $and coerces other operands to booleans, unlike kleene().
+        Expr::And(items) if !items.is_empty() => {
+            let mut parts = Vec::with_capacity(items.len());
+            for item in items {
+                let Some(part) = indexed_predicate(item, scope)? else {
+                    return Ok(None);
+                };
+                parts.push(part);
+            }
+            Ok(Some(Bson::from(doc! { "$and": parts })))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn binary(
+    op: BinaryOp,
+    lhs: &Expr,
+    rhs: &Expr,
+    scope: &Scope<'_>,
+    // The caller only needs a predicate for a lookup's match.
+    match_only: bool,
+) -> Res<Bson> {
     let a = expr_bson(lhs, scope)?;
     let b = expr_bson(rhs, scope)?;
     let arithmetic = |key: &str| {
@@ -177,6 +228,18 @@ fn binary(op: BinaryOp, lhs: &Expr, rhs: &Expr, scope: &Scope<'_>) -> Res<Bson> 
         guards.push(isnull(b.clone()));
     }
     let cmp = Bson::Document(doc! { key: [a, b] });
+    if match_only && !guards.is_empty() {
+        // Both NULL and false reject the row in $match. Keeping guards
+        // alongside the comparison lets the server use an index.
+        let mut parts = Vec::with_capacity(1 + guards.len());
+        parts.push(cmp);
+        parts.extend(
+            guards
+                .into_iter()
+                .map(|guard| Bson::from(doc! { "$not": [guard] })),
+        );
+        return Ok(Bson::from(doc! { "$and": parts }));
+    }
     Ok(match guards.len() {
         0 => cmp,
         1 => Bson::from(doc! { "$cond": [guards.remove(0), Bson::Null, cmp] }),
