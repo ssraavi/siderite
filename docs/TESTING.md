@@ -99,7 +99,9 @@ ports so they do not collide with local servers.
 
 ```bash
 docker compose up -d --wait
+bash scripts/start_pgbouncer.sh  # transaction-mode pooler on 56543
 DATABASE_URL=postgres://siderite:siderite@127.0.0.1:55432/siderite \
+POOLER_URL=postgres://siderite:siderite@127.0.0.1:56543/siderite \
 MYSQL_URL=mysql://root:siderite@127.0.0.1:53306/siderite \
 MONGODB_URL='mongodb://127.0.0.1:57017/siderite?directConnection=true' \
 REDIS_URL=redis://127.0.0.1:56379/15 \
@@ -110,6 +112,7 @@ docker compose down
 | Variable | Service (image) | Notes |
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL (`postgres:17-alpine`) | must start with `postgres` |
+| `POOLER_URL` | PgBouncer, transaction mode (`scripts/start_pgbouncer.sh`) | same database as `DATABASE_URL` |
 | `MYSQL_URL` (or `DATABASE_URL`) | MySQL (`mysql:8.4`) | connect as **root**: the tests create one database per test |
 | `MONGODB_URL` | MongoDB (`mongo:8`) | single-node replica set (`rs0`) because the tests use transactions |
 | `REDIS_URL` | Redis (`redis:7-alpine`) | must select database 15; tests delete only their own key prefix |
@@ -159,10 +162,28 @@ docker compose down
 | Variable | Service (image) | Notes |
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL (`postgres:17-alpine`) | must start with `postgres` |
+| `POOLER_URL` | PgBouncer, transaction mode (`scripts/start_pgbouncer.sh`) | same database as `DATABASE_URL` |
 | `MYSQL_URL` (or `DATABASE_URL`) | MySQL (`mysql:8.4`) | connect as **root**: the tests create one database per test |
 | `MONGODB_URL` | MongoDB (`mongo:8`) | runs as a **single-node replica set** (`rs0`, initiated by the health check) because the tests use transactions |
 | `REDIS_URL` | Redis (`redis:7-alpine`) | must select database 15 (the tests refuse anything else); they delete only their own key prefix |
 | `RABBITMQ_URL` | RabbitMQ (`rabbitmq:4-alpine`) | the task queue test creates and deletes a unique durable queue |
+
+`tests/postgres_pooler.rs` also needs `POOLER_URL`: PgBouncer in
+transaction mode with prepared statements off, as Supabase's port 6543
+behaves. `bash scripts/start_pgbouncer.sh` installs it if missing
+(apt) and starts it on port 56543 in front of the compose PostgreSQL:
+
+```bash
+bash scripts/start_pgbouncer.sh
+POOLER_URL=postgres://siderite:siderite@127.0.0.1:56543/siderite \
+DATABASE_URL=postgres://siderite:siderite@127.0.0.1:55432/siderite \
+cargo test -p siderite-backends --features postgres-native \
+  --test postgres_pooler -- --ignored --test-threads=1
+```
+
+The PostgreSQL and migration suites also run through it: point
+`DATABASE_URL` at the pooler with `?pgbouncer=true` (migrations:
+`?pgbouncer=true&session_port=55432`). See [SUPABASE.md](SUPABASE.md).
 
 CI provisions a separate three-member MongoDB replica set for the failover tests. On a Linux Docker host, run `bash scripts/start_mongo_failover.sh`, then run:
 

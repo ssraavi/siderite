@@ -31,6 +31,7 @@ type Res = Result<(), OrmError>;
 type Written = Result<ExecResult, OrmError>;
 type PlanCount = Result<Option<usize>, OrmError>;
 type Scope = Result<Box<dyn Transaction>, OrmError>;
+type Level = Option<IsolationLevel>;
 
 /// Wrap `inner` so its raw SQL uses the connected dialect's placeholders.
 pub(super) fn wrap(inner: Arc<dyn Backend>) -> Arc<dyn Backend> {
@@ -130,6 +131,11 @@ impl Backend for Rewriting<Arc<dyn Backend>> {
     async fn begin(&self, isolation: Option<IsolationLevel>) -> Scope {
         let inner = self.inner.begin(isolation).await?;
         Ok(self.scope(inner))
+    }
+
+    async fn begin_with_script(&self, iso: Level, prelude: &str) -> Scope {
+        let inner = self.inner.begin_with_script(iso, prelude);
+        Ok(self.scope(inner.await?))
     }
 
     async fn begin_schema(&self, transactional: bool) -> Scope {

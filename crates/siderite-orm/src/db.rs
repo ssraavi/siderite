@@ -141,6 +141,14 @@ impl Db {
         }
     }
 
+    /// The pool behind this handle, shared: the backend itself for a pool
+    /// handle, the pool a transaction was opened on otherwise.
+    ///
+    /// For wrappers that build a new [`Db`] over the same pool.
+    pub fn backend(&self) -> Arc<dyn Backend> {
+        Arc::clone(self.pool())
+    }
+
     /// Declared capabilities of the underlying backend.
     pub fn capabilities(&self) -> BackendCapabilities {
         self.pool().capabilities()

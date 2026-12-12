@@ -99,7 +99,9 @@ ports so they do not collide with local servers.
 
 ```bash
 docker compose up -d --wait
+bash scripts/start_pgbouncer.sh  # transaction-mode pooler on 56543
 DATABASE_URL=postgres://siderite:siderite@127.0.0.1:55432/siderite \
+POOLER_URL=postgres://siderite:siderite@127.0.0.1:56543/siderite \
 MYSQL_URL=mysql://root:siderite@127.0.0.1:53306/siderite \
 MONGODB_URL='mongodb://127.0.0.1:57017/siderite?directConnection=true' \
 REDIS_URL=redis://127.0.0.1:56379/15 \
@@ -110,6 +112,7 @@ docker compose down
 | Variable | Service (image) | Notes |
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL (`postgres:17-alpine`) | must start with `postgres` |
+| `POOLER_URL` | PgBouncer, transaction mode (`scripts/start_pgbouncer.sh`) | same database as `DATABASE_URL` |
 | `MYSQL_URL` (or `DATABASE_URL`) | MySQL (`mysql:8.4`) | connect as **root**: the tests create one database per test |
 | `MONGODB_URL` | MongoDB (`mongo:8`) | single-node replica set (`rs0`) because the tests use transactions |
 | `REDIS_URL` | Redis (`redis:7-alpine`) | must select database 15; tests delete only their own key prefix |

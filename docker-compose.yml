@@ -2,7 +2,9 @@
 # do not collide with locally installed servers.
 #
 #   docker compose up -d --wait
+#   bash scripts/start_pgbouncer.sh   # transaction-mode pooler on 56543
 #   DATABASE_URL=postgres://siderite:siderite@127.0.0.1:55432/siderite \
+#   POOLER_URL=postgres://siderite:siderite@127.0.0.1:56543/siderite \
 #   MYSQL_URL=mysql://root:siderite@127.0.0.1:53306/siderite \
 #   MONGODB_URL='mongodb://127.0.0.1:57017/siderite?directConnection=true' \
 #   REDIS_URL=redis://127.0.0.1:56379/15 \

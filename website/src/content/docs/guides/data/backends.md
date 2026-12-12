@@ -251,6 +251,11 @@ let backend = NativePgBackend::connect_with(
 let db = Db::new(backend);
 ```
 
+Behind a transaction-mode pooler (PgBouncer, Supabase's port 6543) the
+backend sends statements unnamed and sets the time zone per
+transaction; per-request settings and row-level security go through
+`postgres::scope`. See [Supabase](/siderite/guides/data/supabase/).
+
 ## MongoDB
 
 - Requires MongoDB 5.0+. Transactions need a replica set (a single-node one
@@ -399,7 +404,9 @@ let backend = NativePgBackend::connect_with(
 ```
 
 A setup statement must leave no transaction or lock open; its failure fails
-the connection. Native MySQL takes its options through
+the connection. Behind a transaction-mode pooler `session_setup` is
+refused: use a [scope](/siderite/guides/data/supabase/#per-request-settings-and-row-level-security)
+instead. Native MySQL takes its options through
 `connect_options(Opts, limits)` (see the TLS guide).
 
 ## Verified network transports

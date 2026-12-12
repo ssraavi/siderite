@@ -9,9 +9,15 @@
 //!
 //! Connections are pinned to the `UTC` time zone so that `timestamptz`
 //! date-part lookups (`EXTRACT`) agree with the values the ORM writes.
+//!
+//! [`scope`] applies per-transaction settings (a role, Supabase JWT
+//! claims for row-level security, `search_path`) to any PostgreSQL
+//! [`Db`](siderite_orm::Db).
 
 #[cfg(feature = "postgres-native")]
 pub mod native;
+#[cfg(feature = "postgres-native")]
+pub mod scope;
 
 /// The former SQLx-based backend's name, now the native backend.
 #[cfg(feature = "postgres-native")]
