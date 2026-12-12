@@ -8,10 +8,16 @@
 //!   session state (an open transaction, a half-read result) is unknown.
 //! - A lease handed back inside a transaction rolls it back first, on a
 //!   spawned task, so the connection returns clean.
+//! - Behind a transaction-mode pooler ([`Opener::unnamed`]) statements
+//!   are sent unnamed, and new connections learn the database's
+//!   user-defined column types up front, inside one transaction: the
+//!   driver looks types up with named statements, which only work while
+//!   a transaction pins the server connection.
 
 use super::codec::{Param, types};
 use super::error;
 use super::tls::Connector;
+use futures_util::TryStreamExt as _;
 use siderite_orm::{BackendError, OrmError, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,12 +31,47 @@ use tokio_postgres::{Client, Config, NoTls, Statement};
 /// Statements run on every new connection, after the caller's.
 const SESSION_SETUP: &str = "SET TIME ZONE 'UTC'";
 
+/// User-defined types a statement may return, as SQL type names: those
+/// of table columns, every enum and domain, and their array types.
+const USER_TYPES: &str = "\
+    WITH used AS ( \
+    SELECT a.atttypid AS oid FROM pg_catalog.pg_attribute a \
+    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
+    WHERE a.attnum > 0 AND NOT a.attisdropped \
+    AND c.relkind IN ('r', 'v', 'm', 'p', 'f') \
+    UNION SELECT oid FROM pg_catalog.pg_type WHERE typtype IN ('e', 'd')), \
+    own AS ( \
+    SELECT t.oid, t.typarray FROM pg_catalog.pg_type t \
+    JOIN used u ON u.oid = t.oid \
+    JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace \
+    WHERE t.oid >= 16384 AND n.nspname <> 'information_schema' \
+    AND pg_catalog.has_schema_privilege(n.oid, 'USAGE') \
+    AND pg_catalog.has_type_privilege(t.oid, 'USAGE') \
+    AND n.nspname NOT LIKE 'pg\\_%') \
+    SELECT DISTINCT o::regtype::text AS name FROM ( \
+    SELECT oid AS o FROM own UNION \
+    SELECT typarray FROM own WHERE typarray <> 0) types \
+    ORDER BY 1 LIMIT 1600";
+
+/// Drop every driver-style (`s<n>`) named statement on the server
+/// session. Run inside a transaction behind a transaction-mode pooler,
+/// where the session is ours until it ends and any such statement is an
+/// orphan (ours or another driver's) whose name a new one would clash
+/// with. PgBouncer's own statements are named `PGBOUNCER_<n>`.
+const DROP_NAMED: &str = "\
+    DO $$DECLARE r record; BEGIN \
+    FOR r IN SELECT name FROM pg_catalog.pg_prepared_statements \
+    WHERE name ~ '^s[0-9]+$' LOOP \
+    EXECUTE format('DEALLOCATE %I', r.name); END LOOP; END$$";
+
 /// How new connections are opened.
 pub(super) struct Opener {
     pub(super) configs: Vec<Config>,
     pub(super) connector: Option<Connector>,
     pub(super) setup: String,
     pub(super) statement_cache: usize,
+    /// Send statements unnamed (transaction-mode pooler).
+    pub(super) unnamed: bool,
 }
 
 impl Opener {
@@ -82,12 +123,44 @@ impl Opener {
                 return Err(OrmError::from(BackendError::Connection(msg)));
             }
         };
-        client.batch_execute(&self.setup).await.map_err(refused)?;
+        if !self.setup.is_empty() {
+            client.batch_execute(&self.setup).await.map_err(refused)?;
+        }
+        if self.unnamed {
+            learn_types(&client).await.map_err(refused)?;
+        }
+        let cache = if self.unnamed {
+            0
+        } else {
+            self.statement_cache
+        };
         Ok(Session {
             client,
-            statements: Statements::new(self.statement_cache),
+            statements: Statements::new(cache),
             in_transaction: false,
+            unnamed: self.unnamed,
         })
+    }
+
+    /// The same endpoints on `port`, for a session-mode connection.
+    ///
+    /// Args:
+    ///     port: The session endpoint's port.
+    ///
+    /// Returns:
+    ///     An opener of named-statement sessions.
+    pub(super) fn on_port(&self, port: u16) -> Self {
+        Self {
+            configs: self
+                .configs
+                .iter()
+                .map(|config| super::env::with_port(config, port))
+                .collect(),
+            connector: self.connector.clone(),
+            setup: Self::setup(&[], false),
+            statement_cache: 0,
+            unnamed: false,
+        }
     }
 
     fn endpoint_order(&self) -> Vec<usize> {
@@ -116,7 +189,14 @@ impl Opener {
     }
 
     /// The setup script: the caller's statements, then the adapter's.
-    pub(super) fn setup(extra: &[String]) -> String {
+    ///
+    /// Behind a transaction-mode pooler a session `SET` would leak to
+    /// other clients, so [`begin`](super::begin_script) sets the time
+    /// zone per transaction instead.
+    pub(super) fn setup(extra: &[String], unnamed: bool) -> String {
+        if unnamed {
+            return String::new();
+        }
         let mut script = extra.join("; ");
         if !script.is_empty() {
             script.push_str("; ");
@@ -180,11 +260,46 @@ impl Pool {
     }
 }
 
+/// Teach `client` the database's user-defined column types.
+///
+/// Runs in one transaction, so the driver's named lookup statements and
+/// their uses reach the same server session; named statements are
+/// dropped before and after.
+///
+/// # Errors
+/// Any server or transport failure.
+async fn learn_types(client: &Client) -> Result<(), tokio_postgres::Error> {
+    client.batch_execute("BEGIN").await?;
+    let learned = async {
+        client.batch_execute(DROP_NAMED).await?;
+        let rows = client.query_typed(USER_TYPES, &[]).await?;
+        if !rows.is_empty() {
+            let columns: Vec<String> = rows
+                .iter()
+                .map(|row| format!("NULL::{}", row.get::<_, &str>(0)))
+                .collect();
+            let probe = format!("SELECT {}", columns.join(", "));
+            drop(client.prepare(&probe).await?);
+        }
+        client.batch_execute(DROP_NAMED).await
+    }
+    .await;
+    let end = if learned.is_ok() {
+        "COMMIT"
+    } else {
+        "ROLLBACK"
+    };
+    let ended = client.batch_execute(end).await;
+    learned.and(ended)
+}
+
 /// One connection and what it remembers.
 pub(super) struct Session {
     client: Client,
     statements: Statements,
     pub(super) in_transaction: bool,
+    /// Statements go out unnamed and uncached.
+    unnamed: bool,
 }
 
 /// A checked-out connection; see the [module docs](self).
@@ -238,9 +353,19 @@ impl Lease {
         sql: &str,
     ) -> Result<siderite_orm::typed::Describe, OrmError> {
         let finished = self.begin();
-        let client = &self.session()?.client;
-        let described = super::describe::describe(client, sql).await;
-        self.settle(finished, described)
+        let session = self.session()?;
+        let pinned = session.pin().await;
+        let client = &session.client;
+        let described = match pinned {
+            Ok(()) => super::describe::describe(client, sql).await,
+            Err(failure) => Err(failure),
+        };
+        let unpinned = session.unpin().await;
+        let retire = session.unnamed;
+        let described = described.and_then(|d| unpinned.map(|()| d));
+        let done = self.settle(finished, described);
+        self.retire |= retire;
+        done
     }
 
     /// Deterministic `sha256:...` digest of the database's current schema.
@@ -252,9 +377,19 @@ impl Lease {
         &mut self,
     ) -> Result<String, OrmError> {
         let finished = self.begin();
-        let client = &self.session()?.client;
-        let digest = super::describe::schema_fingerprint(client).await;
-        self.settle(finished, digest)
+        let session = self.session()?;
+        let pinned = session.pin().await;
+        let client = &session.client;
+        let digest = match pinned {
+            Ok(()) => super::describe::schema_fingerprint(client).await,
+            Err(failure) => Err(failure),
+        };
+        let unpinned = session.unpin().await;
+        let retire = session.unnamed;
+        let digest = digest.and_then(|d| unpinned.map(|()| d));
+        let done = self.settle(finished, digest);
+        self.retire |= retire;
+        done
     }
 
     /// Mark an operation in flight, so a cancelled one retires the lease.
@@ -282,11 +417,13 @@ impl Lease {
         finished: bool,
         result: Result<T, tokio_postgres::Error>,
     ) -> Result<T, OrmError> {
-        let broken = result
-            .as_ref()
-            .is_err_and(|failure| failure.as_db_error().is_none());
+        let unnamed = self.session.as_ref().is_some_and(|s| s.unnamed);
+        let broken = result.as_ref().is_err_and(|failure| {
+            let lost = unnamed && error::statement_name(failure);
+            failure.as_db_error().is_none() || lost
+        });
         self.retire = finished || broken;
-        result.map_err(|failure| error::orm(&failure))
+        result.map_err(|failure| error::orm_with(&failure, unnamed))
     }
 
     /// Mark the lease inside, or outside, an SQL transaction.
@@ -294,6 +431,13 @@ impl Lease {
         if let Some(session) = &mut self.session {
             session.in_transaction = open;
         }
+    }
+
+    /// Finish a transaction, clearing the rollback-on-drop flag on success.
+    pub(super) async fn end_tx(&mut self, sql: &str) -> Result<(), OrmError> {
+        self.script(sql).await?;
+        self.in_transaction(false);
+        Ok(())
     }
 }
 
@@ -339,11 +483,46 @@ where
 }
 
 impl Session {
+    /// Open a transaction for driver work that prepares named statements
+    /// (describe, catalog reads), when a pooler would otherwise move them
+    /// between server sessions. Outside a transaction-mode pooler, or
+    /// inside a transaction already, nothing is sent.
+    async fn pin(&self) -> Result<(), tokio_postgres::Error> {
+        if self.unnamed && !self.in_transaction {
+            let script = format!("BEGIN; {DROP_NAMED}");
+            self.client.batch_execute(&script).await?;
+        }
+        Ok(())
+    }
+
+    /// End the transaction [`pin`](Self::pin) opened.
+    async fn unpin(&self) -> Result<(), tokio_postgres::Error> {
+        if self.unnamed && !self.in_transaction {
+            let script = format!("{DROP_NAMED}; ROLLBACK");
+            self.client.batch_execute(&script).await?;
+        }
+        Ok(())
+    }
+
+    /// Run `sql` as one unnamed statement: parse, bind and execute in one
+    /// round trip, with nothing left on the server.
+    async fn unnamed(
+        &self,
+        sql: &str,
+        params: &[Value],
+    ) -> Result<tokio_postgres::RowStream, tokio_postgres::Error> {
+        let typed = params.iter().map(Param).zip(types(params));
+        self.client.query_typed_raw(sql, typed).await
+    }
+
     async fn query(
         &mut self,
         sql: &str,
         params: &[Value],
     ) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
+        if self.unnamed {
+            return self.unnamed(sql, params).await?.try_collect().await;
+        }
         let refs: Vec<Param<'_>> = params.iter().map(Param).collect();
         let args: Vec<&(dyn ToSql + Sync)> =
             refs.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
@@ -360,6 +539,11 @@ impl Session {
     }
 
     async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, tokio_postgres::Error> {
+        if self.unnamed {
+            let mut rows = std::pin::pin!(self.unnamed(sql, params).await?);
+            while rows.try_next().await?.is_some() {}
+            return Ok(rows.rows_affected().unwrap_or(0));
+        }
         let refs: Vec<Param<'_>> = params.iter().map(Param).collect();
         let args: Vec<&(dyn ToSql + Sync)> =
             refs.iter().map(|p| p as &(dyn ToSql + Sync)).collect();

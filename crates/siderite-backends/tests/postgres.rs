@@ -11,6 +11,7 @@ mod common;
 
 use common::{Author, Book, Event, Tag, seed, titles};
 use siderite_backends::postgres::native::{NativePgBackend, NativePgOptions};
+use siderite_backends::postgres::scope::{Scope, scoped};
 use siderite_orm::Executor as _;
 use siderite_orm::functions::case;
 use siderite_orm::{
@@ -64,15 +65,41 @@ impl TestDb {
             .execute_script(&format!("CREATE SCHEMA {schema}"))
             .await
             .unwrap();
+        let db = Self::pool(&url, &schema, admin.transaction_mode()).await;
+        db.execute_script(SCHEMA).await.unwrap();
+        Some(Self { db, admin, schema })
+    }
+
+    /// The test pool on `schema`.
+    async fn pool(url: &str, schema: &str, transaction_mode: bool) -> Db {
+        if transaction_mode {
+            // Behind a transaction-mode pooler a session `SET` would not
+            // stick: scope every transaction instead.
+            let options = NativePgOptions {
+                max_connections: 4,
+                ..NativePgOptions::default()
+            };
+            let backend = NativePgBackend::connect_with(url, options);
+            let pool = Db::new(backend.await.unwrap());
+            let path = Scope::new().setting("search_path", schema);
+            return scoped(&pool, path).unwrap();
+        }
         let options = NativePgOptions {
             max_connections: 4,
             session_setup: vec![format!("SET search_path TO {schema}")],
             ..NativePgOptions::default()
         };
-        let backend = NativePgBackend::connect_with(&url, options).await.unwrap();
-        let db = Db::new(backend);
-        db.execute_script(SCHEMA).await.unwrap();
-        Some(Self { db, admin, schema })
+        let backend = NativePgBackend::connect_with(url, options);
+        Db::new(backend.await.unwrap())
+    }
+
+    /// Reconnect after creating types: behind a transaction-mode pooler
+    /// a connection learns user-defined types when it opens.
+    async fn reconnect(&mut self) {
+        if self.admin.transaction_mode() {
+            let url = std::env::var("DATABASE_URL").unwrap();
+            self.db = Self::pool(&url, &self.schema, true).await;
+        }
     }
 
     async fn cleanup(self) {
@@ -508,10 +535,11 @@ async fn network_interval_enum_and_opaque_cells() {
     use serde_json::json;
     use siderite_orm::typed::{Introspect, Kind};
 
-    let t = TestDb::open().await.unwrap();
+    let mut t = TestDb::open().await.unwrap();
     let ddl = "CREATE TYPE mood AS ENUM ('déjà vu'); \
                CREATE DOMAIN ip_network AS inet";
     t.db.execute_script(ddl).await.unwrap();
+    t.reconnect().await;
     let sql = "SELECT '192.0.2.123/24'::ip_network AS host, \
                '2001:db8::/32'::cidr AS net, \
                interval '2 mons -3 days 00:00:00.000004' AS span, \

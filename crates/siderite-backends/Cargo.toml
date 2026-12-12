@@ -28,6 +28,8 @@ uuid = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 ring = { version = "0.17", optional = true }
 stringprep = { version = "0.1.2", optional = true }
+# Drains unnamed-statement row streams (already a tokio-postgres dep).
+futures-util = { workspace = true, optional = true }
 
 # 0.43 uses libsqlite3-sys 0.40 (SQLite 3.54.1).
 [dependencies.rusqlite]
@@ -93,6 +95,7 @@ postgres-native = [
     "dep:chrono", "dep:rust_decimal",
     "rust_decimal/db-tokio-postgres", "dep:serde_json", "dep:uuid",
     "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots", "dep:rustix",
+    "dep:futures-util",
 ]
 # Native MySQL (mysql_async).
 mysql-native = [
