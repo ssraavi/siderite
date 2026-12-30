@@ -1,5 +1,5 @@
-# Paths that decide which CI jobs a pull request needs. Pushes to master,
-# tags and manual runs always run everything.
+# Paths that decide which CI jobs a pull request or a push to master
+# needs. Tags and manual runs always run everything.
 rust:
   - "**/*.rs"
   - "**/Cargo.toml"
