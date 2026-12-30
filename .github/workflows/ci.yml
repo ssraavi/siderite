@@ -21,9 +21,10 @@ env:
 
 jobs:
   # Push and pull_request runs are skipped only while the repository
-  # variable AUTORUN is false. Manual runs and release tags always run. On a
-  # pull request, each job group runs only when its paths
-  # (.github/path-filters.yml) changed.
+  # variable AUTORUN is false. Manual runs and release tags always run. On
+  # a pull request or a push to master, each job group runs only when its
+  # paths (.github/path-filters.yml) changed; a push compares against the
+  # commit before it. Manual runs and release tags run everything.
   changes:
     if: >-
       github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
@@ -33,19 +34,28 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    env:
+      FILTER_PATHS: >-
+        ${{ github.event_name == 'pull_request'
+        || (github.event_name == 'push' && github.ref_type == 'branch') }}
+    # A skipped filter step means a full run.
     outputs:
-      rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.rust == 'true' }}
-      python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
+      rust: >-
+        ${{ steps.filter.outcome != 'success'
+        || steps.filter.outputs.rust == 'true' }}
+      python: >-
+        ${{ steps.filter.outcome != 'success'
+        || steps.filter.outputs.python == 'true' }}
       workflows: >-
-        ${{ github.event_name != 'pull_request'
+        ${{ steps.filter.outcome != 'success'
         || steps.filter.outputs.workflows == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
+        if: env.FILTER_PATHS == 'true'
         with:
           persist-credentials: false
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        if: github.event_name == 'pull_request'
+        if: env.FILTER_PATHS == 'true'
         id: filter
         with:
           filters: .github/path-filters.yml
@@ -393,12 +403,47 @@ jobs:
       - name: Benchmark tooling tests
         working-directory: benchmarks
         run: python -m unittest discover -p 'test_*.py'
-      - name: Release tooling tests
+      - name: Release and cache tooling tests
         working-directory: scripts
-        run: python -m unittest discover -p 'test_release_*.py'
+        run: python -m unittest test_release_tools test_prune_caches
       - name: Size report tests
         working-directory: scripts
         run: python -m unittest test_size_report
+
+  # Once this push has saved its caches, keep only the newest of each
+  # family on master (scripts/prune_caches.py). cache-prune.yml sweeps
+  # pull request and other refs daily.
+  prune-caches:
+    needs:
+      - changes
+      - backend-features
+      - lint
+      - test
+      - journey
+      - windows-process
+      - feature-gates
+      - binary-size
+      - msrv
+    if: >-
+      !cancelled() && github.event_name == 'push'
+      && github.ref == 'refs/heads/master'
+      && needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete older master caches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KEEP: ${{ vars.CACHE_KEEP || '1' }}
+        run: >-
+          python3 scripts/prune_caches.py --keep "$KEEP"
+          --ref refs/heads/master
 
   # The single check for branch protection: it fails if any job failed or
   # was cancelled, and passes when the rest succeeded or were not needed.

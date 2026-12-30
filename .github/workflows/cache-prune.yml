@@ -1,0 +1,44 @@
+name: Cache prune
+
+# Keeps the Actions cache small (scripts/prune_caches.py). Master and open
+# pull requests keep the newest CACHE_KEEP caches of each family (a
+# repository variable, default 1); closed pull requests and other refs
+# keep none. Runs after the daily scheduled checks have saved theirs; CI
+# also prunes master after each push that rebuilt Rust.
+on:
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List what would be deleted without deleting it
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete old caches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KEEP: ${{ vars.CACHE_KEEP || '1' }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          args=(--keep "$KEEP")
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 scripts/prune_caches.py "${args[@]}"

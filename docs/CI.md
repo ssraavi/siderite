@@ -6,16 +6,18 @@
 | `pr-title.yml` | PR opened or edited | PR title follows Conventional Commits |
 | `pages.yml` | `website/**` or `crates/**` on `master` | Builds the site and rustdoc, deploys GitHub Pages |
 | `scheduled.yml` | Daily 03:17 UTC, manual | Advisories, beta toolchain, feature powerset, minimal versions, coverage |
+| `cache-prune.yml` | Daily 06:47 UTC, manual | Deletes old Actions caches |
 | `release.yml` | `v*` tag, manual | CI on the tag, Linux and macOS binaries, GitHub release, crates.io |
 
 ## Pull requests
 
-`ci.yml` starts with a `changes` job: on a pull request, each group of
-jobs runs only when its paths changed (`.github/path-filters.yml`), so a
-website-only PR skips the Rust jobs. Pushes to `master`, tags and manual
-runs always run everything. `ci-success` depends on every job and fails if
-any failed or was cancelled; it is the one CI check branch protection
-needs.
+`ci.yml` starts with a `changes` job: on a pull request or a push to
+`master`, each group of jobs runs only when its paths changed
+(`.github/path-filters.yml`), so a website-only PR, and its merge, skip
+the Rust jobs. A push compares against the commit before it. Tags and
+manual runs always run everything. `ci-success` depends on every job and
+fails if any failed or was cancelled; it is the one CI check branch
+protection needs.
 
 `feature-gates` checks each feature of the gated crates independently
 and runs the runtime-only CLI and no-default-feature web and core tests.
@@ -27,6 +29,22 @@ past that threshold.
 Pull requests share no cache writes: only `master` saves the Cargo cache
 (`.github/actions/setup-rust`), so a PR cannot evict or poison it. Release
 builds use no cache at all.
+
+## Caches
+
+Old caches are deleted (`scripts/prune_caches.py`). A family is a cache
+key without its trailing hash segments, so a new toolchain or
+`Cargo.lock` replaces the old entry instead of adding one. `master` and
+open pull requests keep the newest `CACHE_KEEP` caches of each family
+(default 1); closed pull requests and other refs keep none.
+
+- After a push to `master` that ran the Rust jobs, the `prune-caches` job
+  in `ci.yml` prunes `master`.
+- `cache-prune.yml` sweeps every ref daily, after the scheduled checks.
+  Run it manually with **dry run** to see what it would delete.
+
+To keep two per family, create the variable `CACHE_KEEP` = `2` under
+**Settings → Secrets and variables → Actions → Variables**.
 
 ## Supply chain
 
