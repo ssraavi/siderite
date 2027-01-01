@@ -11,6 +11,11 @@ edition 2024, with a declared MSRV of 1.100.1.
 
 **Documentation:** [ssraavi.github.io/siderite](https://ssraavi.github.io/siderite/)
 
+<a href="https://buymeacoffee.com/ssraavi">
+  <img alt="Buy me a coffee" height="40"
+    src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png">
+</a>
+
 > **Status: alpha.** The framework, ORM, adapters and CLI workflow are
 > implemented and tested; public APIs may still change before 1.0. Releases
 > are tagged on GitHub with prebuilt CLI binaries and published to
