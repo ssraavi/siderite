@@ -12,8 +12,8 @@ edition 2024, with a declared MSRV of 1.100.1.
 **Documentation:** [ssraavi.github.io/siderite](https://ssraavi.github.io/siderite/)
 
 <a href="https://buymeacoffee.com/ssraavi">
-  <img alt="Buy me a coffee" height="40"
-    src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png">
+  <img alt="Buy me grapes" height="40"
+    src="https://img.shields.io/badge/%F0%9F%8D%87_Buy_me_grapes-6f2da8?style=for-the-badge">
 </a>
 
 > **Status: alpha.** The framework, ORM, adapters and CLI workflow are
